@@ -1,0 +1,1902 @@
+
+> cluvexfunnel@0.1.0 dev
+> next dev
+
+▲ Next.js 16.4.2 (Turbopack)
+- Local:         http://localhost:3000
+- Network:       http://192.168.31.94:3000
+✓ Ready in 3.6s
+✓ Running next.config.ts took 356ms
+⚠ Slow filesystem detected. The benchmark took 390ms. If \\?\E:\Adoll\cluvexfunnel\.next\dev is a network drive, consider moving it to a local folder.
+See more: https://nextjs.org/docs/app/guides/local-development
+- Cache Components enabled
+- Partial Prefetching enabled
+- Experiments (use with caution):
+  ✓ agentFeedback
+
+○ Compiling /lead-magnets/[id]/editor ...
+ GET / 200 in 1271ms (next.js: 37ms, application-code: 1234ms)
+ GET /lead-magnets/lm1/editor 200 in 5.1s (next.js: 1482ms, generate-params: 3.1s, application-code: 601ms)
+○ Compiling /f/[slug] ...
+ GET /f/new-customer-offer 200 in 11.1s (next.js: 25ms, generate-params: 11.0s, application-code: 148ms)
+ GET /f/new-customer-offer 200 in 238ms (next.js: 7ms, generate-params: 16ms, application-code: 216ms)
+✓ Compiled in 5.3s
+✓ Compiled in 183ms
+✓ Compiled in 184ms
+✓ Compiled in 196ms
+✓ Compiled in 188ms
+✓ Compiled in 204ms
+✓ Compiled in 147ms
+✓ Compiled in 242ms
+✓ Compiled in 337ms
+✓ Compiled in 3.4s
+ GET / 200 in 176ms (next.js: 9ms, application-code: 167ms)
+ GET /lead-magnets 200 in 281ms (next.js: 40ms, application-code: 241ms)
+ GET /lead-magnets/lm1/editor 200 in 318ms (next.js: 52ms, generate-params: 10ms, application-code: 256ms)
+ GET /f/new-customer-offer 200 in 235ms (next.js: 7ms, generate-params: 13ms, application-code: 215ms)
+ GET /f/new-customer-offer 200 in 222ms (next.js: 11ms, generate-params: 15ms, application-code: 196ms)
+ GET /lead-magnets/lm1/editor 200 in 234ms (next.js: 28ms, generate-params: 30ms, application-code: 176ms)
+ GET /f/new-customer-offer 200 in 377ms (next.js: 19ms, generate-params: 16ms, application-code: 342ms)
+ GET /lead-magnets/lm1/editor 200 in 216ms (next.js: 19ms, generate-params: 16ms, application-code: 181ms)
+✓ Compiled in 2.1s
+○ Compiling /api/upload ...
+⨯ ./app/api/upload/route.ts:9:14
+Error: Route segment config "runtime" is not compatible with `nextConfig.cacheComponents`. Please remove it.
+  [90m 7 |[0m [36mimport[0m [36mtype[0m { [33mNextRequest[0m } [36mfrom[0m [32m"next/server"[0m;
+  [90m 8 |[0m
+[31m[1m>[0m [90m 9 |[0m [36mexport[0m [36mconst[0m runtime = [32m"nodejs"[0m;
+  [90m   |[0m              [31m[1m^^^^^^^[0m
+  [90m10 |[0m
+  [90m11 |[0m [36mconst[0m [33mIMAGE_TYPES[0m: [33mRecord[0m<string, string> = {
+  [90m12 |[0m   [32m"image/jpeg"[0m: [32m"jpg"[0m,
+
+Ecmascript file had an error
+
+
+○ Compiling /_error ...
+ POST /api/upload 500 in 8.2s (next.js: 6.3s, application-code: 1966ms)
+ POST /api/upload 201 in 438ms (next.js: 339ms, application-code: 99ms)
+ GET /api/uploads/1792729197918-777fde4a91de.png 200 in 1512ms (next.js: 1477ms, application-code: 36ms)
+ GET /api/uploads/..%2f..%2fpackage.json 404 in 33ms (next.js: 13ms, application-code: 20ms)
+ POST /api/upload 400 in 23ms (next.js: 5ms, application-code: 18ms)
+ GET /api/uploads/1792729197918-777fde4a91de.png 206 in 34ms (next.js: 12ms, application-code: 22ms)
+ POST /api/upload 201 in 75ms (next.js: 4ms, application-code: 71ms)
+ GET /api/uploads/1792729255489-4be1a99c6218.mp4 206 in 36ms (next.js: 13ms, application-code: 23ms)
+ GET /lead-magnets/lm1/editor 200 in 348ms (next.js: 8ms, generate-params: 12ms, application-code: 328ms)
+[browser] ./app/api/upload/route.ts:9:14
+Error: Route segment config "runtime" is not compatible with `nextConfig.cacheComponents`. Please remove it.
+   7 | import type { NextRequest } from "next/server";
+   8 |
+>  9 | export const runtime = "nodejs";
+     |              ^^^^^^^
+  10 |
+  11 | const IMAGE_TYPES: Record<string, string> = {
+  12 |   "image/jpeg": "jpg",
+
+Ecmascript file had an error 
+[browser] ./app/api/upload/route.ts:9:14
+Error: Route segment config "runtime" is not compatible with `nextConfig.cacheComponents`. Please remove it.
+   7 | import type { NextRequest } from "next/server";
+   8 |
+>  9 | export const runtime = "nodejs";
+     |              ^^^^^^^
+  10 |
+  11 | const IMAGE_TYPES: Record<string, string> = {
+  12 |   "image/jpeg": "jpg",
+
+Ecmascript file had an error 
+[browser] ./app/api/upload/route.ts:9:14
+Error: Route segment config "runtime" is not compatible with `nextConfig.cacheComponents`. Please remove it.
+   7 | import type { NextRequest } from "next/server";
+   8 |
+>  9 | export const runtime = "nodejs";
+     |              ^^^^^^^
+  10 |
+  11 | const IMAGE_TYPES: Record<string, string> = {
+  12 |   "image/jpeg": "jpg",
+
+Ecmascript file had an error 
+[browser] ./app/api/upload/route.ts:9:14
+Error: Route segment config "runtime" is not compatible with `nextConfig.cacheComponents`. Please remove it.
+   7 | import type { NextRequest } from "next/server";
+   8 |
+>  9 | export const runtime = "nodejs";
+     |              ^^^^^^^
+  10 |
+  11 | const IMAGE_TYPES: Record<string, string> = {
+  12 |   "image/jpeg": "jpg",
+
+Ecmascript file had an error 
+[browser] ./app/api/upload/route.ts:9:14
+Error: Route segment config "runtime" is not compatible with `nextConfig.cacheComponents`. Please remove it.
+   7 | import type { NextRequest } from "next/server";
+   8 |
+>  9 | export const runtime = "nodejs";
+     |              ^^^^^^^
+  10 |
+  11 | const IMAGE_TYPES: Record<string, string> = {
+  12 |   "image/jpeg": "jpg",
+
+Ecmascript file had an error 
+[browser] ./app/api/upload/route.ts:9:14
+Error: Route segment config "runtime" is not compatible with `nextConfig.cacheComponents`. Please remove it.
+   7 | import type { NextRequest } from "next/server";
+   8 |
+>  9 | export const runtime = "nodejs";
+     |              ^^^^^^^
+  10 |
+  11 | const IMAGE_TYPES: Record<string, string> = {
+  12 |   "image/jpeg": "jpg",
+
+Ecmascript file had an error 
+[browser] Removing a style property during rerender (backgroundImage) when a conflicting property is set (background) can lead to styling bugs. To avoid this, don't mix shorthand and non-shorthand properties for the same value; instead, replace the shorthand with separate values. 
+[browser] Removing a style property during rerender (backgroundSize) when a conflicting property is set (background) can lead to styling bugs. To avoid this, don't mix shorthand and non-shorthand properties for the same value; instead, replace the shorthand with separate values. 
+[browser] Removing a style property during rerender (backgroundPosition) when a conflicting property is set (background) can lead to styling bugs. To avoid this, don't mix shorthand and non-shorthand properties for the same value; instead, replace the shorthand with separate values. 
+ POST /api/upload 201 in 756ms (next.js: 7ms, application-code: 749ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 452ms (next.js: 4ms, application-code: 448ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 591ms (next.js: 19ms, application-code: 571ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 32ms (next.js: 5ms, application-code: 27ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 35ms (next.js: 6ms, application-code: 30ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 47ms (next.js: 9ms, application-code: 38ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 30ms (next.js: 5ms, application-code: 26ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 35ms (next.js: 5ms, application-code: 30ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 26ms (next.js: 4ms, application-code: 23ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 25ms (next.js: 4ms, application-code: 21ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 23ms (next.js: 4ms, application-code: 19ms)
+[browser] ./app/api/upload/route.ts:9:14
+Error: Route segment config "runtime" is not compatible with `nextConfig.cacheComponents`. Please remove it.
+   7 | import type { NextRequest } from "next/server";
+   8 |
+>  9 | export const runtime = "nodejs";
+     |              ^^^^^^^
+  10 |
+  11 | const IMAGE_TYPES: Record<string, string> = {
+  12 |   "image/jpeg": "jpg",
+
+Ecmascript file had an error 
+[browser] ./app/api/upload/route.ts:9:14
+Error: Route segment config "runtime" is not compatible with `nextConfig.cacheComponents`. Please remove it.
+   7 | import type { NextRequest } from "next/server";
+   8 |
+>  9 | export const runtime = "nodejs";
+     |              ^^^^^^^
+  10 |
+  11 | const IMAGE_TYPES: Record<string, string> = {
+  12 |   "image/jpeg": "jpg",
+
+Ecmascript file had an error 
+[browser] ./app/api/upload/route.ts:9:14
+Error: Route segment config "runtime" is not compatible with `nextConfig.cacheComponents`. Please remove it.
+   7 | import type { NextRequest } from "next/server";
+   8 |
+>  9 | export const runtime = "nodejs";
+     |              ^^^^^^^
+  10 |
+  11 | const IMAGE_TYPES: Record<string, string> = {
+  12 |   "image/jpeg": "jpg",
+
+Ecmascript file had an error 
+[browser] ./app/api/upload/route.ts:9:14
+Error: Route segment config "runtime" is not compatible with `nextConfig.cacheComponents`. Please remove it.
+   7 | import type { NextRequest } from "next/server";
+   8 |
+>  9 | export const runtime = "nodejs";
+     |              ^^^^^^^
+  10 |
+  11 | const IMAGE_TYPES: Record<string, string> = {
+  12 |   "image/jpeg": "jpg",
+
+Ecmascript file had an error 
+[browser] ./app/api/upload/route.ts:9:14
+Error: Route segment config "runtime" is not compatible with `nextConfig.cacheComponents`. Please remove it.
+   7 | import type { NextRequest } from "next/server";
+   8 |
+>  9 | export const runtime = "nodejs";
+     |              ^^^^^^^
+  10 |
+  11 | const IMAGE_TYPES: Record<string, string> = {
+  12 |   "image/jpeg": "jpg",
+
+Ecmascript file had an error 
+[browser] ./app/api/upload/route.ts:9:14
+Error: Route segment config "runtime" is not compatible with `nextConfig.cacheComponents`. Please remove it.
+   7 | import type { NextRequest } from "next/server";
+   8 |
+>  9 | export const runtime = "nodejs";
+     |              ^^^^^^^
+  10 |
+  11 | const IMAGE_TYPES: Record<string, string> = {
+  12 |   "image/jpeg": "jpg",
+
+Ecmascript file had an error 
+[browser] Removing a style property during rerender (backgroundImage) when a conflicting property is set (background) can lead to styling bugs. To avoid this, don't mix shorthand and non-shorthand properties for the same value; instead, replace the shorthand with separate values. 
+[browser] Removing a style property during rerender (backgroundSize) when a conflicting property is set (background) can lead to styling bugs. To avoid this, don't mix shorthand and non-shorthand properties for the same value; instead, replace the shorthand with separate values. 
+[browser] Removing a style property during rerender (backgroundPosition) when a conflicting property is set (background) can lead to styling bugs. To avoid this, don't mix shorthand and non-shorthand properties for the same value; instead, replace the shorthand with separate values. 
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 51ms (next.js: 22ms, application-code: 29ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 37ms (next.js: 8ms, application-code: 28ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 28ms (next.js: 5ms, application-code: 22ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 33ms (next.js: 5ms, application-code: 27ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 40ms (next.js: 5ms, application-code: 36ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 30ms (next.js: 9ms, application-code: 21ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 30ms (next.js: 4ms, application-code: 26ms)
+ GET /f/new-customer-offer 200 in 228ms (next.js: 8ms, generate-params: 10ms, application-code: 210ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 301ms (next.js: 19ms, application-code: 282ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 30ms (next.js: 5ms, application-code: 25ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 32ms (next.js: 5ms, application-code: 26ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 31ms (next.js: 5ms, application-code: 25ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 29ms (next.js: 6ms, application-code: 23ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 36ms (next.js: 7ms, application-code: 29ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 59ms (next.js: 6ms, application-code: 53ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 27ms (next.js: 5ms, application-code: 22ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 206 in 6.2s (next.js: 29ms, application-code: 6.1s)
+ POST /api/upload 201 in 26ms (next.js: 4ms, application-code: 23ms)
+ GET /lead-magnets/lm1/editor 200 in 232ms (next.js: 5ms, generate-params: 9ms, application-code: 218ms)
+ GET /lead-magnets/lm1/editor 200 in 206ms (next.js: 4ms, generate-params: 10ms, application-code: 192ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 404 in 45ms (next.js: 23ms, application-code: 22ms)
+✓ Compiled in 3.9s
+✓ Compiled in 2.8s
+✓ Compiled in 175ms
+✓ Compiled in 182ms
+ GET /f/new-customer-offer 200 in 141ms (next.js: 15ms, generate-params: 8ms, application-code: 118ms)
+ GET /lead-magnets/lm1/editor 200 in 372ms (next.js: 23ms, generate-params: 13ms, application-code: 336ms)
+ GET /f/new-customer-offer 200 in 130ms (next.js: 3ms, generate-params: 8ms, application-code: 119ms)
+ GET /f/new-customer-offer 200 in 222ms (next.js: 7ms, generate-params: 11ms, application-code: 203ms)
+ GET /api/uploads/1792729431052-df0d784b5b50.mp4 404 in 44ms (next.js: 22ms, application-code: 22ms)
+ POST /api/upload 201 in 687ms (next.js: 9ms, application-code: 677ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 275ms (next.js: 22ms, application-code: 254ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 50ms (next.js: 8ms, application-code: 42ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 494ms (next.js: 6ms, application-code: 488ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 138ms (next.js: 20ms, application-code: 118ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 9ms, application-code: 22ms)
+ GET /f/new-customer-offer 200 in 222ms (next.js: 6ms, generate-params: 10ms, application-code: 205ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 255ms (next.js: 25ms, application-code: 231ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 6ms, application-code: 25ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 52ms (next.js: 5ms, application-code: 47ms)
+✓ Compiled in 352ms
+✓ Compiled in 214ms
+✓ Compiled in 3.4s
+✓ Compiled in 200ms
+✓ Compiled in 201ms
+ GET /f/new-customer-offer 200 in 174ms (next.js: 28ms, generate-params: 13ms, application-code: 132ms)
+ GET /lead-magnets/lm1/editor 200 in 315ms (next.js: 7ms, generate-params: 13ms, application-code: 295ms)
+✓ Compiled in 382ms
+✓ Compiled in 1738ms
+✓ Compiled in 501ms
+✓ Compiled in 256ms
+⚠ Fast Refresh had to perform a full reload due to a runtime error.
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 300ms (next.js: 21ms, application-code: 279ms)
+ GET /lead-magnets/lm1/editor 200 in 383ms (next.js: 15ms, generate-params: 10ms, application-code: 358ms)
+✓ Compiled in 173ms
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 414ms (next.js: 19ms, application-code: 395ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+✓ Compiled in 402ms
+✓ Compiled in 4.6s
+✓ Compiled in 650ms
+✓ Compiled in 200ms
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 680ms (next.js: 18ms, application-code: 662ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 620ms (next.js: 6ms, application-code: 614ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+✓ Compiled in 583ms
+✓ Compiled in 233ms
+✓ Compiled in 163ms
+✓ Compiled in 146ms
+✓ Compiled in 316ms
+✓ Compiled in 441ms
+✓ Compiled in 215ms
+ GET /f/new-customer-offer 200 in 280ms (next.js: 59ms, generate-params: 14ms, application-code: 207ms)
+ GET /lead-magnets/lm1/editor 200 in 592ms (next.js: 10ms, generate-params: 14ms, application-code: 568ms)
+ GET / 200 in 171ms (next.js: 8ms, application-code: 164ms)
+✓ Compiled in 277ms
+⚠ Fast Refresh had to perform a full reload due to a runtime error.
+✓ Compiled in 227ms
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 429ms (next.js: 20ms, application-code: 410ms)
+ GET /f/new-customer-offer 200 in 391ms (next.js: 9ms, generate-params: 18ms, application-code: 365ms)
+⚠ Fast Refresh had to perform a full reload due to a runtime error.
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 2.2s (next.js: 15ms, application-code: 2.2s)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /lead-magnets/lm1/editor 200 in 487ms (next.js: 7ms, generate-params: 18ms, application-code: 462ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 354ms (next.js: 17ms, application-code: 337ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /f/new-customer-offer 200 in 160ms (next.js: 6ms, generate-params: 10ms, application-code: 144ms)
+ GET /lead-magnets/lm1/editor 200 in 272ms (next.js: 6ms, generate-params: 15ms, application-code: 252ms)
+ GET /f/new-customer-offer 200 in 118ms (next.js: 3ms, generate-params: 8ms, application-code: 106ms)
+[browser] The result of getServerSnapshot should be cached to avoid an infinite loop 
+    at useRecentLeads (components/funnel/storage.ts:178:30)
+    at FunnelLanding (components/funnel/landing.tsx:392:37)
+  176 |
+  177 | export function useRecentLeads(): FunnelLead[] {
+> 178 |   return useSyncExternalStore(
+      |                              ^
+  179 |     (onStoreChange) => {
+  180 |       const handleLocal = () => onStoreChange();
+  181 |       const handleStorage = (event: StorageEvent) => { (components/funnel/storage.ts:178:30)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 409ms (next.js: 18ms, application-code: 390ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 40ms (next.js: 6ms, application-code: 34ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 66ms (next.js: 9ms, application-code: 58ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 49ms (next.js: 11ms, application-code: 39ms)
+[browser] The result of getServerSnapshot should be cached to avoid an infinite loop 
+    at useRecentLeads (components/funnel/storage.ts:178:30)
+    at FunnelLanding (components/funnel/landing.tsx:392:37)
+  176 |
+  177 | export function useRecentLeads(): FunnelLead[] {
+> 178 |   return useSyncExternalStore(
+      |                              ^
+  179 |     (onStoreChange) => {
+  180 |       const handleLocal = () => onStoreChange();
+  181 |       const handleStorage = (event: StorageEvent) => { (components/funnel/storage.ts:178:30)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 63ms (next.js: 32ms, application-code: 31ms)
+✓ Compiled in 3.5s
+⚠ Fast Refresh had to perform a full reload due to a runtime error.
+⚠ Fast Refresh had to perform a full reload due to a runtime error.
+✓ Compiled in 4.8s
+⚠ Fast Refresh had to perform a full reload due to a runtime error.
+⚠ Fast Refresh had to perform a full reload due to a runtime error.
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 305ms (next.js: 19ms, application-code: 286ms)
+ GET /f/new-customer-offer 200 in 424ms (next.js: 12ms, generate-params: 16ms, application-code: 396ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 387ms (next.js: 6ms, application-code: 381ms)
+ GET /lead-magnets/lm1/editor 200 in 486ms (next.js: 21ms, generate-params: 16ms, application-code: 449ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 668ms (next.js: 5ms, application-code: 662ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+✓ Compiled in 255ms
+✓ Compiled in 340ms
+✓ Compiled in 187ms
+✓ Compiled in 336ms
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 428ms (next.js: 18ms, application-code: 410ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /f/new-customer-offer 200 in 156ms (next.js: 5ms, generate-params: 9ms, application-code: 142ms)
+ GET /lead-magnets/lm1/editor 200 in 268ms (next.js: 6ms, generate-params: 13ms, application-code: 249ms)
+[browser] The result of getServerSnapshot should be cached to avoid an infinite loop 
+    at useRecentLeads (components/funnel/state.ts:76:97)
+    at FunnelLanding (components/funnel/landing.tsx:401:14)
+  74 |   { key: "radial-sunburst-teal", name: "Sunburst Teal", category: "radial", bg: "radial-gradient(ellipse at center, #14b8a6 0%, #04100e 80%)" },
+  75 |   { key: "radial-sunburst-pink", name: "Sunburst Pink", category: "radial", bg: "radial-gradient(ellipse at center, #ec4899 0%, #1c0410 80%)" },
+> 76 |   { key: "textured-grid-navy", name: "Grid Navy", category: "textured", bg: "#0f1629", pattern: "graph-grid" },
+     |                                                                                                 ^
+  77 |   { key: "textured-grid-charcoal-1", name: "Grid Charcoal", category: "textured", bg: "#0e0e14", pattern: "graph-grid" },
+  78 |   { key: "textured-grid-charcoal-2", name: "Grid Dark", category: "textured", bg: "#111115", pattern: "dot-grid" },
+  79 |   { key: "textured-grid-green", name: "Grid Green", category: "textured", bg: "#031a0e", pattern: "graph-grid" }, (components/funnel/state.ts:76:97)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 53ms (next.js: 19ms, application-code: 34ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 26ms (next.js: 6ms, application-code: 20ms)
+ GET /f/new-customer-offer 200 in 398ms (next.js: 5ms, generate-params: 10ms, application-code: 383ms)
+[browser] The result of getServerSnapshot should be cached to avoid an infinite loop 
+    at useRecentLeads (components/funnel/storage.ts:178:30)
+    at FunnelLanding (components/funnel/landing.tsx:588:37)
+  176 |
+  177 | export function useRecentLeads(): FunnelLead[] {
+> 178 |   return useSyncExternalStore(
+      |                              ^
+  179 |     (onStoreChange) => {
+  180 |       const handleLocal = () => onStoreChange();
+  181 |       const handleStorage = (event: StorageEvent) => { (components/funnel/storage.ts:178:30)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 307ms (next.js: 20ms, application-code: 287ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 5ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 5ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 5ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 55ms (next.js: 22ms, application-code: 32ms)
+✓ Compiled in 295ms
+✓ Compiled in 151ms
+ GET /f/new-customer-offer 200 in 214ms (next.js: 14ms, generate-params: 16ms, application-code: 183ms)
+ GET /f/new-customer-offer 200 in 161ms (next.js: 7ms, generate-params: 12ms, application-code: 143ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 320ms (next.js: 25ms, application-code: 295ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 34ms (next.js: 7ms, application-code: 28ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 6ms, application-code: 27ms)
+✓ Compiled in 498ms
+✓ Compiled in 862ms
+✓ Compiled in 250ms
+✓ Compiled in 242ms
+✓ Compiled in 166ms
+✓ Compiled in 265ms
+✓ Compiled in 167ms
+✓ Compiled in 180ms
+✓ Compiled in 223ms
+✓ Compiled in 1870ms
+ GET /f/new-customer-offer 200 in 194ms (next.js: 5ms, generate-params: 9ms, application-code: 180ms)
+ GET /lead-magnets/lm1/editor 200 in 356ms (next.js: 7ms, generate-params: 12ms, application-code: 338ms)
+ GET /f/new-customer-offer?preview=true 200 in 167ms (next.js: 5ms, generate-params: 0.1ms, application-code: 162ms)
+ GET /f/new-customer-offer 200 in 269ms (next.js: 7ms, generate-params: 13ms, application-code: 248ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 239ms (next.js: 17ms, application-code: 222ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 39ms (next.js: 5ms, application-code: 34ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 42ms (next.js: 8ms, application-code: 33ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 36ms (next.js: 5ms, application-code: 32ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 5ms, application-code: 26ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 8ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 6ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 58ms (next.js: 7ms, application-code: 51ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 34ms (next.js: 6ms, application-code: 27ms)
+ GET /f/new-customer-offer 200 in 227ms (next.js: 4ms, generate-params: 7ms, application-code: 215ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 278ms (next.js: 23ms, application-code: 255ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 6ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 6ms, application-code: 23ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 48ms (next.js: 5ms, application-code: 43ms)
+✓ Compiled in 3s
+✓ Compiled in 185ms
+ GET /f/new-customer-offer 200 in 169ms (next.js: 5ms, generate-params: 11ms, application-code: 153ms)
+ GET /lead-magnets/lm1/editor 200 in 293ms (next.js: 21ms, generate-params: 13ms, application-code: 259ms)
+✓ Compiled in 3.9s
+ GET /f/new-customer-offer 200 in 163ms (next.js: 6ms, generate-params: 11ms, application-code: 146ms)
+ GET /lead-magnets/lm1/editor 200 in 284ms (next.js: 8ms, generate-params: 12ms, application-code: 263ms)
+✓ Compiled in 4s
+✓ Compiled in 2.1s
+ GET /lead-magnets/lm1/editor 200 in 337ms (next.js: 86ms, generate-params: 25ms, application-code: 225ms)
+ GET /lead-magnets 200 in 253ms (next.js: 39ms, application-code: 213ms)
+ GET /f/new-customer-offer 200 in 263ms (next.js: 52ms, generate-params: 10ms, application-code: 200ms)
+○ Compiling /pipeline ...
+ GET /pipeline 200 in 177ms (next.js: 22ms, application-code: 155ms)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:993:69)
+  991 | function EditorPageContent({ params }: { params: { id: string } }) {
+  992 |   const routeParams = useParams();
+> 993 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+      |                                                                     ^
+  994 |   const presetSlug = SLUG_BY_ID[id];
+  995 |   const presetDefaults = useMemo(
+  996 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:993:69)
+  991 | function EditorPageContent({ params }: { params: { id: string } }) {
+  992 |   const routeParams = useParams();
+> 993 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+      |                                                                     ^
+  994 |   const presetSlug = SLUG_BY_ID[id];
+  995 |   const presetDefaults = useMemo(
+  996 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+ GET /lead-magnets 200 in 140ms (next.js: 6ms, application-code: 134ms)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:993:69)
+  991 | function EditorPageContent({ params }: { params: { id: string } }) {
+  992 |   const routeParams = useParams();
+> 993 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+      |                                                                     ^
+  994 |   const presetSlug = SLUG_BY_ID[id];
+  995 |   const presetDefaults = useMemo(
+  996 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:993:69)
+  991 | function EditorPageContent({ params }: { params: { id: string } }) {
+  992 |   const routeParams = useParams();
+> 993 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+      |                                                                     ^
+  994 |   const presetSlug = SLUG_BY_ID[id];
+  995 |   const presetDefaults = useMemo(
+  996 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+ GET /lead-magnets/lm1/editor 200 in 116ms (next.js: 5ms, generate-params: 10ms, application-code: 101ms)
+ GET /pipeline 200 in 70ms (next.js: 4ms, application-code: 66ms)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:993:69)
+  991 | function EditorPageContent({ params }: { params: { id: string } }) {
+  992 |   const routeParams = useParams();
+> 993 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+      |                                                                     ^
+  994 |   const presetSlug = SLUG_BY_ID[id];
+  995 |   const presetDefaults = useMemo(
+  996 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:993:69)
+  991 | function EditorPageContent({ params }: { params: { id: string } }) {
+  992 |   const routeParams = useParams();
+> 993 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+      |                                                                     ^
+  994 |   const presetSlug = SLUG_BY_ID[id];
+  995 |   const presetDefaults = useMemo(
+  996 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+ GET /lead-magnets 200 in 76ms (next.js: 4ms, application-code: 72ms)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:993:69)
+  991 | function EditorPageContent({ params }: { params: { id: string } }) {
+  992 |   const routeParams = useParams();
+> 993 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+      |                                                                     ^
+  994 |   const presetSlug = SLUG_BY_ID[id];
+  995 |   const presetDefaults = useMemo(
+  996 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:993:69)
+  991 | function EditorPageContent({ params }: { params: { id: string } }) {
+  992 |   const routeParams = useParams();
+> 993 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+      |                                                                     ^
+  994 |   const presetSlug = SLUG_BY_ID[id];
+  995 |   const presetDefaults = useMemo(
+  996 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+ GET /lead-magnets/lm1/editor 200 in 126ms (next.js: 9ms, generate-params: 13ms, application-code: 104ms)
+ GET /pipeline 200 in 100ms (next.js: 6ms, application-code: 94ms)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:993:69)
+  991 | function EditorPageContent({ params }: { params: { id: string } }) {
+  992 |   const routeParams = useParams();
+> 993 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+      |                                                                     ^
+  994 |   const presetSlug = SLUG_BY_ID[id];
+  995 |   const presetDefaults = useMemo(
+  996 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:993:69)
+  991 | function EditorPageContent({ params }: { params: { id: string } }) {
+  992 |   const routeParams = useParams();
+> 993 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+      |                                                                     ^
+  994 |   const presetSlug = SLUG_BY_ID[id];
+  995 |   const presetDefaults = useMemo(
+  996 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+ GET /lead-magnets 200 in 79ms (next.js: 6ms, application-code: 73ms)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:993:69)
+  991 | function EditorPageContent({ params }: { params: { id: string } }) {
+  992 |   const routeParams = useParams();
+> 993 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+      |                                                                     ^
+  994 |   const presetSlug = SLUG_BY_ID[id];
+  995 |   const presetDefaults = useMemo(
+  996 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:993:69)
+  991 | function EditorPageContent({ params }: { params: { id: string } }) {
+  992 |   const routeParams = useParams();
+> 993 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+      |                                                                     ^
+  994 |   const presetSlug = SLUG_BY_ID[id];
+  995 |   const presetDefaults = useMemo(
+  996 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+ GET /lead-magnets/lm1/editor 200 in 128ms (next.js: 5ms, generate-params: 11ms, application-code: 111ms)
+✓ Compiled in 2.4s
+✓ Compiled in 112ms
+✓ Compiled in 1201ms
+✓ Compiled in 2.2s
+✓ Compiled in 604ms
+ GET /pipeline 200 in 167ms (next.js: 23ms, application-code: 144ms)
+ GET /lead-magnets/lm1/editor 200 in 270ms (next.js: 9ms, generate-params: 10ms, application-code: 251ms)
+ GET /f/new-customer-offer 200 in 187ms (next.js: 11ms, generate-params: 11ms, application-code: 165ms)
+ GET /pipeline 200 in 115ms (next.js: 4ms, application-code: 111ms)
+ GET /pipeline 200 in 77ms (next.js: 4ms, application-code: 72ms)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:1055:69)
+  1053 | function EditorPageContent({ params }: { params: { id: string } }) {
+  1054 |   const routeParams = useParams();
+> 1055 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+       |                                                                     ^
+  1056 |   const presetSlug = SLUG_BY_ID[id];
+  1057 |   const presetDefaults = useMemo(
+  1058 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:1055:69)
+  1053 | function EditorPageContent({ params }: { params: { id: string } }) {
+  1054 |   const routeParams = useParams();
+> 1055 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+       |                                                                     ^
+  1056 |   const presetSlug = SLUG_BY_ID[id];
+  1057 |   const presetDefaults = useMemo(
+  1058 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+ GET /pipeline 200 in 132ms (next.js: 4ms, application-code: 128ms)
+ GET /pipeline 200 in 73ms (next.js: 5ms, application-code: 68ms)
+ GET /lead-magnets 200 in 113ms (next.js: 17ms, application-code: 96ms)
+ GET /lead-magnets/lm1/editor 200 in 193ms (next.js: 4ms, generate-params: 13ms, application-code: 176ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 338ms (next.js: 19ms, application-code: 319ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 52ms (next.js: 5ms, application-code: 48ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 101ms (next.js: 10ms, application-code: 91ms)
+ GET /lead-magnets 200 in 70ms (next.js: 6ms, application-code: 64ms)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:1055:69)
+  1053 | function EditorPageContent({ params }: { params: { id: string } }) {
+  1054 |   const routeParams = useParams();
+> 1055 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+       |                                                                     ^
+  1056 |   const presetSlug = SLUG_BY_ID[id];
+  1057 |   const presetDefaults = useMemo(
+  1058 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:1055:69)
+  1053 | function EditorPageContent({ params }: { params: { id: string } }) {
+  1054 |   const routeParams = useParams();
+> 1055 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+       |                                                                     ^
+  1056 |   const presetSlug = SLUG_BY_ID[id];
+  1057 |   const presetDefaults = useMemo(
+  1058 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+ GET /pipeline 200 in 98ms (next.js: 5ms, application-code: 92ms)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:1055:69)
+  1053 | function EditorPageContent({ params }: { params: { id: string } }) {
+  1054 |   const routeParams = useParams();
+> 1055 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+       |                                                                     ^
+  1056 |   const presetSlug = SLUG_BY_ID[id];
+  1057 |   const presetDefaults = useMemo(
+  1058 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:1055:69)
+  1053 | function EditorPageContent({ params }: { params: { id: string } }) {
+  1054 |   const routeParams = useParams();
+> 1055 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+       |                                                                     ^
+  1056 |   const presetSlug = SLUG_BY_ID[id];
+  1057 |   const presetDefaults = useMemo(
+  1058 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+ GET /lead-magnets 200 in 107ms (next.js: 6ms, application-code: 101ms)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:1055:69)
+  1053 | function EditorPageContent({ params }: { params: { id: string } }) {
+  1054 |   const routeParams = useParams();
+> 1055 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+       |                                                                     ^
+  1056 |   const presetSlug = SLUG_BY_ID[id];
+  1057 |   const presetDefaults = useMemo(
+  1058 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:1055:69)
+  1053 | function EditorPageContent({ params }: { params: { id: string } }) {
+  1054 |   const routeParams = useParams();
+> 1055 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+       |                                                                     ^
+  1056 |   const presetSlug = SLUG_BY_ID[id];
+  1057 |   const presetDefaults = useMemo(
+  1058 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+ GET /lead-magnets/lm1/editor 200 in 156ms (next.js: 7ms, generate-params: 13ms, application-code: 136ms)
+ GET /f/new-customer-offer 200 in 231ms (next.js: 7ms, generate-params: 10ms, application-code: 214ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 305ms (next.js: 21ms, application-code: 284ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 151ms (next.js: 59ms, application-code: 92ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 6ms, application-code: 26ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 27ms (next.js: 5ms, application-code: 22ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 28ms (next.js: 6ms, application-code: 22ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 30ms (next.js: 5ms, application-code: 25ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 5ms, application-code: 27ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 30ms (next.js: 5ms, application-code: 25ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 28ms (next.js: 6ms, application-code: 23ms)
+ GET /f/new-customer-offer 200 in 188ms (next.js: 3ms, generate-params: 10ms, application-code: 174ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 180ms (next.js: 20ms, application-code: 160ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 87ms (next.js: 8ms, application-code: 79ms)
+✓ Compiled in 2.8s
+✓ Compiled in 3.6s
+✓ Compiled in 200ms
+✓ Compiled in 146ms
+ GET /lead-magnets/lm1/editor 200 in 232ms (next.js: 14ms, generate-params: 11ms, application-code: 208ms)
+ GET /f/new-customer-offer 200 in 217ms (next.js: 10ms, generate-params: 9ms, application-code: 198ms)
+ GET /pipeline 200 in 145ms (next.js: 16ms, application-code: 129ms)
+ GET /lead-magnets/lm1/editor 200 in 264ms (next.js: 7ms, generate-params: 9ms, application-code: 248ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 615ms (next.js: 19ms, application-code: 596ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 5ms, application-code: 27ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 33ms (next.js: 8ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 30ms (next.js: 5ms, application-code: 26ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 38ms (next.js: 4ms, application-code: 34ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 123ms (next.js: 14ms, application-code: 109ms)
+ GET /f/new-customer-offer 200 in 175ms (next.js: 4ms, generate-params: 7ms, application-code: 164ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 301ms (next.js: 19ms, application-code: 282ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 33ms (next.js: 5ms, application-code: 28ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 26ms (next.js: 5ms, application-code: 21ms)
+✓ Compiled in 5.4s
+✓ Compiled in 603ms
+✓ Compiled in 1779ms
+✓ Compiled in 5.7s
+✓ Compiled in 356ms
+✓ Compiled in 388ms
+✓ Compiled in 153ms
+✓ Compiled in 189ms
+✓ Compiled in 742ms
+ GET /f/new-customer-offer 200 in 157ms (next.js: 17ms, generate-params: 10ms, application-code: 130ms)
+ GET /lead-magnets/lm1/editor 200 in 268ms (next.js: 11ms, generate-params: 12ms, application-code: 245ms)
+ GET /pipeline 200 in 154ms (next.js: 16ms, application-code: 138ms)
+ GET /f/new-customer-offer 200 in 189ms (next.js: 9ms, generate-params: 11ms, application-code: 168ms)
+ GET /lead-magnets/lm1/editor 200 in 327ms (next.js: 5ms, generate-params: 15ms, application-code: 307ms)
+ GET /f/new-customer-offer 200 in 245ms (next.js: 4ms, generate-params: 10ms, application-code: 231ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 236ms (next.js: 17ms, application-code: 219ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 36ms (next.js: 5ms, application-code: 30ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 44ms (next.js: 10ms, application-code: 33ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 35ms (next.js: 7ms, application-code: 28ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 70ms (next.js: 9ms, application-code: 60ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 65ms (next.js: 12ms, application-code: 53ms)
+✓ Compiled in 5.4s
+✓ Compiled in 315ms
+✓ Compiled in 218ms
+✓ Compiled in 215ms
+✓ Compiled in 239ms
+✓ Compiled in 418ms
+✓ Compiled in 298ms
+✓ Compiled in 181ms
+ GET /f/new-customer-offer 200 in 180ms (next.js: 22ms, generate-params: 9ms, application-code: 149ms)
+ GET /lead-magnets/lm1/editor 200 in 401ms (next.js: 17ms, generate-params: 11ms, application-code: 373ms)
+ GET /pipeline 200 in 269ms (next.js: 6ms, application-code: 263ms)
+ GET /f/new-customer-offer 200 in 431ms (next.js: 10ms, generate-params: 18ms, application-code: 403ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 371ms (next.js: 53ms, application-code: 318ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 33ms (next.js: 5ms, application-code: 28ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 155ms (next.js: 5ms, application-code: 151ms)
+ GET /f/new-customer-offer 200 in 148ms (next.js: 4ms, generate-params: 10ms, application-code: 135ms)
+ GET /f/new-customer-offer 200 in 147ms (next.js: 3ms, generate-params: 9ms, application-code: 135ms)
+ GET /f/new-customer-offer 200 in 320ms (next.js: 4ms, generate-params: 11ms, application-code: 305ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 271ms (next.js: 22ms, application-code: 249ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 183ms (next.js: 11ms, application-code: 172ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 102ms (next.js: 8ms, application-code: 94ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 122ms (next.js: 14ms, application-code: 108ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 75ms (next.js: 7ms, application-code: 68ms)
+✓ Compiled in 6.4s
+✓ Compiled in 309ms
+✓ Compiled in 179ms
+ GET /f/new-customer-offer 200 in 173ms (next.js: 8ms, generate-params: 14ms, application-code: 151ms)
+ GET /lead-magnets/lm1/editor 200 in 297ms (next.js: 17ms, generate-params: 14ms, application-code: 266ms)
+ GET /pipeline 200 in 167ms (next.js: 16ms, application-code: 150ms)
+✓ Compiled in 465ms
+ GET /f/new-customer-offer 200 in 142ms (next.js: 4ms, generate-params: 8ms, application-code: 130ms)
+ GET /lead-magnets/lm1/editor 200 in 270ms (next.js: 7ms, generate-params: 10ms, application-code: 254ms)
+ GET /pipeline 200 in 203ms (next.js: 4ms, application-code: 198ms)
+✓ Compiled in 981ms
+✓ Compiled in 514ms
+ GET /f/new-customer-offer 200 in 168ms (next.js: 22ms, generate-params: 10ms, application-code: 136ms)
+ GET /lead-magnets/lm1/editor 200 in 216ms (next.js: 13ms, generate-params: 11ms, application-code: 191ms)
+ GET /pipeline 200 in 197ms (next.js: 17ms, application-code: 180ms)
+ GET /f/thank-you, 200 in 167ms (next.js: 4ms, generate-params: 11ms, application-code: 152ms)
+ GET /f/thank-you, 200 in 188ms (next.js: 8ms, generate-params: 14ms, application-code: 167ms)
+ GET /lead-magnets/lm1/editor 200 in 198ms (next.js: 6ms, generate-params: 17ms, application-code: 175ms)
+✓ Compiled in 5.7s
+✓ Compiled in 202ms
+✓ Compiled in 4.6s
+○ Compiling /thank-you ...
+ GET /thank-you?name=Rahul%20Sharma&email=rahul@co.com&phone=9876543210&slug=new-customer-offer 200 in 111ms (next.js: 22ms, application-code: 88ms)
+ GET /f/new-customer-offer 200 in 201ms (next.js: 12ms, generate-params: 12ms, application-code: 177ms)
+ GET /lead-magnets/lm1/editor 200 in 283ms (next.js: 49ms, generate-params: 8ms, application-code: 226ms)
+ GET /pipeline 200 in 130ms (next.js: 5ms, application-code: 125ms)
+ GET /thank-you?name=Rahul%20Sharma&email=rahul@co.com&phone=9876543210&slug=new-customer-offer 200 in 78ms (next.js: 4ms, application-code: 74ms)
+ GET /thank-you?name=Rahul%20Sharma 200 in 83ms (next.js: 3ms, application-code: 80ms)
+ GET /f/thank-you, 200 in 151ms (next.js: 3ms, generate-params: 9ms, application-code: 138ms)
+ GET /f/new-customer-offer 200 in 157ms (next.js: 4ms, generate-params: 8ms, application-code: 146ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 333ms (next.js: 19ms, application-code: 313ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 30ms (next.js: 6ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 28ms (next.js: 5ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 49ms (next.js: 5ms, application-code: 44ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 7ms, application-code: 25ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 27ms (next.js: 5ms, application-code: 21ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 7ms, application-code: 26ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 27ms (next.js: 4ms, application-code: 23ms)
+ GET /f/new-customer-offer 200 in 221ms (next.js: 13ms, generate-params: 9ms, application-code: 200ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 275ms (next.js: 23ms, application-code: 253ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 80ms (next.js: 15ms, application-code: 65ms)
+✓ Compiled in 127ms
+✓ Compiled in 266ms
+✓ Compiled in 186ms
+⚠ Fast Refresh had to perform a full reload due to a runtime error.
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 410ms (next.js: 25ms, application-code: 385ms)
+ GET /lead-magnets/lm1/editor 200 in 471ms (next.js: 6ms, generate-params: 31ms, application-code: 434ms)
+ GET /thank-you?name=Rahul 200 in 92ms (next.js: 6ms, application-code: 86ms)
+ GET /lead-magnets/lm1/editor 200 in 241ms (next.js: 4ms, generate-params: 10ms, application-code: 226ms)
+ GET /f/new-customer-offer 200 in 181ms (next.js: 8ms, generate-params: 12ms, application-code: 161ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 822ms (next.js: 20ms, application-code: 802ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 50ms (next.js: 12ms, application-code: 37ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 46ms (next.js: 11ms, application-code: 34ms)
+ GET /f/new-customer-offer 200 in 250ms (next.js: 4ms, generate-params: 11ms, application-code: 235ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 291ms (next.js: 24ms, application-code: 267ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 6ms, application-code: 23ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 6ms, application-code: 25ms)
+ GET /thank-you?name=Pinki&email=flakstalk%40gmail.com&phone=09831012129&slug=new-customer-offer 200 in 159ms (next.js: 7ms, application-code: 152ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 200 in 148ms (next.js: 22ms, application-code: 126ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 767ms (next.js: 7ms, application-code: 759ms)
+✓ Compiled in 135ms
+✓ Compiled in 225ms
+✓ Compiled in 171ms
+ GET /thank-you?name=Rahul&slug=new-customer-offer 200 in 182ms (next.js: 10ms, application-code: 172ms)
+ GET /lead-magnets/lm1/editor 200 in 243ms (next.js: 4ms, generate-params: 8ms, application-code: 230ms)
+ GET /thank-you?name=Pinki&email=flakstalk%40gmail.com&phone=09831012129&slug=new-customer-offer 200 in 171ms (next.js: 8ms, application-code: 163ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 200 in 134ms (next.js: 26ms, application-code: 108ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 4.5s (next.js: 8ms, application-code: 4.5s)
+ GET /thank-you?name=Pinki&email=flakstalk%40gmail.com&phone=09831012129&slug=new-customer-offer 200 in 110ms (next.js: 5ms, application-code: 105ms)
+ GET /f/new-customer-offer 200 in 127ms (next.js: 9ms, generate-params: 12ms, application-code: 106ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 455ms (next.js: 27ms, application-code: 428ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 50ms (next.js: 10ms, application-code: 40ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 7ms, application-code: 25ms)
+ GET /f/new-customer-offer 200 in 226ms (next.js: 5ms, generate-params: 11ms, application-code: 210ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 197ms (next.js: 22ms, application-code: 175ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 30ms (next.js: 6ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 5ms, application-code: 26ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 53ms (next.js: 15ms, application-code: 38ms)
+ GET /thank-you?name=Pinki&email=flakstalk%40gmail.com&phone=9830115813&slug=new-customer-offer 200 in 63ms (next.js: 8ms, application-code: 55ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 200 in 126ms (next.js: 19ms, application-code: 108ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 4.6s (next.js: 6ms, application-code: 4.6s)
+ GET /thank-you?name=Pinki&email=flakstalk%40gmail.com&phone=9830115812&slug=new-customer-offer 200 in 125ms (next.js: 8ms, application-code: 117ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 200 in 128ms (next.js: 20ms, application-code: 108ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 18.0s (next.js: 5ms, application-code: 18.0s)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+[browser] A component is changing an uncontrolled input to be controlled. This is likely caused by the value changing from undefined to a defined value, which should not happen. Decide between using a controlled or uncontrolled input element for the lifetime of the component. More info: https://react.dev/link/controlled-components 
+ GET /thank-you?name=Pinki&email=flakstalk%40gmail.com&phone=9830115812&slug=new-customer-offer 200 in 101ms (next.js: 5ms, application-code: 96ms)
+ GET /thank-you?name=Pinki&email=flakstalk%40gmail.com&phone=9830115812&slug=new-customer-offer 200 in 87ms (next.js: 3ms, application-code: 83ms)
+ GET /f/new-customer-offer 200 in 113ms (next.js: 6ms, generate-params: 13ms, application-code: 94ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 339ms (next.js: 22ms, application-code: 316ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 27ms (next.js: 5ms, application-code: 22ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 33ms (next.js: 5ms, application-code: 28ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 47ms (next.js: 7ms, application-code: 41ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 65ms (next.js: 15ms, application-code: 50ms)
+✓ Compiled in 319ms
+✓ Compiled in 616ms
+✓ Compiled in 440ms
+ GET /thank-you?name=Rahul&slug=new-customer-offer 200 in 150ms (next.js: 23ms, application-code: 127ms)
+ GET /lead-magnets/lm1/editor 200 in 266ms (next.js: 20ms, generate-params: 9ms, application-code: 237ms)
+ GET /thank-you?name=Rahul&slug=new-customer-offer 200 in 79ms (next.js: 3ms, application-code: 76ms)
+ GET /f/new-customer-offer 200 in 168ms (next.js: 4ms, generate-params: 10ms, application-code: 154ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 283ms (next.js: 26ms, application-code: 257ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 55ms (next.js: 12ms, application-code: 43ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 5ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 6ms, application-code: 24ms)
+ GET /thank-you?name=Pinki&email=flakstalk%40gmail.com&phone=9231312727&slug=new-customer-offer 200 in 56ms (next.js: 4ms, application-code: 52ms)
+ GET /thank-you?name=Pinki&email=flakstalk%40gmail.com&phone=9231312727&slug=new-customer-offer 200 in 132ms (next.js: 3ms, application-code: 129ms)
+ GET /f/new-customer-offer 200 in 88ms (next.js: 4ms, generate-params: 8ms, application-code: 76ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 476ms (next.js: 22ms, application-code: 454ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 33ms (next.js: 5ms, application-code: 28ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 30ms (next.js: 6ms, application-code: 24ms)
+ GET /thank-you?name=Pinki&email=flakstalk%40gmail.com&phone=9231312728&slug=new-customer-offer 200 in 64ms (next.js: 8ms, application-code: 56ms)
+ GET /thank-you?name=Rahul&slug=new-customer-offer 200 in 89ms (next.js: 5ms, application-code: 85ms)
+ GET /thank-you?slug=new-customer-offer 200 in 77ms (next.js: 4ms, application-code: 73ms)
+ GET /thank-you?slug=x 200 in 83ms (next.js: 3ms, application-code: 80ms)
+ GET /thank-you?slug=x 200 in 80ms (next.js: 3ms, application-code: 77ms)
+✓ Compiled in 2.1s
+ GET /thank-you?slug=x 200 in 85ms (next.js: 3ms, application-code: 82ms)
+ GET / 200 in 198ms (next.js: 15ms, application-code: 182ms)
+ GET /thank-you?slug=x 200 in 87ms (next.js: 4ms, application-code: 83ms)
+✓ Compiled in 234ms
+ GET /thank-you?slug=x 200 in 83ms (next.js: 3ms, application-code: 80ms)
+ GET /thank-you?name=Rahul&slug=new-customer-offer 200 in 138ms (next.js: 4ms, application-code: 134ms)
+ GET /thank-you?name=Pinki&email=flakstalk%40gmail.com&phone=9231312728&slug=new-customer-offer 200 in 90ms (next.js: 3ms, application-code: 87ms)
+✓ Compiled in 970ms
+✓ Compiled in 115ms
+✓ Compiled in 347ms
+✓ Compiled in 2.1s
+ GET /thank-you?name=Rahul&slug=new-customer-offer 200 in 131ms (next.js: 10ms, application-code: 121ms)
+ GET /thank-you?slug=x 200 in 95ms (next.js: 3ms, application-code: 93ms)
+ GET / 200 in 130ms (next.js: 3ms, application-code: 126ms)
+ GET /thank-you?slug=x 200 in 89ms (next.js: 3ms, application-code: 86ms)
+ GET /thank-you?slug=x 200 in 156ms (next.js: 4ms, application-code: 152ms)
+ GET / 200 in 157ms (next.js: 3ms, application-code: 154ms)
+ GET /thank-you?slug=x 200 in 89ms (next.js: 4ms, application-code: 85ms)
+ GET /thank-you?slug=x 200 in 129ms (next.js: 5ms, application-code: 124ms)
+ GET / 200 in 267ms (next.js: 5ms, application-code: 262ms)
+ GET /thank-you?slug=x 200 in 94ms (next.js: 3ms, application-code: 91ms)
+ GET / 200 in 168ms (next.js: 5ms, application-code: 164ms)
+ GET /thank-you?slug=x 200 in 164ms (next.js: 4ms, application-code: 160ms)
+ GET / 200 in 176ms (next.js: 6ms, application-code: 170ms)
+ GET /thank-you?slug=x 200 in 99ms (next.js: 3ms, application-code: 96ms)
+ GET / 200 in 180ms (next.js: 4ms, application-code: 176ms)
+ GET /thank-you?slug=x 200 in 176ms (next.js: 3ms, application-code: 173ms)
+ GET /thank-you?slug=x 200 in 97ms (next.js: 5ms, application-code: 92ms)
+✓ Compiled in 2.2s
+ GET /thank-you?slug=x 200 in 119ms (next.js: 6ms, application-code: 113ms)
+ GET /thank-you?slug=x 200 in 97ms (next.js: 5ms, application-code: 92ms)
+ GET /pipeline 200 in 108ms (next.js: 17ms, application-code: 91ms)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:1249:69)
+  1247 | function EditorPageContent({ params }: { params: { id: string } }) {
+  1248 |   const routeParams = useParams();
+> 1249 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+       |                                                                     ^
+  1250 |   const presetSlug = SLUG_BY_ID[id];
+  1251 |   const presetDefaults = useMemo(
+  1252 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+[browser] A param property was accessed directly with `params.id`. `params` is a Promise and must be unwrapped with `React.use()` before accessing its properties. Learn more: https://nextjs.org/docs/messages/sync-dynamic-apis 
+    at EditorPageContent (app/(console)/lead-magnets/[id]/editor/page.tsx:1249:69)
+  1247 | function EditorPageContent({ params }: { params: { id: string } }) {
+  1248 |   const routeParams = useParams();
+> 1249 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+       |                                                                     ^
+  1250 |   const presetSlug = SLUG_BY_ID[id];
+  1251 |   const presetDefaults = useMemo(
+  1252 |     () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE), (app/(console)
+✓ Compiled in 4.3s
+ GET /lead-magnets/lm1/editor 200 in 248ms (next.js: 19ms, generate-params: 12ms, application-code: 217ms)
+ GET /f/new-customer-offer 200 in 175ms (next.js: 5ms, generate-params: 10ms, application-code: 160ms)
+ GET /thank-you?slug=x 200 in 115ms (next.js: 7ms, application-code: 108ms)
+ GET /lead-magnets 200 in 244ms (next.js: 19ms, application-code: 225ms)
+ GET /lead-magnets 200 in 94ms (next.js: 6ms, application-code: 88ms)
+ GET /lead-magnets 200 in 157ms (next.js: 6ms, application-code: 151ms)
+ GET /lead-magnets/lm1/editor 200 in 146ms (next.js: 7ms, generate-params: 7ms, application-code: 132ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 268ms (next.js: 14ms, application-code: 254ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 37ms (next.js: 8ms, application-code: 29ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 34ms (next.js: 5ms, application-code: 29ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 26ms (next.js: 5ms, application-code: 22ms)
+ GET /f/new-customer-offer 200 in 130ms (next.js: 4ms, generate-params: 11ms, application-code: 115ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 708ms (next.js: 19ms, application-code: 690ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 46ms (next.js: 8ms, application-code: 38ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 36ms (next.js: 5ms, application-code: 32ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 5ms, application-code: 24ms)
+ GET /f/new-customer-offer 200 in 175ms (next.js: 5ms, generate-params: 14ms, application-code: 157ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 295ms (next.js: 26ms, application-code: 269ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 46ms (next.js: 7ms, application-code: 39ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 66ms (next.js: 6ms, application-code: 60ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 47ms (next.js: 11ms, application-code: 36ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 46ms (next.js: 6ms, application-code: 40ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 49ms (next.js: 10ms, application-code: 39ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 92ms (next.js: 11ms, application-code: 82ms)
+✓ Compiled in 5.8s
+✓ Compiled in 571ms
+✓ Compiled in 249ms
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 381ms (next.js: 31ms, application-code: 350ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+✓ Compiled in 225ms
+✓ Compiled in 360ms
+⚠ Fast Refresh had to perform a full reload due to a runtime error.
+ GET /lead-magnets/lm1/editor 200 in 385ms (next.js: 18ms, generate-params: 16ms, application-code: 352ms)
+✓ Compiled in 299ms
+✓ Compiled in 525ms
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 440ms (next.js: 14ms, application-code: 426ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+✓ Compiled in 206ms
+✓ Compiled in 181ms
+✓ Compiled in 191ms
+✓ Compiled in 226ms
+ GET /f/new-customer-offer 200 in 251ms (next.js: 14ms, generate-params: 17ms, application-code: 220ms)
+ GET /lead-magnets/lm1/editor 200 in 241ms (next.js: 18ms, generate-params: 10ms, application-code: 213ms)
+ GET /thank-you?slug=x 200 in 128ms (next.js: 19ms, application-code: 109ms)
+ GET /pipeline 200 in 143ms (next.js: 17ms, application-code: 126ms)
+ GET /f/new-customer-offer 200 in 141ms (next.js: 5ms, generate-params: 8ms, application-code: 129ms)
+ GET /lead-magnets/lm1/editor 200 in 235ms (next.js: 6ms, generate-params: 11ms, application-code: 219ms)
+ GET /lead-magnets/lm1/editor 200 in 237ms (next.js: 4ms, generate-params: 9ms, application-code: 224ms)
+ GET /f/new-customer-offer 200 in 188ms (next.js: 3ms, generate-params: 8ms, application-code: 177ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 204ms (next.js: 27ms, application-code: 176ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 148ms (next.js: 19ms, application-code: 129ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 315ms (next.js: 16ms, application-code: 299ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 42ms (next.js: 16ms, application-code: 27ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 34ms (next.js: 5ms, application-code: 29ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 300ms (next.js: 29ms, application-code: 271ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 37ms (next.js: 8ms, application-code: 29ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 40ms (next.js: 11ms, application-code: 29ms)
+ GET /f/new-customer-offer 200 in 398ms (next.js: 10ms, generate-params: 17ms, application-code: 371ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 339ms (next.js: 27ms, application-code: 312ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 87ms (next.js: 10ms, application-code: 77ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 67ms (next.js: 13ms, application-code: 53ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 88ms (next.js: 12ms, application-code: 76ms)
+✓ Compiled in 267ms
+✓ Compiled in 461ms
+✓ Compiled in 189ms
+✓ Compiled in 241ms
+⚠ Fast Refresh had to perform a full reload due to a runtime error.
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 325ms (next.js: 16ms, application-code: 309ms)
+ GET /lead-magnets/lm1/editor 200 in 515ms (next.js: 78ms, generate-params: 8ms, application-code: 430ms)
+✓ Compiled in 556ms
+✓ Compiled in 250ms
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 1307ms (next.js: 18ms, application-code: 1289ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /lead-magnets/lm1/editor 200 in 254ms (next.js: 14ms, generate-params: 9ms, application-code: 231ms)
+ GET /f/new-customer-offer 200 in 255ms (next.js: 12ms, generate-params: 8ms, application-code: 235ms)
+ GET /lead-magnets/lm1/editor 200 in 247ms (next.js: 5ms, generate-params: 8ms, application-code: 234ms)
+ GET /thank-you?slug=x 200 in 344ms (next.js: 128ms, application-code: 216ms)
+ GET /pipeline 200 in 261ms (next.js: 35ms, application-code: 226ms)
+✓ Compiled in 2.2s
+ GET /f/new-customer-offer 200 in 131ms (next.js: 8ms, generate-params: 13ms, application-code: 110ms)
+ GET /f/new-customer-offer 200 in 131ms (next.js: 4ms, generate-params: 9ms, application-code: 119ms)
+ GET /f/new-customer-offer 200 in 114ms (next.js: 3ms, generate-params: 8ms, application-code: 103ms)
+ GET /f/new-customer-offer 200 in 118ms (next.js: 5ms, generate-params: 8ms, application-code: 106ms)
+ GET /f/new-customer-offer 200 in 160ms (next.js: 5ms, generate-params: 7ms, application-code: 148ms)
+ GET /f/new-customer-offer 200 in 134ms (next.js: 4ms, generate-params: 8ms, application-code: 122ms)
+✓ Compiled in 216ms
+ GET /f/new-customer-offer 200 in 152ms (next.js: 5ms, generate-params: 12ms, application-code: 135ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 212ms (next.js: 13ms, application-code: 199ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 35ms (next.js: 13ms, application-code: 22ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 30ms (next.js: 5ms, application-code: 25ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 55ms (next.js: 4ms, application-code: 51ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 30ms (next.js: 5ms, application-code: 25ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 270ms (next.js: 7ms, application-code: 263ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 170ms (next.js: 4ms, application-code: 166ms)
+ GET /f/new-customer-offer 200 in 258ms (next.js: 6ms, generate-params: 12ms, application-code: 239ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 171ms (next.js: 6ms, application-code: 166ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 77ms (next.js: 38ms, application-code: 39ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 33ms (next.js: 5ms, application-code: 28ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 6ms, application-code: 26ms)
+✓ Compiled in 3s
+✓ Compiled in 208ms
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 868ms (next.js: 20ms, application-code: 849ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+✓ Compiled in 1255ms
+✓ Compiled in 462ms
+ GET /f/new-customer-offer 200 in 287ms (next.js: 16ms, generate-params: 8ms, application-code: 262ms)
+ GET /f/new-customer-offer 200 in 132ms (next.js: 5ms, generate-params: 9ms, application-code: 119ms)
+ GET /lead-magnets/lm1/editor 200 in 255ms (next.js: 11ms, generate-params: 9ms, application-code: 235ms)
+ GET /lead-magnets/lm1/editor 200 in 227ms (next.js: 7ms, generate-params: 8ms, application-code: 212ms)
+✓ Compiled in 188ms
+ GET /f/new-customer-offer 200 in 171ms (next.js: 8ms, generate-params: 10ms, application-code: 154ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 326ms (next.js: 20ms, application-code: 306ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /f/new-customer-offer 200 in 222ms (next.js: 7ms, generate-params: 9ms, application-code: 206ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 480ms (next.js: 21ms, application-code: 459ms)
+ GET /f/new-customer-offer 200 in 168ms (next.js: 6ms, generate-params: 13ms, application-code: 148ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 362ms (next.js: 25ms, application-code: 337ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 46ms (next.js: 19ms, application-code: 27ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 35ms (next.js: 7ms, application-code: 28ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 46ms (next.js: 5ms, application-code: 41ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 165ms (next.js: 18ms, application-code: 148ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 88ms (next.js: 19ms, application-code: 69ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 27ms (next.js: 5ms, application-code: 22ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 28ms (next.js: 8ms, application-code: 20ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 30ms (next.js: 3ms, application-code: 27ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 9ms, application-code: 23ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 30ms (next.js: 8ms, application-code: 22ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 27ms (next.js: 4ms, application-code: 23ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 368ms (next.js: 13ms, application-code: 355ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 26ms (next.js: 4ms, application-code: 22ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 21ms (next.js: 4ms, application-code: 17ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 5ms, application-code: 26ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 3ms, application-code: 29ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 26ms (next.js: 4ms, application-code: 22ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 5ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 4ms, application-code: 25ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 26ms (next.js: 4ms, application-code: 22ms)
+ GET /f/new-customer-offer 200 in 315ms (next.js: 5ms, generate-params: 14ms, application-code: 295ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 237ms (next.js: 17ms, application-code: 220ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 35ms (next.js: 5ms, application-code: 30ms)
+ GET /f/new-customer-offer 200 in 157ms (next.js: 4ms, generate-params: 11ms, application-code: 142ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 315ms (next.js: 20ms, application-code: 296ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+✓ Compiled in 743ms
+✓ Compiled in 269ms
+ GET /f/new-customer-offer 200 in 155ms (next.js: 6ms, generate-params: 13ms, application-code: 135ms)
+ GET /lead-magnets/lm1/editor 200 in 302ms (next.js: 19ms, generate-params: 10ms, application-code: 272ms)
+✓ Compiled in 214ms
+ GET /f/new-customer-offer 200 in 183ms (next.js: 7ms, generate-params: 12ms, application-code: 164ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 238ms (next.js: 19ms, application-code: 219ms)
+ GET /f/new-customer-offer 200 in 265ms (next.js: 4ms, generate-params: 8ms, application-code: 254ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 310ms (next.js: 21ms, application-code: 289ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 49ms (next.js: 23ms, application-code: 27ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 39ms (next.js: 7ms, application-code: 32ms)
+ GET /f/new-customer-offer 200 in 255ms (next.js: 5ms, generate-params: 12ms, application-code: 237ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 363ms (next.js: 54ms, application-code: 309ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+✓ Compiled in 909ms
+✓ Compiled in 127ms
+ GET /f/new-customer-offer 200 in 200ms (next.js: 11ms, generate-params: 17ms, application-code: 172ms)
+ GET /lead-magnets/lm1/editor 200 in 262ms (next.js: 18ms, generate-params: 9ms, application-code: 235ms)
+ GET /f/new-customer-offer 200 in 139ms (next.js: 4ms, generate-params: 7ms, application-code: 128ms)
+✓ Compiled in 1366ms
+ GET /f/new-customer-offer 200 in 136ms (next.js: 3ms, generate-params: 7ms, application-code: 126ms)
+ GET /f/new-customer-offer 200 in 143ms (next.js: 3ms, generate-params: 7ms, application-code: 133ms)
+✓ Compiled in 204ms
+ GET /f/new-customer-offer 200 in 154ms (next.js: 5ms, generate-params: 12ms, application-code: 137ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 58ms (next.js: 18ms, application-code: 39ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 60ms (next.js: 6ms, application-code: 55ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 233ms (next.js: 13ms, application-code: 219ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 30ms (next.js: 8ms, application-code: 22ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 35ms (next.js: 5ms, application-code: 30ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 24ms (next.js: 4ms, application-code: 20ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 35ms (next.js: 6ms, application-code: 29ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 8ms, application-code: 23ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 4ms, application-code: 26ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 25ms (next.js: 4ms, application-code: 22ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 26ms (next.js: 5ms, application-code: 21ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 308ms (next.js: 17ms, application-code: 291ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 33ms (next.js: 6ms, application-code: 27ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 67ms (next.js: 40ms, application-code: 27ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 6ms, application-code: 25ms)
+ GET /f/new-customer-offer 200 in 293ms (next.js: 4ms, generate-params: 11ms, application-code: 278ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 330ms (next.js: 25ms, application-code: 305ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 30ms (next.js: 5ms, application-code: 26ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 5ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 6ms, application-code: 25ms)
+✓ Compiled in 701ms
+✓ Compiled in 462ms
+ GET /lead-magnets/lm1/editor 200 in 418ms (next.js: 9ms, generate-params: 10ms, application-code: 399ms)
+ GET /f/new-customer-offer 200 in 305ms (next.js: 12ms, generate-params: 13ms, application-code: 280ms)
+ GET /lead-magnets/lm1/editor 200 in 217ms (next.js: 4ms, generate-params: 7ms, application-code: 206ms)
+ GET /f/new-customer-offer 200 in 207ms (next.js: 5ms, generate-params: 13ms, application-code: 190ms)
+✓ Compiled in 1057ms
+ GET /f/new-customer-offer 200 in 140ms (next.js: 5ms, generate-params: 7ms, application-code: 128ms)
+✓ Compiled in 185ms
+ GET /f/new-customer-offer 200 in 192ms (next.js: 5ms, generate-params: 14ms, application-code: 172ms)
+ GET /f/new-customer-offer 200 in 469ms (next.js: 35ms, generate-params: 37ms, application-code: 397ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 179ms (next.js: 21ms, application-code: 159ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 39ms (next.js: 5ms, application-code: 34ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 38ms (next.js: 7ms, application-code: 31ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 39ms (next.js: 8ms, application-code: 31ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 39ms (next.js: 5ms, application-code: 33ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 7ms, application-code: 25ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 120ms (next.js: 8ms, application-code: 112ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 41ms (next.js: 6ms, application-code: 35ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 155ms (next.js: 15ms, application-code: 140ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 5ms, application-code: 27ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 5ms, application-code: 27ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 25ms (next.js: 5ms, application-code: 20ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 306ms (next.js: 16ms, application-code: 291ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 50ms (next.js: 7ms, application-code: 43ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 34ms (next.js: 5ms, application-code: 29ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 5ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 27ms (next.js: 4ms, application-code: 23ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 27ms (next.js: 7ms, application-code: 20ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 5ms, application-code: 26ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 5ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 8ms, application-code: 23ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 14ms, application-code: 17ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 25ms (next.js: 3ms, application-code: 22ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 23ms (next.js: 6ms, application-code: 17ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 42ms (next.js: 9ms, application-code: 33ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 6ms, application-code: 26ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 37ms (next.js: 7ms, application-code: 30ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 40ms (next.js: 9ms, application-code: 31ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 33ms (next.js: 6ms, application-code: 26ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 28ms (next.js: 6ms, application-code: 23ms)
+ GET /f/new-customer-offer 200 in 260ms (next.js: 4ms, generate-params: 14ms, application-code: 242ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 347ms (next.js: 21ms, application-code: 326ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 31ms (next.js: 6ms, application-code: 24ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 29ms (next.js: 5ms, application-code: 24ms)
+✓ Compiled in 8.3s
+ GET /f/new-customer-offer 200 in 270ms (next.js: 92ms, generate-params: 14ms, application-code: 164ms)
+ GET /lead-magnets/lm1/editor 200 in 245ms (next.js: 20ms, generate-params: 16ms, application-code: 209ms)
+✓ Compiled in 353ms
+✓ Compiled in 178ms
+✓ Compiled in 170ms
+✓ Compiled in 152ms
+✓ Compiled in 3.2s
+✓ Compiled in 124ms
+○ Compiling /f/[slug]/thank-you ...
+ GET /f/new-customer-offer/thank-you?name=Pinky%20D&email=pinky@example.com 200 in 4.1s (next.js: 27ms, generate-params: 3.8s, application-code: 228ms)
+ GET /thank-you?slug=new-customer-offer 200 in 139ms (next.js: 24ms, application-code: 115ms)
+Error: Route "/f/[slug]/thank-you": Next.js encountered uncached data during prerendering.
+
+`fetch(...)` or `connection()` accessed outside of `<Suspense>` prevents the route from being prerendered, blocking the page load and leading to a slower user experience.
+
+Ways to fix this:
+  - [stream] Provide a placeholder with `<Suspense fallback={...}>` around the data access
+  - [cache] Cache the data access with `"use cache"` (does not apply to `connection()`)
+  - [block] Set `export const instant = false` to allow a blocking route
+
+Learn more: https://nextjs.org/docs/messages/blocking-prerender-dynamic
+    at SlugThankYouPage (app\f\[slug]\thank-you\page.tsx:22:23)
+  20 |
+  21 | export default function SlugThankYouPage({ params }: { params: Promise<{ slug: string }> }) {
+> 22 |   const { slug } = use(params);
+     |                       ^
+  23 |   return (
+  24 |     <Suspense fallback={<div style={{ minHeight: "100vh", background: "#0b0613" }} />}>
+  25 |       <ThankYouContent slug={slug} />
+ GET /lead-magnets/lm1/editor 200 in 266ms (next.js: 8ms, generate-params: 9ms, application-code: 250ms)
+ GET /lead-magnets/lm1/editor 200 in 225ms (next.js: 4ms, generate-params: 8ms, application-code: 214ms)
+✓ Compiled in 3.4s
+ GET /f/new-customer-offer/thank-you 200 in 337ms (next.js: 15ms, generate-params: 16ms, application-code: 305ms)
+Error: Route "/f/[slug]/thank-you": Next.js encountered uncached data during prerendering.
+
+`fetch(...)` or `connection()` accessed outside of `<Suspense>` prevents the route from being prerendered, blocking the page load and leading to a slower user experience.
+
+Ways to fix this:
+  - [stream] Provide a placeholder with `<Suspense fallback={...}>` around the data access
+  - [cache] Cache the data access with `"use cache"` (does not apply to `connection()`)
+  - [block] Set `export const instant = false` to allow a blocking route
+
+Learn more: https://nextjs.org/docs/messages/blocking-prerender-dynamic
+    at SlugThankYouPage (app\f\[slug]\thank-you\page.tsx:22:23)
+  20 |
+  21 | export default function SlugThankYouPage({ params }: { params: Promise<{ slug: string }> }) {
+> 22 |   const { slug } = use(params);
+     |                       ^
+  23 |   return (
+  24 |     <Suspense fallback={<div style={{ minHeight: "100vh", background: "#0b0613" }} />}>
+  25 |       <ThankYouContent slug={slug} />
+✓ Compiled in 281ms
+✓ Compiled in 138ms
+✓ Compiled in 176ms
+✓ Compiled in 577ms
+ GET /lead-magnets/lm1/editor 200 in 238ms (next.js: 14ms, generate-params: 10ms, application-code: 214ms)
+✓ Compiled in 144ms
+✓ Compiled in 62ms
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 725ms (next.js: 18ms, application-code: 707ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /lead-magnets/lm1/editor 200 in 250ms (next.js: 6ms, generate-params: 9ms, application-code: 235ms)
+ GET /f/new-customer-offer/thank-you 200 in 236ms (next.js: 6ms, generate-params: 13ms, application-code: 218ms)
+Error: Route "/f/[slug]/thank-you": Next.js encountered uncached data during prerendering.
+
+`fetch(...)` or `connection()` accessed outside of `<Suspense>` prevents the route from being prerendered, blocking the page load and leading to a slower user experience.
+
+Ways to fix this:
+  - [stream] Provide a placeholder with `<Suspense fallback={...}>` around the data access
+  - [cache] Cache the data access with `"use cache"` (does not apply to `connection()`)
+  - [block] Set `export const instant = false` to allow a blocking route
+
+Learn more: https://nextjs.org/docs/messages/blocking-prerender-dynamic
+    at SlugThankYouPage (app\f\[slug]\thank-you\page.tsx:22:23)
+  20 |
+  21 | export default function SlugThankYouPage({ params }: { params: Promise<{ slug: string }> }) {
+> 22 |   const { slug } = use(params);
+     |                       ^
+  23 |   return (
+  24 |     <Suspense fallback={<div style={{ minHeight: "100vh", background: "#0b0613" }} />}>
+  25 |       <ThankYouContent slug={slug} />
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 349ms (next.js: 15ms, application-code: 333ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 32ms (next.js: 5ms, application-code: 27ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 26ms (next.js: 4ms, application-code: 22ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 38ms (next.js: 5ms, application-code: 33ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 33ms (next.js: 7ms, application-code: 26ms)
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 51ms (next.js: 6ms, application-code: 45ms)
+✓ Compiled in 4.9s
+✓ Compiled in 1320ms
+ GET /f/new-customer-offer/thank-you 200 in 199ms (next.js: 15ms, generate-params: 8ms, application-code: 176ms)
+Error: Route "/f/[slug]/thank-you": Next.js encountered uncached data during prerendering.
+
+`fetch(...)` or `connection()` accessed outside of `<Suspense>` prevents the route from being prerendered, blocking the page load and leading to a slower user experience.
+
+Ways to fix this:
+  - [stream] Provide a placeholder with `<Suspense fallback={...}>` around the data access
+  - [cache] Cache the data access with `"use cache"` (does not apply to `connection()`)
+  - [block] Set `export const instant = false` to allow a blocking route
+
+Learn more: https://nextjs.org/docs/messages/blocking-prerender-dynamic
+    at SlugThankYouPage (app\f\[slug]\thank-you\page.tsx:22:23)
+  20 |
+  21 | export default function SlugThankYouPage({ params }: { params: Promise<{ slug: string }> }) {
+> 22 |   const { slug } = use(params);
+     |                       ^
+  23 |   return (
+  24 |     <Suspense fallback={<div style={{ minHeight: "100vh", background: "#0b0613" }} />}>
+  25 |       <ThankYouContent slug={slug} />
+ GET /f/new-customer-offer/thank-you 200 in 162ms (next.js: 4ms, generate-params: 9ms, application-code: 148ms)
+Error: Route "/f/[slug]/thank-you": Next.js encountered uncached data during prerendering.
+
+`fetch(...)` or `connection()` accessed outside of `<Suspense>` prevents the route from being prerendered, blocking the page load and leading to a slower user experience.
+
+Ways to fix this:
+  - [stream] Provide a placeholder with `<Suspense fallback={...}>` around the data access
+  - [cache] Cache the data access with `"use cache"` (does not apply to `connection()`)
+  - [block] Set `export const instant = false` to allow a blocking route
+
+Learn more: https://nextjs.org/docs/messages/blocking-prerender-dynamic
+    at SlugThankYouPage (app\f\[slug]\thank-you\page.tsx:22:23)
+  20 |
+  21 | export default function SlugThankYouPage({ params }: { params: Promise<{ slug: string }> }) {
+> 22 |   const { slug } = use(params);
+     |                       ^
+  23 |   return (
+  24 |     <Suspense fallback={<div style={{ minHeight: "100vh", background: "#0b0613" }} />}>
+  25 |       <ThankYouContent slug={slug} />
+ GET /f/new-customer-offer/thank-you 200 in 278ms (next.js: 4ms, generate-params: 7ms, application-code: 267ms)
+Error: Route "/f/[slug]/thank-you": Next.js encountered uncached data during prerendering.
+
+`fetch(...)` or `connection()` accessed outside of `<Suspense>` prevents the route from being prerendered, blocking the page load and leading to a slower user experience.
+
+Ways to fix this:
+  - [stream] Provide a placeholder with `<Suspense fallback={...}>` around the data access
+  - [cache] Cache the data access with `"use cache"` (does not apply to `connection()`)
+  - [block] Set `export const instant = false` to allow a blocking route
+
+Learn more: https://nextjs.org/docs/messages/blocking-prerender-dynamic
+    at SlugThankYouPage (app\f\[slug]\thank-you\page.tsx:22:23)
+  20 |
+  21 | export default function SlugThankYouPage({ params }: { params: Promise<{ slug: string }> }) {
+> 22 |   const { slug } = use(params);
+     |                       ^
+  23 |   return (
+  24 |     <Suspense fallback={<div style={{ minHeight: "100vh", background: "#0b0613" }} />}>
+  25 |       <ThankYouContent slug={slug} />
+✓ Compiled in 911ms
+ GET /f/new-customer-offer/thank-you 200 in 284ms (next.js: 5ms, generate-params: 14ms, application-code: 265ms)
+Error: Route "/f/[slug]/thank-you": Next.js encountered uncached data during prerendering.
+
+`fetch(...)` or `connection()` accessed outside of `<Suspense>` prevents the route from being prerendered, blocking the page load and leading to a slower user experience.
+
+Ways to fix this:
+  - [stream] Provide a placeholder with `<Suspense fallback={...}>` around the data access
+  - [cache] Cache the data access with `"use cache"` (does not apply to `connection()`)
+  - [block] Set `export const instant = false` to allow a blocking route
+
+Learn more: https://nextjs.org/docs/messages/blocking-prerender-dynamic
+    at SlugThankYouPage (app\f\[slug]\thank-you\page.tsx:22:23)
+  20 |
+  21 | export default function SlugThankYouPage({ params }: { params: Promise<{ slug: string }> }) {
+> 22 |   const { slug } = use(params);
+     |                       ^
+  23 |   return (
+  24 |     <Suspense fallback={<div style={{ minHeight: "100vh", background: "#0b0613" }} />}>
+  25 |       <ThankYouContent slug={slug} />
+✓ Compiled in 2.2s
+ GET /lead-magnets/lm1/editor 200 in 365ms (next.js: 17ms, generate-params: 7ms, application-code: 341ms)
+✓ Compiled in 200ms
+ GET /api/uploads/1792730678048-bf77cfcf192b.mp4 206 in 529ms (next.js: 18ms, application-code: 510ms)
+TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException: TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+⨯ uncaughtException:  TypeError: Invalid state: Controller is already closed
+    at ignore-listed frames {
+  code: 'ERR_INVALID_STATE'
+}
+ GET /lead-magnets/lm1/editor 200 in 220ms (next.js: 5ms, generate-params: 9ms, application-code: 206ms)
+ GET /f/new-customer-offer/thank-you 200 in 203ms (next.js: 5ms, generate-params: 12ms, application-code: 187ms)
+Error: Route "/f/[slug]/thank-you": Next.js encountered uncached data during prerendering.
+
+`fetch(...)` or `connection()` accessed outside of `<Suspense>` prevents the route from being prerendered, blocking the page load and leading to a slower user experience.
+
+Ways to fix this:
+  - [stream] Provide a placeholder with `<Suspense fallback={...}>` around the data access
+  - [cache] Cache the data access with `"use cache"` (does not apply to `connection()`)
+  - [block] Set `export const instant = false` to allow a blocking route
+
+Learn more: https://nextjs.org/docs/messages/blocking-prerender-dynamic
+    at SlugThankYouPage (app\f\[slug]\thank-you\page.tsx:22:23)
+  20 |
+  21 | export default function SlugThankYouPage({ params }: { params: Promise<{ slug: string }> }) {
+> 22 |   const { slug } = use(params);
+     |                       ^
+  23 |   return (
+  24 |     <Suspense fallback={<div style={{ minHeight: "100vh", background: "#0b0613" }} />}>
+  25 |       <ThankYouContent slug={slug} />
+ GET /f/new-customer-offer/thank-you 200 in 162ms (next.js: 4ms, generate-params: 10ms, application-code: 149ms)
+Error: Route "/f/[slug]/thank-you": Next.js encountered uncached data during prerendering.
+
+`fetch(...)` or `connection()` accessed outside of `<Suspense>` prevents the route from being prerendered, blocking the page load and leading to a slower user experience.
+
+Ways to fix this:
+  - [stream] Provide a placeholder with `<Suspense fallback={...}>` around the data access
+  - [cache] Cache the data access with `"use cache"` (does not apply to `connection()`)
+  - [block] Set `export const instant = false` to allow a blocking route
+
+Learn more: https://nextjs.org/docs/messages/blocking-prerender-dynamic
+    at SlugThankYouPage (app\f\[slug]\thank-you\page.tsx:22:23)
+  20 |
+  21 | export default function SlugThankYouPage({ params }: { params: Promise<{ slug: string }> }) {
+> 22 |   const { slug } = use(params);
+     |                       ^
+  23 |   return (
+  24 |     <Suspense fallback={<div style={{ minHeight: "100vh", background: "#0b0613" }} />}>
+  25 |       <ThankYouContent slug={slug} />

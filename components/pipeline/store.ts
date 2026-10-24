@@ -1,0 +1,2370 @@
+// CRM persistence layer — localStorage-backed store with useSyncExternalStore.
+// Collections mirror the plan's schema (§7 / §19.9); legacy `cluvex:pipelines`
+// and `cluvex:pipeline-leads` keys are merged in for backwards compatibility.
+
+import { useSyncExternalStore } from "react";
+import { templateSteps } from "./playbooks";
+import {
+  DEFAULT_OWNER,
+  STAGE_PRESETS,
+  type ActorType,
+  type AgentAction,
+  type AgentConfig,
+  type AgentConfigAuditEntry,
+  type AgentConfigVersion,
+  type AgentGoldenConversation,
+  type Approval,
+  type AppUser,
+  type CallOutcome,
+  type CallScript,
+  type Channel,
+  type ConsentRecord,
+  type CrmDb,
+  type CrmLead,
+  type Disposition,
+  type DispositionMap,
+  type Lane,
+  type LeadCall,
+  type LeadFieldEdit,
+  type LeadFilters,
+  type LeadNote,
+  type LeadTask,
+  type Pipeline,
+  type PlaybookStep,
+  type PresetKey,
+  type ReadinessCheck,
+  type SavedView,
+  type SnapshotField,
+  type SourceMeta,
+  type StageHistoryEntry,
+  type StageKind,
+  type SuppressionEntry,
+  type SuppressionReason,
+} from "./types";
+
+const STORAGE_KEY = "cluvex:crm-v1";
+const UPDATE_EVENT = "cluvex:crm-updated";
+const LEGACY_PIPELINES_KEY = "cluvex:pipelines";
+const LEGACY_LEADS_KEY = "cluvex:pipeline-leads";
+const MAX_LEADS = 5000;
+
+export function uid(prefix: string): string {
+  const rand =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  return `${prefix}-${Date.now().toString(36)}${rand}`;
+}
+
+function emptyDb(): CrmDb {
+  return {
+    version: 1,
+    pipelines: [],
+    lanes: [],
+    leads: [],
+    stageHistory: [],
+    notes: [],
+    tasks: [],
+    calls: [],
+    tags: [],
+    savedViews: [],
+    callScripts: [],
+    dispositionMaps: [],
+    consentRecords: [],
+    suppression: [],
+    fieldEdits: [],
+    agentConfigs: [],
+    agentConfigVersions: [],
+    agentConfigAudit: [],
+    agentGolden: [],
+    playbookSteps: [],
+    templates: [],
+    approvals: [],
+    actions: [],
+    runs: [],
+    ledger: [],
+    knowledge: [],
+    users: [{ ...DEFAULT_OWNER }, { id: "u-priya", name: "Priya", role: "manager" }],
+    currentUserId: DEFAULT_OWNER.id,
+  };
+}
+
+// ─── Persistence ─────────────────────────────────────────────────────────────
+
+let cacheRaw: string | null = null;
+let cacheDb: CrmDb = emptyDb();
+let cacheReady = false;
+
+/** §7.3 — locked voice disclosure (variant A). `{business}` is substituted at send time. */
+export const DEFAULT_DISCLOSURE =
+  'Hi, this is an automated assistant calling on behalf of {business}. You are speaking with an AI, not a human. Press 2 or say "stop" at any time to opt out. Is now a good time?';
+
+/** CFG-5 — default prohibited-claim guard (editable, non-empty required). */
+export const DEFAULT_BANNED_CLAIMS = [
+  "guaranteed",
+  "guarantee",
+  "risk-free",
+  "no risk",
+  "100% proven",
+  "instant results",
+  "miracle",
+  "get rich",
+  "double your money",
+  "no side effects",
+];
+
+/** Fill config fields added after v1 so legacy/localStorage configs stay usable. */
+export function normalizeAgentConfig(c: AgentConfig): AgentConfig {
+  type CfgKey = "sms" | "voice" | "email";
+  const detail = (ch: CfgKey): string =>
+    ch === "sms"
+      ? c.channels?.sms?.senderId ?? ""
+      : ch === "voice"
+        ? c.channels?.voice?.number ?? ""
+        : c.channels?.email?.from ?? "";
+  const statusOf = (ch: CfgKey): AgentConfig["channelStatus"][CfgKey] => {
+    const s = c.channelStatus?.[ch];
+    if (s) return s;
+    return c.channels?.[ch]?.enabled && detail(ch).trim() ? "active" : "not_connected";
+  };
+  return {
+    ...c,
+    channelStatus: { sms: statusOf("sms"), voice: statusOf("voice"), email: statusOf("email") },
+    smsTemplatesApproved: c.smsTemplatesApproved ?? false,
+    emailAuth: {
+      spf: c.emailAuth?.spf ?? false,
+      dkim: c.emailAuth?.dkim ?? false,
+      dmarc: c.emailAuth?.dmarc ?? false,
+    },
+    disclosureText: c.disclosureText || DEFAULT_DISCLOSURE,
+    emailFooter: { address: c.emailFooter?.address ?? "", unsubscribe: c.emailFooter?.unsubscribe ?? true },
+    tools: { calendar: c.tools?.calendar ?? false, payment: c.tools?.payment ?? false },
+    publishedVersion: c.publishedVersion ?? 0,
+    draftDirty: c.draftDirty ?? false,
+    launchedAt: c.launchedAt ?? null,
+    tests: {
+      simulator: c.tests?.simulator ?? false,
+      ownerSend: c.tests?.ownerSend ?? false,
+      dryRun: c.tests?.dryRun ?? false,
+    },
+    bannedClaims: c.bannedClaims && c.bannedClaims.length > 0 ? c.bannedClaims : DEFAULT_BANNED_CLAIMS,
+    dailyLeadCap: c.dailyLeadCap ?? 20,
+    newLeadsOnly: c.newLeadsOnly ?? true,
+    backfillEnabled: c.backfillEnabled ?? false,
+    handoffTo: c.handoffTo ?? "",
+  };
+}
+
+function sanitize(raw: string | null): CrmDb {
+  if (!raw) return emptyDb();
+  try {
+    const parsed = JSON.parse(raw) as Partial<CrmDb> | null;
+    if (!parsed || typeof parsed !== "object") return emptyDb();
+    const base = emptyDb();
+    const db: CrmDb = { ...base, ...parsed, version: 1 };
+    // arrays must exist
+    for (const key of Object.keys(base) as (keyof CrmDb)[]) {
+      const value = db[key];
+    if (Array.isArray(base[key]) && !Array.isArray(value)) {
+      (db as unknown as Record<string, unknown>)[key as string] = base[key];
+    }
+    }
+    if (!Array.isArray(db.users) || db.users.length === 0) db.users = base.users;
+    if (!db.currentUserId) db.currentUserId = DEFAULT_OWNER.id;
+    db.agentConfigs = db.agentConfigs
+      .filter((c): c is AgentConfig => !!c && typeof c === "object" && typeof c.pipelineId === "string")
+      .map(normalizeAgentConfig);
+    return db;
+  } catch {
+    return emptyDb();
+  }
+}
+
+function readLegacy(): { pipelines: Pipeline[]; leads: CrmLead[] } {
+  const pipelines: Pipeline[] = [];
+  const leads: CrmLead[] = [];
+  if (typeof window === "undefined") return { pipelines, leads };
+  try {
+    const rawP = window.localStorage.getItem(LEGACY_PIPELINES_KEY);
+    if (rawP) {
+      const parsed: unknown = JSON.parse(rawP);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && typeof item === "object") {
+            const p = item as Record<string, unknown>;
+            if (typeof p.id === "string" && typeof p.name === "string") {
+              pipelines.push({
+                id: p.id,
+                name: p.name,
+                color: typeof p.color === "string" && p.color ? p.color : "#6366F1",
+                createdAt: typeof p.createdAt === "number" ? p.createdAt : 0,
+                preset: "standard",
+                type: "opportunity",
+              });
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    /* ignore malformed legacy pipelines */
+  }
+  try {
+    const rawL = window.localStorage.getItem(LEGACY_LEADS_KEY);
+    if (rawL) {
+      const parsed: unknown = JSON.parse(rawL);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && typeof item === "object") {
+            const l = item as Record<string, unknown>;
+            if (typeof l.id === "string" && typeof l.pipelineId === "string") {
+              const at = typeof l.at === "number" ? l.at : Date.now();
+              leads.push(makeLegacyLead(l.id, l.pipelineId, l, at));
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    /* ignore malformed legacy leads */
+  }
+  return { pipelines, leads };
+}
+
+function makeLegacyLead(id: string, pipelineId: string, l: Record<string, unknown>, at: number): CrmLead {
+  const name = typeof l.name === "string" ? l.name : "";
+  const email = typeof l.email === "string" ? l.email : "";
+  const phone = typeof l.phone === "string" ? l.phone : "";
+  const snapshot: SnapshotField[] = [
+    { question: "What's your name?", fieldType: "text", answer: name, order: 1 },
+  ];
+  if (email) snapshot.push({ question: "What's your email?", fieldType: "email", answer: email, order: 2 });
+  if (phone) snapshot.push({ question: "What's your mobile number?", fieldType: "tel", answer: phone, order: 3 });
+  return {
+    id,
+    pipelineId,
+    laneId: "",
+    position: 0,
+    version: 1,
+    name,
+    email,
+    phone,
+    createdAt: at,
+    updatedAt: at,
+    sourcePageId: null,
+    sourceMeta: null,
+    formSnapshot: snapshot,
+    verificationStatus: "unverified",
+    doNotContact: false,
+    agentState: "NEW",
+    agentPaused: false,
+    agentStepIndex: 0,
+    agentNextRunAt: null,
+    agentRunStatus: "idle",
+    ownerId: null,
+    callAttempts: 0,
+    flags: phone || email ? [] : ["consent_needed"],
+    tagIds: [],
+  };
+}
+
+function getDb(): CrmDb {
+  if (typeof window === "undefined") return cacheDb;
+  const raw = window.localStorage.getItem(STORAGE_KEY);
+  if (!cacheReady || raw !== cacheRaw) {
+    cacheReady = true;
+    cacheRaw = raw;
+    cacheDb = sanitize(raw);
+    const legacy = readLegacy();
+    let changed = false;
+    const knownPipes = new Set(cacheDb.pipelines.map((p) => p.id));
+    for (const p of legacy.pipelines) {
+      if (!knownPipes.has(p.id)) {
+        cacheDb.pipelines.push(p);
+        changed = true;
+      }
+    }
+    const knownLeads = new Set(cacheDb.leads.map((l) => l.id));
+    for (const l of legacy.leads) {
+      if (!knownLeads.has(l.id)) {
+        cacheDb.leads.unshift(l);
+        changed = true;
+      }
+    }
+    // resolve legacy leads (laneId "") into their pipeline's intake lane
+    for (const lead of cacheDb.leads) {
+      if (!lead.laneId || !cacheDb.lanes.some((la) => la.id === lead.laneId && la.pipelineId === lead.pipelineId)) {
+        const lanes = ensureLanesIn(cacheDb, lead.pipelineId);
+        lead.laneId = lanes[0].id;
+        lead.position = nextPositionIn(cacheDb.leads, lanes[0].id);
+        changed = true;
+      }
+    }
+    if (changed) persist(cacheDb, false);
+  }
+  return cacheDb;
+}
+
+function persist(next: CrmDb, emit = true): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = JSON.stringify(next);
+    window.localStorage.setItem(STORAGE_KEY, raw);
+    cacheRaw = raw;
+    cacheDb = next;
+    if (emit) window.dispatchEvent(new Event(UPDATE_EVENT));
+  } catch {
+    cacheDb = next;
+    if (emit) window.dispatchEvent(new Event(UPDATE_EVENT));
+  }
+}
+
+function commit(mutator: (db: CrmDb) => void): void {
+  const db = getDb();
+  // shallow copy: mutators replace whole collections, never mutate arrays in place
+  const draft: CrmDb = { ...db };
+  mutator(draft);
+  persist(draft);
+}
+
+function subscribe(onStoreChange: () => void): () => void {
+  const handleLocal = () => onStoreChange();
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === STORAGE_KEY || event.key === null) onStoreChange();
+  };
+  window.addEventListener(UPDATE_EVENT, handleLocal);
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    window.removeEventListener(UPDATE_EVENT, handleLocal);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
+const EMPTY_SNAPSHOT = emptyDb();
+
+export function useCrm(): CrmDb {
+  return useSyncExternalStore(subscribe, () => getDb(), () => EMPTY_SNAPSHOT);
+}
+
+export function getCrm(): CrmDb {
+  return getDb();
+}
+
+export function currentUser(db: CrmDb): AppUser {
+  return db.users.find((u) => u.id === db.currentUserId) ?? db.users[0] ?? DEFAULT_OWNER;
+}
+
+// ─── Lead capture hooks (agent registers itself) ─────────────────────────────
+
+type CaptureHook = (lead: CrmLead) => void;
+const captureHooks: CaptureHook[] = [];
+
+export function registerLeadCaptureHook(hook: CaptureHook): () => void {
+  captureHooks.push(hook);
+  return () => {
+    const i = captureHooks.indexOf(hook);
+    if (i >= 0) captureHooks.splice(i, 1);
+  };
+}
+
+function fireCaptureHooks(lead: CrmLead): void {
+  for (const hook of [...captureHooks]) {
+    try {
+      hook(lead);
+    } catch {
+      /* agent scheduling must never break capture */
+    }
+  }
+}
+
+// ─── Pipeline helpers ────────────────────────────────────────────────────────
+
+const PIPELINE_COLORS = ["#F43F5E", "#0EA5E9", "#8B5CF6", "#22C55E", "#F97316", "#EC4899"];
+
+function presetStages(preset: PresetKey) {
+  return (STAGE_PRESETS.find((p) => p.key === preset) ?? STAGE_PRESETS[0]).stages;
+}
+
+function buildLanes(pipelineId: string, preset: PresetKey): Lane[] {
+  return presetStages(preset).map((stage, index) => ({
+    id: uid("lane"),
+    pipelineId,
+    name: stage.name,
+    color: stage.color,
+    sortOrder: index,
+    stageKind: stage.stageKind,
+    requireReason: stage.requireReason ?? false,
+    requireDatetime: stage.requireDatetime ?? false,
+    requireAmount: stage.requireAmount ?? false,
+    wipLimit: null,
+    onEnter: [],
+  }));
+}
+
+function ensureLanesIn(db: CrmDb, pipelineId: string): Lane[] {
+  let lanes = db.lanes.filter((l) => l.pipelineId === pipelineId).sort((a, b) => a.sortOrder - b.sortOrder);
+  if (lanes.length === 0) {
+    const pipeline = db.pipelines.find((p) => p.id === pipelineId);
+    lanes = buildLanes(pipelineId, pipeline?.preset ?? "standard");
+    db.lanes = [...db.lanes, ...lanes];
+  }
+  return lanes;
+}
+
+export function ensureLanes(pipelineId: string): Lane[] {
+  const db = getDb();
+  const lanes = db.lanes.filter((l) => l.pipelineId === pipelineId);
+  if (lanes.length > 0) return lanes.sort((a, b) => a.sortOrder - b.sortOrder);
+  commit((d) => {
+    ensureLanesIn(d, pipelineId);
+  });
+  return getDb().lanes.filter((l) => l.pipelineId === pipelineId).sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+export function useLanes(pipelineId: string): Lane[] {
+  const db = useCrm();
+  return db.lanes.filter((l) => l.pipelineId === pipelineId).sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+export function usePipelines(): Pipeline[] {
+  const db = useCrm();
+  return db.pipelines;
+}
+
+export function pipelineById(id: string): Pipeline | undefined {
+  return getDb().pipelines.find((p) => p.id === id);
+}
+
+export function createPipeline(name: string, preset: PresetKey = "standard"): Pipeline {
+  const db = getDb();
+  const pipeline: Pipeline = {
+    id: uid("pipe"),
+    name: name.trim() || "Untitled pipeline",
+    color: PIPELINE_COLORS[db.pipelines.length % PIPELINE_COLORS.length],
+    createdAt: Date.now(),
+    preset,
+    type: preset === "task" ? "task" : "opportunity",
+  };
+  commit((d) => {
+    d.pipelines = [...d.pipelines, pipeline];
+    d.lanes = [...d.lanes, ...buildLanes(pipeline.id, preset)];
+  });
+  return pipeline;
+}
+
+export function updatePipeline(id: string, patch: Partial<Pipeline>): void {
+  commit((d) => {
+    d.pipelines = d.pipelines.map((p) => (p.id === id ? { ...p, ...patch } : p));
+  });
+}
+
+export function isPipelineReferencedByPage(pipelineId: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.localStorage.getItem("cluvex:funnels");
+    if (!raw) return false;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return false;
+    return Object.values(parsed as Record<string, unknown>).some(
+      (v) => v && typeof v === "object" && (v as { pipelineId?: unknown }).pipelineId === pipelineId,
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function deletePipeline(id: string): { ok: boolean; error?: string } {
+  const db = getDb();
+  const config = db.agentConfigs.find((c) => c.pipelineId === id);
+  if (config?.enabled && !config.paused) {
+    return { ok: false, error: "Disable the AI agent before deleting this pipeline." };
+  }
+  if (isPipelineReferencedByPage(id)) {
+    return { ok: false, error: "This pipeline is linked to a lead magnet page and can’t be deleted." };
+  }
+  commit((d) => {
+    const leadIds = new Set(d.leads.filter((l) => l.pipelineId === id).map((l) => l.id));
+    d.pipelines = d.pipelines.filter((p) => p.id !== id);
+    d.lanes = d.lanes.filter((l) => l.pipelineId !== id);
+    d.leads = d.leads.filter((l) => l.pipelineId !== id);
+    d.stageHistory = d.stageHistory.filter((h) => !leadIds.has(h.leadId));
+    d.notes = d.notes.filter((n) => !leadIds.has(n.leadId));
+    d.tasks = d.tasks.filter((t) => !leadIds.has(t.leadId));
+    d.calls = d.calls.filter((c) => !leadIds.has(c.leadId));
+    d.actions = d.actions.filter((a) => !leadIds.has(a.leadId));
+    d.agentConfigs = d.agentConfigs.filter((c) => c.pipelineId !== id);
+    d.playbookSteps = d.playbookSteps.filter((s) => s.agentConfigId !== config?.id);
+    d.savedViews = d.savedViews.filter((v) => v.pipelineId !== id);
+    d.callScripts = d.callScripts.filter((s) => s.pipelineId !== id);
+    d.dispositionMaps = d.dispositionMaps.filter((m) => m.pipelineId !== id);
+  });
+  return { ok: true };
+}
+
+export function laneById(laneId: string): Lane | undefined {
+  return getDb().lanes.find((l) => l.id === laneId);
+}
+
+export function intakeLane(pipelineId: string): Lane {
+  const lanes = ensureLanes(pipelineId);
+  return lanes[0];
+}
+
+// ─── Stage management ────────────────────────────────────────────────────────
+
+export function addLane(pipelineId: string, name: string, stageKind: StageKind = "open"): Lane {
+  const lane: Lane = {
+    id: uid("lane"),
+    pipelineId,
+    name: name.trim() || "New stage",
+    color: "#6366F1",
+    sortOrder: 0,
+    stageKind,
+    requireReason: false,
+    requireDatetime: false,
+    requireAmount: false,
+    wipLimit: null,
+    onEnter: [],
+  };
+  commit((d) => {
+    const lanes = d.lanes.filter((l) => l.pipelineId === pipelineId);
+    lane.sortOrder = lanes.length;
+    lane.color = PIPELINE_COLORS[lanes.length % PIPELINE_COLORS.length];
+    d.lanes = [...d.lanes, lane];
+  });
+  return lane;
+}
+
+export function updateLane(laneId: string, patch: Partial<Lane>): void {
+  commit((d) => {
+    d.lanes = d.lanes.map((l) => (l.id === laneId ? { ...l, ...patch } : l));
+  });
+}
+
+export function moveLaneRelative(laneId: string, dir: -1 | 1): void {
+  commit((d) => {
+    const lane = d.lanes.find((l) => l.id === laneId);
+    if (!lane) return;
+    const siblings = d.lanes
+      .filter((l) => l.pipelineId === lane.pipelineId)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+    const index = siblings.findIndex((l) => l.id === laneId);
+    const target = index + dir;
+    if (target < 0 || target >= siblings.length) return;
+    const other = siblings[target];
+    d.lanes = d.lanes.map((l) => {
+      if (l.id === lane.id) return { ...l, sortOrder: other.sortOrder };
+      if (l.id === other.id) return { ...l, sortOrder: lane.sortOrder };
+      return l;
+    });
+    // normalize
+    const renorm = d.lanes.filter((l) => l.pipelineId === lane.pipelineId).sort((a, b) => a.sortOrder - b.sortOrder);
+    d.lanes = d.lanes.map((l) => {
+      if (l.pipelineId !== lane.pipelineId) return l;
+      const i = renorm.findIndex((x) => x.id === l.id);
+      return i >= 0 && i !== l.sortOrder ? { ...l, sortOrder: i } : l;
+    });
+  });
+}
+
+export function deleteLane(laneId: string, moveToLaneId?: string): { ok: boolean; error?: string } {
+  const db = getDb();
+  const lane = db.lanes.find((l) => l.id === laneId);
+  if (!lane) return { ok: false, error: "Stage not found." };
+  const siblings = db.lanes
+    .filter((l) => l.pipelineId === lane.pipelineId)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  if (siblings.length <= 1) return { ok: false, error: "A pipeline needs at least one stage." };
+  const occupants = db.leads.filter((l) => l.laneId === laneId);
+  if (occupants.length > 0 && !moveToLaneId) return { ok: false, error: "move_required" };
+  if (occupants.length > 0 && moveToLaneId === laneId) return { ok: false, error: "Pick a different stage." };
+  commit((d) => {
+    const target = moveToLaneId ?? siblings.find((s) => s.id !== laneId)?.id;
+    if (occupants.length > 0 && target) {
+      d.leads = d.leads.map((l) => (l.laneId === laneId ? { ...l, laneId: target, version: l.version + 1 } : l));
+    }
+    d.lanes = d.lanes
+      .filter((l) => l.id !== laneId)
+      .map((l) => (l.pipelineId === lane.pipelineId ? { ...l, sortOrder: Math.max(0, l.sortOrder - (lane.sortOrder <= l.sortOrder ? 1 : 0)) } : l));
+    const renorm = d.lanes.filter((l) => l.pipelineId === lane.pipelineId).sort((a, b) => a.sortOrder - b.sortOrder);
+    d.lanes = d.lanes.map((l) => {
+      if (l.pipelineId !== lane.pipelineId) return l;
+      const i = renorm.findIndex((x) => x.id === l.id);
+      return i >= 0 ? { ...l, sortOrder: i } : l;
+    });
+  });
+  return { ok: true };
+}
+
+export function applyPreset(pipelineId: string, preset: PresetKey): void {
+  commit((d) => {
+    const oldLanes = d.lanes.filter((l) => l.pipelineId === pipelineId).sort((a, b) => a.sortOrder - b.sortOrder);
+    const newLanes = buildLanes(pipelineId, preset);
+    d.lanes = [...d.lanes.filter((l) => l.pipelineId !== pipelineId), ...newLanes];
+    d.pipelines = d.pipelines.map((p) => (p.id === pipelineId ? { ...p, preset, type: preset === "task" ? "task" : "opportunity" } : p));
+    const intake = newLanes[0];
+    d.leads = d.leads.map((l) => {
+      if (l.pipelineId !== pipelineId) return l;
+      const oldName = oldLanes.find((x) => x.id === l.laneId)?.name.toLowerCase();
+      const match = oldName ? newLanes.find((x) => x.name.toLowerCase() === oldName) : undefined;
+      const laneId = match?.id ?? intake.id;
+      return laneId === l.laneId ? l : { ...l, laneId, version: l.version + 1 };
+    });
+  });
+}
+
+// ─── Leads ───────────────────────────────────────────────────────────────────
+
+function nextPositionIn(leads: CrmLead[], laneId: string, beforeId?: string | null, afterId?: string | null): number {
+  const inLane = leads.filter((l) => l.laneId === laneId).sort((a, b) => a.position - b.position);
+  if (beforeId) {
+    const idx = inLane.findIndex((l) => l.id === beforeId);
+    if (idx >= 0) {
+      const prev = inLane[idx - 1];
+      const hi = inLane[idx].position;
+      const lo = prev ? prev.position : hi - 1;
+      return (lo + hi) / 2;
+    }
+  }
+  if (afterId) {
+    const idx = inLane.findIndex((l) => l.id === afterId);
+    if (idx >= 0) {
+      const prev = inLane[idx];
+      const next = inLane[idx + 1];
+      const lo = prev.position;
+      const hi = next ? next.position : lo + 1;
+      return (lo + hi) / 2;
+    }
+  }
+  if (inLane.length === 0) return 0;
+  const last = inLane[inLane.length - 1];
+  return last.position + 1;
+}
+
+function rebalance(db: CrmDb, laneId: string): void {
+  const inLane = db.leads.filter((l) => l.laneId === laneId).sort((a, b) => a.position - b.position);
+  let needs = false;
+  inLane.forEach((l, i) => {
+    if (l.position !== i + 1) needs = true;
+  });
+  if (!needs) return;
+  db.leads = db.leads.map((l) => {
+    if (l.laneId !== laneId) return l;
+    const i = inLane.findIndex((x) => x.id === l.id);
+    return i >= 0 && l.position !== i + 1 ? { ...l, position: i + 1 } : l;
+  });
+}
+
+export function leadsOf(db: CrmDb, pipelineId: string): CrmLead[] {
+  return db.leads.filter((l) => l.pipelineId === pipelineId);
+}
+
+export function usePipelineLeads(): CrmLead[] {
+  const db = useCrm();
+  return db.leads;
+}
+
+export function leadById(id: string): CrmLead | undefined {
+  return getDb().leads.find((l) => l.id === id);
+}
+
+export function useLead(leadId: string | null): CrmLead | undefined {
+  const db = useCrm();
+  return leadId ? db.leads.find((l) => l.id === leadId) : undefined;
+}
+
+export interface CaptureInput {
+  pipelineId: string;
+  name: string;
+  email: string;
+  phone: string;
+  formSnapshot?: SnapshotField[];
+  sourcePageId?: string | null;
+  sourceMeta?: SourceMeta | null;
+  consent?: { channels: Channel[]; text?: string; consented: boolean };
+  dedupeWindowHours?: number;
+}
+
+export function captureLead(input: CaptureInput): { lead: CrmLead | null; duplicate?: boolean } {
+  const name = input.name.trim();
+  if (!input.pipelineId || !name) return { lead: null };
+  const db = getDb();
+  if (input.phone && input.dedupeWindowHours) {
+    const cutoff = Date.now() - input.dedupeWindowHours * 60 * 60 * 1000;
+    const dupe = db.leads.some(
+      (l) => l.pipelineId === input.pipelineId && l.phone === input.phone && l.createdAt > cutoff,
+    );
+    if (dupe) return { lead: null, duplicate: true };
+  }
+  const lanes = ensureLanesIn(db, input.pipelineId);
+  const lane = lanes[0];
+  const at = Date.now();
+  const consentChannels = input.consent?.consented ? input.consent.channels : [];
+  const lead: CrmLead = {
+    id: uid("lead"),
+    pipelineId: input.pipelineId,
+    laneId: lane.id,
+    position: nextPositionIn(db.leads, lane.id),
+    version: 1,
+    name,
+    email: input.email.trim(),
+    phone: input.phone.trim(),
+    createdAt: at,
+    updatedAt: at,
+    sourcePageId: input.sourcePageId ?? null,
+    sourceMeta: input.sourceMeta ?? null,
+    formSnapshot: input.formSnapshot ?? [],
+    verificationStatus: "unverified",
+    doNotContact: false,
+    agentState: "NEW",
+    agentPaused: false,
+    agentStepIndex: 0,
+    agentNextRunAt: null,
+    agentRunStatus: "idle",
+    ownerId: null,
+    callAttempts: 0,
+    flags: consentChannels.length > 0 ? [] : ["consent_needed"],
+    tagIds: [],
+  };
+  const consentRecords: ConsentRecord[] = consentChannels.map((channel) => ({
+    id: uid("consent"),
+    leadId: lead.id,
+    channel,
+    status: "granted" as const,
+    source: input.sourcePageId ? "page_form" : "page_form",
+    sourcePageId: input.sourcePageId ?? undefined,
+    consentText: input.consent?.text,
+    at,
+    actor: "lead" as const,
+    method: "form" as const,
+    evidenceNote: `Checked on ${input.sourcePageId ? `page ${input.sourcePageId}` : "landing page"}`,
+    attested: true,
+  }));
+  commit((d) => {
+    d.leads = [lead, ...d.leads].slice(0, MAX_LEADS);
+    d.consentRecords = [...d.consentRecords, ...consentRecords];
+    const history: StageHistoryEntry = {
+      id: uid("hist"),
+      leadId: lead.id,
+      fromLaneId: "",
+      toLaneId: lane.id,
+      movedByType: input.sourcePageId ? "import" : "automation",
+      note: "Lead captured",
+      at,
+    };
+    d.stageHistory = [...d.stageHistory, history];
+  });
+  fireCaptureHooks(lead);
+  return { lead };
+}
+
+/** Backwards-compatible shim for the old recordPipelineLead API. */
+export function recordPipelineLead(input: {
+  pipelineId: string;
+  name: string;
+  email: string;
+  phone: string;
+}): void {
+  captureLead({
+    pipelineId: input.pipelineId,
+    name: input.name,
+    email: input.email,
+    phone: input.phone,
+    formSnapshot: buildSnapshot(input.name, input.email, input.phone),
+  });
+}
+
+function buildSnapshot(name: string, email: string, phone: string): SnapshotField[] {
+  const snapshot: SnapshotField[] = [{ question: "What's your name?", fieldType: "text", answer: name, order: 1 }];
+  let order = 2;
+  if (email) snapshot.push({ question: "What's your email?", fieldType: "email", answer: email, order: order++ });
+  if (phone) snapshot.push({ question: "What's your mobile number?", fieldType: "tel", answer: phone, order: order++ });
+  return snapshot;
+}
+
+export function createManualLead(input: {
+  pipelineId: string;
+  name: string;
+  email: string;
+  phone: string;
+  consentSource: "page_form" | "import" | "manual" | "api";
+  consentGranted: boolean;
+  laneId?: string;
+}): CrmLead | null {
+  const { lead } = captureLead({
+    pipelineId: input.pipelineId,
+    name: input.name,
+    email: input.email,
+    phone: input.phone,
+    formSnapshot: buildSnapshot(input.name, input.email, input.phone),
+    consent: {
+      channels: input.consentGranted ? (["sms", "call", "email"] as Channel[]) : [],
+      text: input.consentGranted ? "Consent recorded at manual lead entry" : undefined,
+      consented: input.consentGranted,
+    },
+  });
+  if (!lead) return null;
+  if (input.laneId && input.laneId !== lead.laneId) {
+    moveLead({ leadId: lead.id, toLaneId: input.laneId, movedByType: "user" });
+  }
+  if (input.consentSource !== "page_form") {
+    commit((d) => {
+      d.consentRecords = d.consentRecords.map((c) =>
+        c.leadId === lead.id ? { ...c, source: input.consentSource } : c,
+      );
+    });
+  }
+  return leadById(lead.id) ?? null;
+}
+
+export type MoveResult =
+  | { ok: true }
+  | { ok: false; needs: "reason" | "datetime" | "amount" }
+  | { ok: false; error: string };
+
+export function moveLead(args: {
+  leadId: string;
+  toLaneId: string;
+  beforeLeadId?: string | null;
+  afterLeadId?: string | null;
+  reason?: string;
+  dueAt?: number;
+  amount?: number;
+  expectedVersion?: number;
+  movedByType?: ActorType;
+  movedById?: string;
+  movedByName?: string;
+  note?: string;
+}): MoveResult {
+  const db = getDb();
+  const lead = db.leads.find((l) => l.id === args.leadId);
+  if (!lead) return { ok: false, error: "Lead not found." };
+  const toLane = db.lanes.find((l) => l.id === args.toLaneId);
+  if (!toLane) return { ok: false, error: "Stage no longer exists — refresh." };
+  if (toLane.pipelineId !== lead.pipelineId) return { ok: false, error: "Stage belongs to another pipeline." };
+  if (lead.laneId === toLane.id && !args.reason && !args.dueAt && !args.amount) return { ok: true };
+  if (args.expectedVersion !== undefined && args.expectedVersion !== lead.version) {
+    return { ok: false, error: "conflict" };
+  }
+  if (toLane.requireReason && !args.reason?.trim()) return { ok: false, needs: "reason" };
+  if (toLane.requireDatetime && !args.dueAt) return { ok: false, needs: "datetime" };
+  if (toLane.requireAmount && args.amount === undefined) return { ok: false, needs: "amount" };
+
+  const at = Date.now();
+  const movedByType = args.movedByType ?? "user";
+  const fromLane = db.lanes.find((l) => l.id === lead.laneId);
+  const laneName = toLane.name.toLowerCase();
+  const isWon = toLane.stageKind === "won" || laneName === "won";
+  const isLost = toLane.stageKind === "lost" || laneName === "lost";
+  const isParked = toLane.stageKind === "parked";
+  const isScheduled = toLane.stageKind === "scheduled";
+
+  commit((d) => {
+    const pos = nextPositionIn(d.leads, toLane.id, args.beforeLeadId, args.afterLeadId);
+    let nextTaskDueAt = lead.nextTaskDueAt;
+    d.leads = d.leads.map((l) => {
+      if (l.id !== lead.id) return l;
+      const updated: CrmLead = {
+        ...l,
+        laneId: toLane.id,
+        position: pos,
+        version: l.version + 1,
+        updatedAt: at,
+        updatedBy: args.movedByName ?? (movedByType === "agent" ? "AI agent" : undefined),
+      };
+      if (isWon) {
+        updated.wonAt = at;
+        updated.wonAmount = args.amount ?? 0;
+        updated.agentRunStatus = "stopped";
+        updated.agentStoppedReason = "Deal won";
+        updated.agentNextRunAt = null;
+        updated.lostReason = undefined;
+      }
+      if (isLost) {
+        updated.lostReason = args.reason ?? updated.lostReason ?? "Not interested";
+        updated.agentRunStatus = "stopped";
+        updated.agentStoppedReason = "Stage: lost";
+        updated.agentNextRunAt = null;
+        updated.wonAt = undefined;
+      }
+      if (isParked) {
+        updated.agentRunStatus = "stopped";
+        updated.agentStoppedReason = `Stage: ${toLane.name}`;
+        updated.agentNextRunAt = null;
+      }
+      if (isScheduled && args.dueAt) {
+        updated.agentRunStatus = "held";
+        updated.agentNextRunAt = null;
+        updated.agentStoppedReason = "Callback scheduled";
+      }
+      return updated;
+    });
+    rebalance(d, toLane.id);
+
+    const history: StageHistoryEntry = {
+      id: uid("hist"),
+      leadId: lead.id,
+      fromLaneId: lead.laneId,
+      toLaneId: toLane.id,
+      movedByType,
+      movedById: args.movedById,
+      movedByName: args.movedByName ?? (movedByType === "agent" ? "AI agent" : undefined),
+      reason: args.reason,
+      note: args.note,
+      amount: args.amount,
+      at,
+    };
+    d.stageHistory = [...d.stageHistory, history];
+
+    if (isScheduled && args.dueAt) {
+      const owner = d.users.find((u) => u.id === lead.ownerId);
+      const task: LeadTask = {
+        id: uid("task"),
+        leadId: lead.id,
+        type: "callback",
+        title: `Call back — ${lead.name}`,
+        note: args.reason ?? args.note,
+        dueAt: args.dueAt,
+        assigneeId: lead.ownerId,
+        assigneeName: owner?.name ?? currentUser(d).name,
+        status: "open",
+        reminderBeforeMinutes: 10,
+        createdBy: movedByType === "agent" ? "AI agent" : currentUser(d).name,
+        createdAt: at,
+      };
+      d.tasks = [...d.tasks, task];
+      nextTaskDueAt = args.dueAt;
+      d.leads = d.leads.map((l) => (l.id === lead.id ? { ...l, nextTaskDueAt } : l));
+    }
+
+    // on-enter actions (§19.2)
+    for (const action of toLane.onEnter) {
+      if (action.action === "create_task" && action.title) {
+        d.tasks = [
+          ...d.tasks,
+          {
+            id: uid("task"),
+            leadId: lead.id,
+            type: "custom",
+            title: action.title,
+            dueAt: at + 24 * 60 * 60 * 1000,
+            assigneeId: lead.ownerId,
+            assigneeName: currentUser(d).name,
+            status: "open",
+            reminderBeforeMinutes: null,
+            createdBy: currentUser(d).name,
+            createdAt: at,
+          },
+        ];
+      }
+      if (action.action === "pause_agent") {
+        d.leads = d.leads.map((l) =>
+          l.id === lead.id ? { ...l, agentPaused: true, pauseUntil: at + 24 * 60 * 60 * 1000, agentRunStatus: "held", agentNextRunAt: null } : l,
+        );
+      }
+      if (action.action === "stop_agent") {
+        d.leads = d.leads.map((l) =>
+          l.id === lead.id ? { ...l, agentRunStatus: "stopped", agentStoppedReason: `Stage: ${toLane.name}`, agentNextRunAt: null } : l,
+        );
+      }
+      if (action.action === "resume_agent") {
+        d.leads = d.leads.map((l) =>
+          l.id === lead.id ? { ...l, agentPaused: false, pauseUntil: undefined, agentRunStatus: "scheduled", agentNextRunAt: at } : l,
+        );
+      }
+    }
+
+    if (fromLane?.stageKind === "won" && !isWon) {
+      d.leads = d.leads.map((l) => (l.id === lead.id ? { ...l, wonAt: undefined, wonAmount: undefined } : l));
+    }
+  });
+  return { ok: true };
+}
+
+export function bulkMove(args: {
+  leadIds: string[];
+  toLaneId: string;
+  reason?: string;
+  dueAt?: number;
+  movedByName?: string;
+}): { results: { leadId: string; ok: boolean; error?: string }[] } {
+  const results = args.leadIds.map((leadId) => {
+    const res = moveLead({
+      leadId,
+      toLaneId: args.toLaneId,
+      reason: args.reason,
+      dueAt: args.dueAt,
+      movedByType: "user",
+      movedByName: args.movedByName,
+    });
+    return res.ok ? { leadId, ok: true } : { leadId, ok: false, error: "needs" in res ? `needs:${res.needs}` : res.error };
+  });
+  return { results };
+}
+
+export function editLeadField(leadId: string, fieldKey: "name" | "email" | "phone", value: string): void {
+  const db = getDb();
+  const lead = db.leads.find((l) => l.id === leadId);
+  if (!lead) return;
+  const oldValue = lead[fieldKey];
+  if (oldValue === value) return;
+  const at = Date.now();
+  commit((d) => {
+    d.leads = d.leads.map((l) => (l.id === leadId ? { ...l, [fieldKey]: value, updatedAt: at } : l));
+    const edit: LeadFieldEdit = {
+      id: uid("edit"),
+      leadId,
+      fieldKey,
+      oldValue,
+      newValue: value,
+      editedBy: currentUser(d).name,
+      at,
+    };
+    d.fieldEdits = [...d.fieldEdits, edit];
+  });
+}
+
+export function assignLead(leadId: string, ownerId: string | null): void {
+  commit((d) => {
+    d.leads = d.leads.map((l) => (l.id === leadId ? { ...l, ownerId, updatedAt: Date.now() } : l));
+  });
+}
+
+export function setLeadFlag(leadId: string, flag: string, on: boolean): void {
+  commit((d) => {
+    d.leads = d.leads.map((l) => {
+      if (l.id !== leadId) return l;
+      const flags = on ? [...new Set([...l.flags, flag])] : l.flags.filter((f) => f !== flag);
+      return { ...l, flags };
+    });
+  });
+}
+
+export function setDoNotContact(
+  leadId: string,
+  on: boolean,
+  channel: Channel = "call",
+  opts?: { reason?: string; actor?: string; actorRole?: AppUser["role"] },
+): void {
+  const db = getDb();
+  const lead = db.leads.find((l) => l.id === leadId);
+  if (!lead) return;
+  // AC10 — clearing DNC requires an admin (owner/admin) and a written reason.
+  if (!on) {
+    if (!opts?.reason?.trim() || (opts.actorRole !== "owner" && opts.actorRole !== "admin")) return;
+  }
+  const at = Date.now();
+  commit((d) => {
+    d.leads = d.leads.map((l) =>
+      l.id === leadId
+        ? {
+            ...l,
+            doNotContact: on,
+            agentPaused: on ? true : l.agentPaused,
+            agentRunStatus: on ? "stopped" : l.agentRunStatus,
+            agentStoppedReason: on ? "Marked do-not-contact" : l.agentStoppedReason,
+            agentNextRunAt: on ? null : l.agentNextRunAt,
+          }
+        : l,
+    );
+    if (on) {
+      const entry: SuppressionEntry = {
+        id: uid("sup"),
+        channel,
+        value: lead.phone || lead.email,
+        identifierType: lead.phone ? "phone" : "email",
+        reason: "dnc",
+        at,
+        leadId,
+      };
+      const exists = d.suppression.some(
+        (s) => s.channel === channel && s.value === entry.value && s.identifierType === entry.identifierType,
+      );
+      if (!exists) d.suppression = [...d.suppression, entry];
+    } else {
+      d.suppression = d.suppression.filter((s) => s.leadId !== leadId || s.reason !== "dnc");
+    }
+  });
+  if (!on) {
+    // Auditable trail on the lead timeline (separate transaction — no nested commit).
+    addNote(leadId, `⛔ Do-not-contact cleared by ${opts?.actor ?? "user"} — reason: ${opts?.reason?.trim()}`);
+  }
+}
+
+export function deleteLead(leadId: string, opts?: { anonymize?: boolean }): void {
+  const db = getDb();
+  const lead = db.leads.find((l) => l.id === leadId);
+  if (!lead) return;
+  if (opts?.anonymize) {
+    // Erasure: strip PII, keep a minimal suppression hash so they aren't re-contacted (§19.12).
+    const at = Date.now();
+    commit((d) => {
+      d.leads = d.leads.map((l) =>
+        l.id === leadId
+          ? {
+              ...l,
+              name: "Deleted lead",
+              email: "",
+              phone: "",
+              formSnapshot: [],
+              sourceMeta: null,
+              updatedAt: at,
+            }
+          : l,
+      );
+      d.notes = d.notes.map((n) => (n.leadId === leadId ? { ...n, body: "[removed for privacy request]" } : n));
+      if (lead.phone) {
+        d.suppression = [
+          ...d.suppression,
+          {
+            id: uid("sup"),
+            channel: "call",
+            value: lead.phone,
+            identifierType: "phone",
+            reason: "manual",
+            at,
+            leadId,
+          },
+        ];
+      }
+    });
+    return;
+  }
+  commit((d) => {
+    d.leads = d.leads.filter((l) => l.id !== leadId);
+    d.stageHistory = d.stageHistory.filter((h) => h.leadId !== leadId);
+    d.notes = d.notes.filter((n) => n.leadId !== leadId);
+    d.tasks = d.tasks.filter((t) => t.leadId !== leadId);
+    d.calls = d.calls.filter((c) => c.leadId !== leadId);
+    d.actions = d.actions.filter((a) => a.leadId !== leadId);
+    d.consentRecords = d.consentRecords.filter((c) => c.leadId !== leadId);
+    d.approvals = d.approvals.filter((a) => a.leadId !== leadId);
+    d.fieldEdits = d.fieldEdits.filter((e) => e.leadId !== leadId);
+  });
+}
+
+export function duplicatesOf(lead: CrmLead): CrmLead[] {
+  const db = getDb();
+  return db.leads.filter(
+    (l) =>
+      l.id !== lead.id &&
+      ((lead.phone && l.phone === lead.phone) || (lead.email && l.email.toLowerCase() === lead.email.toLowerCase())),
+  );
+}
+
+export function mergeLeads(fromId: string, intoId: string): void {
+  if (fromId === intoId) return;
+  const db = getDb();
+  const from = db.leads.find((l) => l.id === fromId);
+  const into = db.leads.find((l) => l.id === intoId);
+  if (!from || !into) return;
+  const at = Date.now();
+  commit((d) => {
+    // keep the more advanced stage (later in lane order)
+    const lanes = d.lanes.filter((l) => l.pipelineId === into.pipelineId).sort((a, b) => a.sortOrder - b.sortOrder);
+    const fromIdx = lanes.findIndex((l) => l.id === from.laneId);
+    const intoIdx = lanes.findIndex((l) => l.id === into.laneId);
+    const keepLane = fromIdx > intoIdx ? from.laneId : into.laneId;
+    d.leads = d.leads.map((l) => {
+      if (l.id !== intoId) return l;
+      return {
+        ...l,
+        laneId: keepLane,
+        email: l.email || from.email,
+        phone: l.phone || from.phone,
+        version: l.version + 1,
+        updatedAt: at,
+        tagIds: [...new Set([...l.tagIds, ...from.tagIds])],
+        flags: [...new Set([...l.flags, ...from.flags])],
+        callAttempts: l.callAttempts + from.callAttempts,
+        formSnapshot: [...l.formSnapshot, ...from.formSnapshot.map((f) => ({ ...f, order: f.order + 100 }))],
+      };
+    });
+    d.leads = d.leads.filter((l) => l.id !== fromId);
+    d.stageHistory = [
+      ...d.stageHistory.filter((h) => h.leadId !== fromId),
+      ...d.stageHistory.map((h) => (h.leadId === fromId ? { ...h, leadId: intoId } : h)),
+      {
+        id: uid("hist"),
+        leadId: intoId,
+        fromLaneId: from.laneId,
+        toLaneId: keepLane,
+        movedByType: "user",
+        note: `Merged lead “${from.name}” into this record`,
+        at,
+      },
+    ];
+    d.notes = d.notes.map((n) => (n.leadId === fromId ? { ...n, leadId: intoId } : n));
+    d.calls = d.calls.map((c) => (c.leadId === fromId ? { ...c, leadId: intoId } : c));
+    // move tasks across, dropping open duplicates already present on the kept record
+    const fromTaskIds = new Set(d.tasks.filter((t) => t.leadId === fromId).map((t) => t.id));
+    const existingOpen = new Set(
+      d.tasks.filter((t) => t.leadId === intoId && t.status === "open").map((t) => t.title),
+    );
+    d.tasks = d.tasks
+      .map((t) => (t.leadId === fromId ? { ...t, leadId: intoId } : t))
+      .filter((t) => !(fromTaskIds.has(t.id) && t.status === "open" && existingOpen.has(t.title)));
+    d.consentRecords = d.consentRecords.map((c) => (c.leadId === fromId ? { ...c, leadId: intoId } : c));
+    d.actions = d.actions.map((a) => (a.leadId === fromId ? { ...a, leadId: intoId } : a));
+    d.fieldEdits = d.fieldEdits.map((e) => (e.leadId === fromId ? { ...e, leadId: intoId } : e));
+  });
+}
+
+// ─── Consent & suppression ───────────────────────────────────────────────────
+
+export function consentOf(leadId: string, channel: Channel): "granted" | "withdrawn" | null {
+  const db = getDb();
+  const records = db.consentRecords
+    .filter((c) => c.leadId === leadId && c.channel === channel)
+    .sort((a, b) => a.at - b.at);
+  return records.length > 0 ? records[records.length - 1].status : null;
+}
+
+export function useConsent(leadId: string | null, channel: Channel): "granted" | "withdrawn" | null {
+  const db = useCrm();
+  if (!leadId) return null;
+  const records = db.consentRecords
+    .filter((c) => c.leadId === leadId && c.channel === channel)
+    .sort((a, b) => a.at - b.at);
+  return records.length > 0 ? records[records.length - 1].status : null;
+}
+
+export function recordConsent(args: {
+  leadId: string;
+  channel: Channel;
+  status: "granted" | "withdrawn";
+  source?: ConsentRecord["source"];
+  text?: string;
+  actor?: "lead" | "user";
+  /** §9.4 grant dialog evidence. */
+  method?: ConsentRecord["method"];
+  evidenceNote?: string;
+  evidenceUrl?: string;
+  attested?: boolean;
+  grantedBy?: string;
+}): void {
+  const at = Date.now();
+  commit((d) => {
+    d.consentRecords = [
+      ...d.consentRecords,
+      {
+        id: uid("consent"),
+        leadId: args.leadId,
+        channel: args.channel,
+        status: args.status,
+        source: args.source ?? "manual",
+        consentText: args.text,
+        at,
+        actor: args.actor ?? "user",
+        method: args.method,
+        evidenceNote: args.evidenceNote,
+        evidenceUrl: args.evidenceUrl,
+        attested: args.attested,
+        grantedBy: args.grantedBy,
+      },
+    ];
+    if (args.status === "withdrawn") {
+      const ch = args.channel;
+      // AC9 — cancel queued/pending actions on this channel and their approvals in the same write.
+      const affected = new Set(
+        d.actions
+          .filter((a) => a.leadId === args.leadId && a.channel === ch && (a.status === "queued" || a.status === "pending_approval"))
+          .map((a) => a.id),
+      );
+      if (affected.size > 0) {
+        d.actions = d.actions.map((a) =>
+          affected.has(a.id) ? { ...a, status: "cancelled" as const, policyReason: `Consent withdrawn (${ch})` } : a,
+        );
+        d.approvals = d.approvals.map((ap) =>
+          affected.has(ap.agentActionId) && ap.status === "pending" ? { ...ap, status: "rejected" as const } : ap,
+        );
+      }
+      d.leads = d.leads.map((l) =>
+        l.id === args.leadId
+          ? { ...l, agentRunStatus: "stopped", agentStoppedReason: `Consent withdrawn (${args.channel})`, agentNextRunAt: null }
+          : l,
+      );
+    }
+  });
+}
+
+export function isSuppressed(db: CrmDb, channel: Channel, lead: CrmLead): boolean {
+  const values = [lead.phone, lead.email].filter(Boolean).map((v) => v.toLowerCase());
+  return db.suppression.some(
+    (s) => s.channel === channel && values.includes(s.value.toLowerCase()),
+  );
+}
+
+export function suppress(args: {
+  channel: Channel;
+  value: string;
+  identifierType: "phone" | "email";
+  reason: SuppressionReason;
+  leadId?: string;
+}): void {
+  const value = args.value.trim();
+  if (!value) return;
+  commit((d) => {
+    const exists = d.suppression.some(
+      (s) => s.channel === args.channel && s.value.toLowerCase() === value.toLowerCase() && s.identifierType === args.identifierType,
+    );
+    if (exists) return;
+    const entry: SuppressionEntry = {
+      id: uid("sup"),
+      channel: args.channel,
+      value,
+      identifierType: args.identifierType,
+      reason: args.reason,
+      at: Date.now(),
+      leadId: args.leadId,
+    };
+    d.suppression = [...d.suppression, entry];
+    if (args.leadId) {
+      d.leads = d.leads.map((l) =>
+        l.id === args.leadId
+          ? {
+              ...l,
+              doNotContact: true,
+              agentPaused: true,
+              agentRunStatus: "stopped",
+              agentStoppedReason: `Suppressed (${args.reason})`,
+              agentNextRunAt: null,
+            }
+          : l,
+      );
+    }
+    // halt all queued agent actions for matching leads (§AG-3)
+    if (args.identifierType === "phone" || args.identifierType === "email") {
+      d.leads = d.leads.map((l) => {
+        const match = [l.phone, l.email].some((v) => v && v.toLowerCase() === value.toLowerCase());
+        if (!match) return l;
+        return {
+          ...l,
+          doNotContact: true,
+          agentRunStatus: "stopped" as const,
+          agentStoppedReason: `Suppressed (${args.reason})`,
+          agentNextRunAt: null,
+        };
+      });
+    }
+  });
+}
+
+export function unsuppress(value: string, channel: Channel): void {
+  commit((d) => {
+    d.suppression = d.suppression.filter((s) => !(s.value.toLowerCase() === value.toLowerCase() && s.channel === channel));
+  });
+}
+
+// ─── Notes ───────────────────────────────────────────────────────────────────
+
+export function addNote(leadId: string, body: string): void {
+  const text = body.trim();
+  if (!text) return;
+  const db = getDb();
+  const user = currentUser(db);
+  commit((d) => {
+    const note: LeadNote = {
+      id: uid("note"),
+      leadId,
+      authorId: user.id,
+      authorName: user.name,
+      body: text,
+      pinned: false,
+      createdAt: Date.now(),
+    };
+    d.notes = [note, ...d.notes];
+  });
+}
+
+export function updateNote(noteId: string, body: string): void {
+  commit((d) => {
+    d.notes = d.notes.map((n) => (n.id === noteId ? { ...n, body, editedAt: Date.now() } : n));
+  });
+}
+
+export function togglePinNote(noteId: string): void {
+  commit((d) => {
+    d.notes = d.notes.map((n) => (n.id === noteId ? { ...n, pinned: !n.pinned } : n));
+  });
+}
+
+export function deleteNote(noteId: string): void {
+  commit((d) => {
+    d.notes = d.notes.filter((n) => n.id !== noteId);
+  });
+}
+
+// ─── Tasks ───────────────────────────────────────────────────────────────────
+
+export function addTask(args: {
+  leadId: string;
+  type?: LeadTask["type"];
+  title: string;
+  dueAt: number;
+  assigneeId?: string | null;
+  note?: string;
+}): LeadTask {
+  const db = getDb();
+  const user = currentUser(db);
+  const assignee = db.users.find((u) => u.id === (args.assigneeId ?? db.currentUserId)) ?? user;
+  const task: LeadTask = {
+    id: uid("task"),
+    leadId: args.leadId,
+    type: args.type ?? "follow_up",
+    title: args.title.trim() || "Follow up",
+    note: args.note,
+    dueAt: args.dueAt,
+    assigneeId: assignee.id,
+    assigneeName: assignee.name,
+    status: "open",
+    reminderBeforeMinutes: 10,
+    createdBy: user.name,
+    createdAt: Date.now(),
+  };
+  commit((d) => {
+    d.tasks = [...d.tasks, task];
+    d.leads = d.leads.map((l) =>
+      l.id === args.leadId && (!l.nextTaskDueAt || args.dueAt < l.nextTaskDueAt) ? { ...l, nextTaskDueAt: args.dueAt } : l,
+    );
+  });
+  return task;
+}
+
+export function updateTask(
+  taskId: string,
+  patch: Partial<Pick<LeadTask, "status" | "dueAt" | "title" | "note">>,
+): void {
+  const db = getDb();
+  const task = db.tasks.find((t) => t.id === taskId);
+  if (!task) return;
+  commit((d) => {
+    d.tasks = d.tasks.map((t) => {
+      if (t.id !== taskId) return t;
+      const next = { ...t, ...patch };
+      if (patch.status === "done") next.completedAt = Date.now();
+      if (patch.status === "snoozed" && patch.dueAt) next.snoozedUntil = patch.dueAt;
+      return next;
+    });
+    if (patch.status === "done" || patch.status === "cancelled") {
+      const openForLead = d.tasks.filter((x) => x.leadId === task.leadId && x.status === "open");
+      const nextDue = openForLead.length > 0 ? Math.min(...openForLead.map((x) => x.dueAt)) : undefined;
+      d.leads = d.leads.map((l) => (l.id === task.leadId ? { ...l, nextTaskDueAt: nextDue } : l));
+    }
+    if (patch.dueAt) {
+      const openForLead = d.tasks.filter((x) => x.leadId === task.leadId && x.status === "open");
+      const nextDue = openForLead.length > 0 ? Math.min(...openForLead.map((x) => x.dueAt)) : undefined;
+      d.leads = d.leads.map((l) => (l.id === task.leadId ? { ...l, nextTaskDueAt: nextDue } : l));
+    }
+  });
+}
+
+export function useMyTasks(): LeadTask[] {
+  const db = useCrm();
+  const user = currentUser(db);
+  return db.tasks
+    .filter((t) => t.status === "open" && (t.assigneeId === user.id || !t.assigneeId))
+    .sort((a, b) => a.dueAt - b.dueAt);
+}
+
+// ─── Manual calls ────────────────────────────────────────────────────────────
+
+export function precheckCall(leadId: string): {
+  dnd: boolean;
+  consent: boolean;
+  quietHoursOk: boolean;
+  localTime: string;
+  agentActive: boolean;
+} {
+  const db = getDb();
+  const lead = db.leads.find((l) => l.id === leadId);
+  const config = lead ? db.agentConfigs.find((c) => c.pipelineId === lead.pipelineId) : undefined;
+  const now = new Date();
+  const localTime = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  let quietHoursOk = true;
+  if (config?.quietHours.enabled) {
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    const [sh, sm] = config.quietHours.start.split(":").map(Number);
+    const [eh, em] = config.quietHours.end.split(":").map(Number);
+    quietHoursOk = minutes >= sh * 60 + sm && minutes < eh * 60 + em;
+  }
+  return {
+    dnd: lead?.doNotContact ?? false,
+    consent: consentOf(leadId, "call") === "granted",
+    quietHoursOk,
+    localTime,
+    agentActive: lead ? !lead.agentPaused && lead.agentRunStatus === "scheduled" : false,
+  };
+}
+
+export function logCall(args: {
+  leadId: string;
+  method: LeadCall["method"];
+  numberDialed: string;
+  startedAt: number;
+  endedAt?: number;
+  durationS?: number;
+  disposition: Disposition;
+  notes?: string;
+  suggestedLaneId?: string | null;
+  dueAt?: number;
+  reason?: string;
+  amount?: number;
+  precheck?: LeadCall["precheck"];
+  byAgent?: boolean;
+  outcome?: CallOutcome;
+  userName?: string;
+}): MoveResult & { call?: LeadCall } {
+  const db = getDb();
+  const lead = db.leads.find((l) => l.id === args.leadId);
+  if (!lead) return { ok: false, error: "Lead not found." };
+  const user = currentUser(db);
+  const at = Date.now();
+
+  // validate required fields on the suggested target stage first (§19.6)
+  if (args.suggestedLaneId) {
+    const lane = db.lanes.find((l) => l.id === args.suggestedLaneId);
+    if (lane) {
+      if (lane.requireReason && !args.reason?.trim()) return { ok: false, needs: "reason" };
+      if (lane.requireDatetime && !args.dueAt) return { ok: false, needs: "datetime" };
+      if (lane.requireAmount && args.amount === undefined) return { ok: false, needs: "amount" };
+    }
+  }
+
+  const call: LeadCall = {
+    id: uid("call"),
+    leadId: args.leadId,
+    userId: user.id,
+    userName: args.userName ?? user.name,
+    method: args.method,
+    numberDialed: args.numberDialed,
+    startedAt: args.startedAt,
+    endedAt: args.endedAt,
+    durationS: args.durationS,
+    disposition: args.disposition,
+    outcome: args.outcome,
+    notes: args.notes,
+    byAgent: args.byAgent ?? false,
+    precheck: args.precheck,
+  };
+
+  commit((d) => {
+    d.calls = [...d.calls, call];
+    d.leads = d.leads.map((l) => {
+      if (l.id !== args.leadId) return l;
+      const updated: CrmLead = {
+        ...l,
+        callAttempts: l.callAttempts + 1,
+        lastContactedAt: at,
+        updatedAt: at,
+      };
+      if (args.disposition === "wrong_number") updated.verificationStatus = "wrong_person";
+      if (args.disposition === "invalid_number") updated.verificationStatus = "invalid";
+      if (args.disposition === "do_not_contact") {
+        updated.doNotContact = true;
+        updated.agentPaused = true;
+        updated.agentRunStatus = "stopped";
+        updated.agentStoppedReason = "Do not contact";
+        updated.agentNextRunAt = null;
+      }
+      if (args.disposition === "connected_interested" && l.verificationStatus === "unverified") {
+        updated.verificationStatus = "verified";
+        updated.verifiedAt = at;
+      }
+      // §19.8: starting a manual call pauses the agent for the lead
+      if (!args.byAgent) {
+        updated.agentPaused = true;
+        updated.pauseUntil = at + 24 * 60 * 60 * 1000;
+        updated.agentRunStatus = "held";
+        updated.agentNextRunAt = null;
+      }
+      return updated;
+    });
+
+    if (args.disposition === "do_not_contact" && lead.phone) {
+      const exists = d.suppression.some((s) => s.value === lead.phone && s.channel === "call");
+      if (!exists) {
+        d.suppression = [
+          ...d.suppression,
+          { id: uid("sup"), channel: "call", value: lead.phone, identifierType: "phone", reason: "dnc", at, leadId: lead.id },
+        ];
+      }
+      if (lead.email) {
+        const mailSup = d.suppression.some((s) => s.value === lead.email && s.channel === "email");
+        if (!mailSup) {
+          d.suppression = [
+            ...d.suppression,
+            { id: uid("sup"), channel: "email", value: lead.email, identifierType: "email", reason: "dnc", at, leadId: lead.id },
+          ];
+        }
+      }
+    }
+
+    if (args.suggestedLaneId) {
+      const lane = d.lanes.find((l) => l.id === args.suggestedLaneId);
+      if (lane) {
+        const history: StageHistoryEntry = {
+          id: uid("hist"),
+          leadId: lead.id,
+          fromLaneId: lead.laneId,
+          toLaneId: lane.id,
+          movedByType: "user",
+          movedByName: args.userName ?? user.name,
+          reason: args.reason,
+          amount: args.amount,
+          note: `Call disposition: ${args.disposition}`,
+          at,
+        };
+        d.stageHistory = [...d.stageHistory, history];
+        const isWon = lane.stageKind === "won";
+        const isLost = lane.stageKind === "lost";
+        const isScheduled = lane.stageKind === "scheduled";
+        d.leads = d.leads.map((l) => {
+          if (l.id !== lead.id) return l;
+          const updated: CrmLead = { ...l, laneId: lane.id, position: nextPositionIn(d.leads, lane.id), version: l.version + 1 };
+          if (isWon) {
+            updated.wonAt = at;
+            updated.wonAmount = args.amount ?? 0;
+            updated.agentRunStatus = "stopped";
+            updated.agentStoppedReason = "Deal won";
+          }
+          if (isLost) {
+            updated.lostReason = args.reason ?? "Not interested";
+            updated.agentRunStatus = "stopped";
+            updated.agentStoppedReason = `Stage: ${lane.name}`;
+          }
+          if (isScheduled && args.dueAt) updated.nextTaskDueAt = args.dueAt;
+          return updated;
+        });
+        if (isScheduled && args.dueAt) {
+          d.tasks = [
+            ...d.tasks,
+            {
+              id: uid("task"),
+              leadId: lead.id,
+              type: "callback",
+              title: `Call back — ${lead.name}`,
+              note: args.notes,
+              dueAt: args.dueAt,
+              assigneeId: user.id,
+              assigneeName: user.name,
+              status: "open",
+              reminderBeforeMinutes: 10,
+              createdBy: user.name,
+              createdAt: at,
+            },
+          ];
+        }
+      }
+    }
+  });
+
+  return { ok: true, call };
+}
+
+export function callsForLead(leadId: string): LeadCall[] {
+  return getDb().calls.filter((c) => c.leadId === leadId).sort((a, b) => b.startedAt - a.startedAt);
+}
+
+export function defaultDispositionMap(pipelineId: string): DispositionMap {
+  const db = getDb();
+  const lanes = db.lanes.filter((l) => l.pipelineId === pipelineId).sort((a, b) => a.sortOrder - b.sortOrder);
+  const find = (...names: string[]): string | null => {
+    for (const name of names) {
+      const hit = lanes.find((l) => l.name.toLowerCase() === name.toLowerCase());
+      if (hit) return hit.id;
+    }
+    return null;
+  };
+  return {
+    connected_interested: find("Hot", "Qualified", "Won") ?? null,
+    connected_not_interested: find("Not Interested", "Lost") ?? null,
+    call_later: find("Call Later", "Contacted") ?? null,
+    no_answer: null,
+    busy: null,
+    voicemail_left: null,
+    wrong_number: null,
+    invalid_number: null,
+    do_not_contact: null,
+  };
+}
+
+export function dispositionMapOf(pipelineId: string): DispositionMap {
+  const db = getDb();
+  const stored = db.dispositionMaps.find((m) => m.pipelineId === pipelineId);
+  const base = defaultDispositionMap(pipelineId);
+  return stored ? { ...base, ...stored.map } : base;
+}
+
+export function setDispositionMap(pipelineId: string, map: DispositionMap): void {
+  commit((d) => {
+    const existing = d.dispositionMaps.find((m) => m.pipelineId === pipelineId);
+    if (existing) {
+      d.dispositionMaps = d.dispositionMaps.map((m) => (m.pipelineId === pipelineId ? { ...m, map } : m));
+    } else {
+      d.dispositionMaps = [...d.dispositionMaps, { pipelineId, map }];
+    }
+  });
+}
+
+// ─── Call script & saved views ───────────────────────────────────────────────
+
+const DEFAULT_SCRIPT = `Hi {first_name}, this is calling on behalf of {business} about your recent enquiry.
+
+— Confirm I'm speaking with {first_name}.
+— Purpose: one sentence ({offer}).
+— Ask if they'd like details by SMS or email.
+— If interested: agree next step (call back, meeting, or payment link).
+— Thank them and close politely.
+
+Remember: introduce yourself and the business first — never claim to be a human.`;
+
+export function callScriptOf(pipelineId: string): CallScript {
+  const db = getDb();
+  const stored = db.callScripts.find((s) => s.pipelineId === pipelineId);
+  if (stored) return stored;
+  return { pipelineId, title: "Discovery call script", body: DEFAULT_SCRIPT, updatedAt: 0 };
+}
+
+export function saveCallScript(pipelineId: string, body: string, title?: string): void {
+  const at = Date.now();
+  commit((d) => {
+    const existing = d.callScripts.find((s) => s.pipelineId === pipelineId);
+    if (existing) {
+      d.callScripts = d.callScripts.map((s) =>
+        s.pipelineId === pipelineId ? { ...s, body, title: title ?? s.title, updatedAt: at } : s,
+      );
+    } else {
+      d.callScripts = [...d.callScripts, { pipelineId, title: title ?? "Discovery call script", body, updatedAt: at }];
+    }
+  });
+}
+
+export function saveView(view: Omit<SavedView, "id" | "createdAt">): SavedView {
+  const created: SavedView = { ...view, id: uid("view"), createdAt: Date.now() };
+  commit((d) => {
+    d.savedViews = [...d.savedViews, created];
+  });
+  return created;
+}
+
+export function deleteView(viewId: string): void {
+  commit((d) => {
+    d.savedViews = d.savedViews.filter((v) => v.id !== viewId);
+  });
+}
+
+export function toggleViewShared(viewId: string): void {
+  commit((d) => {
+    d.savedViews = d.savedViews.map((v) => (v.id === viewId ? { ...v, shared: !v.shared } : v));
+  });
+}
+
+// ─── Tags ────────────────────────────────────────────────────────────────────
+
+export function ensureTag(name: string, color: string): string {
+  const db = getDb();
+  const existing = db.tags.find((t) => t.name.toLowerCase() === name.toLowerCase());
+  if (existing) return existing.id;
+  const tag = { id: uid("tag"), name, color };
+  commit((d) => {
+    d.tags = [...d.tags, tag];
+  });
+  return tag.id;
+}
+
+export function toggleTagOnLead(leadId: string, tagId: string): void {
+  commit((d) => {
+    d.leads = d.leads.map((l) =>
+      l.id === leadId
+        ? { ...l, tagIds: l.tagIds.includes(tagId) ? l.tagIds.filter((t) => t !== tagId) : [...l.tagIds, tagId] }
+        : l,
+    );
+  });
+}
+
+// ─── Agent config & approvals (data side) ────────────────────────────────────
+
+export function agentConfigOf(pipelineId: string): AgentConfig | null {
+  return getDb().agentConfigs.find((c) => c.pipelineId === pipelineId) ?? null;
+}
+
+export function useAgentConfig(pipelineId: string | null): AgentConfig | null {
+  const db = useCrm();
+  if (!pipelineId) return null;
+  return db.agentConfigs.find((c) => c.pipelineId === pipelineId) ?? null;
+}
+
+export function upsertAgentConfig(config: AgentConfig): void {
+  const at = Date.now();
+  commit((d) => {
+    const existing = d.agentConfigs.find((c) => c.pipelineId === config.pipelineId);
+    const normalized = normalizeAgentConfig(config);
+    // CFG-2 — any change after a publish leaves the config in "draft" until re-published.
+    const draftDirty = normalized.publishedVersion > 0 ? true : (normalized.draftDirty ?? false);
+    const next = { ...normalized, draftDirty, updatedAt: at };
+    d.agentConfigs = existing
+      ? d.agentConfigs.map((c) => (c.pipelineId === config.pipelineId ? next : c))
+      : [...d.agentConfigs, next];
+  });
+}
+
+// ─── Config versioning (CFG-2 / CFG-15 / §10) ────────────────────────────────
+
+const CONFIG_FIELD_LABELS: [string, string][] = [
+  ["goal", "Goal"],
+  ["autonomyLevel", "Autonomy level"],
+  ["maxDiscountPct", "Max discount"],
+  ["priceFloor", "Price floor"],
+  ["quietHours", "Quiet hours"],
+  ["monthlyBudget", "Monthly budget"],
+  ["dailyLeadCap", "Daily lead cap"],
+  ["channels", "Channels"],
+  ["handoffAboveAmount", "Handoff threshold"],
+  ["stageMap", "Stage mapping"],
+  ["bannedClaims", "Banned claims"],
+  ["disclosureText", "Voice disclosure"],
+  ["tools", "Tool integrations"],
+];
+
+function diffConfigFields(before: AgentConfig, after: AgentConfig): string[] {
+  const changes: string[] = [];
+  for (const [key, label] of CONFIG_FIELD_LABELS) {
+    const a = (before as unknown as Record<string, unknown>)[key];
+    const b = (after as unknown as Record<string, unknown>)[key];
+    if (JSON.stringify(a) !== JSON.stringify(b)) changes.push(label);
+  }
+  return changes;
+}
+
+/** §8.4 risk confirmation inputs — raised autonomy/discount, widened quiet hours, new channel. */
+export function publishRisks(before: AgentConfig | null, after: AgentConfig): string[] {
+  if (!before) return [];
+  const risks: string[] = [];
+  if (after.autonomyLevel > before.autonomyLevel) risks.push("Autonomy raised — agent will send more without approvals.");
+  if (after.maxDiscountPct > before.maxDiscountPct) risks.push(`Max discount raised to ${after.maxDiscountPct}%.`);
+  if (before.quietHours.enabled && !after.quietHours.enabled) risks.push("Quiet hours disabled — outreach can happen anytime.");
+  if (
+    before.quietHours.enabled &&
+    after.quietHours.enabled &&
+    (after.quietHours.start < before.quietHours.start || after.quietHours.end > before.quietHours.end)
+  ) {
+    risks.push("Quiet hours widened — outreach can happen at more hours.");
+  }
+  for (const ch of ["sms", "voice", "email"] as const) {
+    if (after.channels[ch].enabled && !before.channels[ch].enabled) risks.push(`New ${ch.toUpperCase()} channel enabled.`);
+  }
+  return risks;
+}
+
+export function configVersionsOf(db: CrmDb, pipelineId: string): AgentConfigVersion[] {
+  const cfg = db.agentConfigs.find((c) => c.pipelineId === pipelineId);
+  if (!cfg) return [];
+  return db.agentConfigVersions
+    .filter((v) => v.agentConfigId === cfg.id)
+    .sort((a, b) => b.version - a.version);
+}
+
+export function configAuditOf(db: CrmDb, agentConfigId: string): AgentConfigAuditEntry[] {
+  return db.agentConfigAudit.filter((a) => a.agentConfigId === agentConfigId).sort((a, b) => b.at - a.at);
+}
+
+function auditEntry(
+  d: CrmDb,
+  agentConfigId: string,
+  action: AgentConfigAuditEntry["action"],
+  changes: string[],
+  version?: number,
+): void {
+  const user = d.users.find((u) => u.id === d.currentUserId) ?? d.users[0] ?? DEFAULT_OWNER;
+  d.agentConfigAudit = [
+    {
+      id: uid("audit"),
+      agentConfigId,
+      userId: user.id,
+      userName: user.name,
+      action,
+      changes,
+      version,
+      at: Date.now(),
+    },
+    ...d.agentConfigAudit,
+  ].slice(0, 200);
+}
+
+/**
+ * CFG-2 — promote the draft (config + playbook) to an immutable published version.
+ * `blockers` must be the current R1–R16 failures; publishing is refused while any exist.
+ */
+export function publishConfig(
+  pipelineId: string,
+  blockers: ReadinessCheck[],
+  opts?: { riskConfirmed?: boolean },
+): { ok: boolean; version?: number; blockers?: ReadinessCheck[]; risks?: string[]; needsRiskConfirm?: boolean } {
+  if (blockers.length > 0) return { ok: false, blockers };
+  let result: { ok: boolean; version?: number; risks?: string[]; needsRiskConfirm?: boolean } = { ok: false };
+  commit((d) => {
+    const cfg = d.agentConfigs.find((c) => c.pipelineId === pipelineId);
+    if (!cfg) return;
+    const normalized = normalizeAgentConfig(cfg);
+    const prev = d.agentConfigVersions
+      .filter((v) => v.agentConfigId === cfg.id && v.version === normalized.publishedVersion)
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+    const risks = publishRisks(prev?.snapshot.config ?? null, normalized);
+    if (risks.length > 0 && !opts?.riskConfirmed) {
+      result = { ok: false, risks, needsRiskConfirm: true };
+      return;
+    }
+    const version = normalized.publishedVersion + 1;
+    const playbook = d.playbookSteps.filter((s) => s.agentConfigId === cfg.id);
+    d.agentConfigVersions = [
+      ...d.agentConfigVersions,
+      {
+        id: uid("ver"),
+        agentConfigId: cfg.id,
+        version,
+        status: "published",
+        snapshot: { config: { ...normalized, publishedVersion: version, draftDirty: false }, playbook },
+        summary: `v${version} — ${diffConfigFields(prev?.snapshot.config ?? cfg, normalized).join(", ") || "initial publish"}`,
+        createdBy: d.users.find((u) => u.id === d.currentUserId)?.name ?? "Owner",
+        createdAt: Date.now(),
+      },
+    ];
+    const changes = diffConfigFields(prev?.snapshot.config ?? cfg, normalized);
+    auditEntry(d, cfg.id, "publish", changes.length ? changes : ["Initial publish"], version);
+    d.agentConfigs = d.agentConfigs.map((c) =>
+      c.id === cfg.id ? { ...normalized, publishedVersion: version, draftDirty: false, updatedAt: Date.now() } : c,
+    );
+    result = { ok: true, version };
+  });
+  return result;
+}
+
+/** §10 — restore an earlier published version as the current draft, then publish it. */
+export function rollbackConfig(pipelineId: string, versionId: string): { ok: boolean; error?: string } {
+  let out: { ok: boolean; error?: string } = { ok: false, error: "Version not found." };
+  commit((d) => {
+    const cfg = d.agentConfigs.find((c) => c.pipelineId === pipelineId);
+    const ver = d.agentConfigVersions.find((v) => v.id === versionId && v.snapshot?.config);
+    if (!cfg || !ver) return;
+    // Never let a rollback silently toggle the live agent.
+    const restored: AgentConfig = normalizeAgentConfig({
+      ...ver.snapshot.config,
+      pipelineId,
+      id: cfg.id,
+      enabled: cfg.enabled,
+      paused: cfg.paused,
+      pauseReason: cfg.pauseReason,
+      launchedAt: cfg.launchedAt,
+      approvalsUsed: cfg.approvalsUsed,
+      dayStamp: cfg.dayStamp,
+      dayCounts: cfg.dayCounts,
+      tests: cfg.tests,
+      publishedVersion: ver.version,
+      draftDirty: false,
+      updatedAt: Date.now(),
+    });
+    d.agentConfigs = d.agentConfigs.map((c) => (c.id === cfg.id ? restored : c));
+    const current = d.playbookSteps.filter((s) => s.agentConfigId === cfg.id);
+    d.playbookSteps = d.playbookSteps.filter((s) => s.agentConfigId !== cfg.id);
+    d.playbookSteps = [
+      ...d.playbookSteps,
+      ...ver.snapshot.playbook.map((s) => ({ ...s, id: uid("step"), agentConfigId: cfg.id })),
+    ];
+    d.agentConfigVersions = d.agentConfigVersions.map((v) =>
+      v.agentConfigId === cfg.id && v.status === "published" ? { ...v, status: "archived" } : v,
+    );
+    d.agentConfigVersions = d.agentConfigVersions.map((v) => (v.id === ver.id ? { ...v, status: "published" } : v));
+    auditEntry(d, cfg.id, "rollback", [`Restored v${ver.version}`, `${current.length} steps replaced`], ver.version);
+    out = { ok: true };
+  });
+  return out;
+}
+
+export function saveGoldenConversation(conv: {
+  agentConfigId: string;
+  name: string;
+  persona: string;
+  transcript: AgentGoldenConversation["transcript"];
+}): void {
+  commit((d) => {
+    const entry: AgentGoldenConversation = {
+      id: uid("gold"),
+      agentConfigId: conv.agentConfigId,
+      name: conv.name,
+      persona: conv.persona,
+      transcript: conv.transcript,
+      createdAt: Date.now(),
+    };
+    d.agentGolden = [entry, ...d.agentGolden.filter((g) => g.agentConfigId !== conv.agentConfigId || g.name !== conv.name)].slice(0, 50);
+  });
+}
+
+export function pendingApprovals(pipelineId?: string): Approval[] {
+  const db = getDb();
+  const leadIds = pipelineId ? new Set(db.leads.filter((l) => l.pipelineId === pipelineId).map((l) => l.id)) : null;
+  return db.approvals
+    .filter((a) => a.status === "pending" && (!leadIds || leadIds.has(a.leadId)))
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export function actionsForLead(leadId: string): CrmDb["actions"] {
+  return getDb().actions.filter((a) => a.leadId === leadId).sort((a, b) => a.at - b.at);
+}
+
+export function actionsForPipeline(pipelineId: string): CrmDb["actions"] {
+  const db = getDb();
+  const ids = new Set(db.leads.filter((l) => l.pipelineId === pipelineId).map((l) => l.id));
+  return db.actions.filter((a) => ids.has(a.leadId)).sort((a, b) => b.at - a.at);
+}
+
+export function monthSpend(pipelineId?: string): number {
+  const db = getDb();
+  const start = new Date();
+  start.setDate(1);
+  start.setHours(0, 0, 0, 0);
+  const leadIds = pipelineId ? new Set(db.leads.filter((l) => l.pipelineId === pipelineId).map((l) => l.id)) : null;
+  return db.ledger
+    .filter((e) => e.at >= start.getTime() && (!leadIds || leadIds.has(e.leadId)))
+    .reduce((sum, e) => sum + e.cost, 0);
+}
+
+// ─── Timeline ────────────────────────────────────────────────────────────────
+
+export type TimelineKind = "stage" | "note" | "call" | "task" | "agent" | "consent" | "edit" | "system";
+
+export interface TimelineItem {
+  id: string;
+  at: number;
+  kind: TimelineKind;
+  title: string;
+  detail?: string;
+  meta?: Record<string, string | number | boolean | undefined>;
+}
+
+export function timelineOf(leadId: string): TimelineItem[] {
+  const db = getDb();
+  const items: TimelineItem[] = [];
+
+  for (const h of db.stageHistory.filter((x) => x.leadId === leadId)) {
+    const from = db.lanes.find((l) => l.id === h.fromLaneId)?.name ?? (h.fromLaneId ? "Unknown" : "—");
+    const to = db.lanes.find((l) => l.id === h.toLaneId)?.name ?? "Unknown";
+    const by = h.movedByType === "agent" ? "AI agent" : h.movedByName ?? (h.movedByType === "user" ? "You" : h.movedByType);
+    const parts = [`Moved by ${by}`, from !== to ? `${from} → ${to}` : ""].filter(Boolean);
+    items.push({
+      id: `stage-${h.id}`,
+      at: h.at,
+      kind: "stage",
+      title: parts.join(" · "),
+      detail: [h.reason, h.note, h.amount !== undefined ? `Amount ₹${h.amount}` : ""].filter(Boolean).join(" · ") || undefined,
+      meta: { movedByType: h.movedByType, amount: h.amount },
+    });
+  }
+  for (const n of db.notes.filter((x) => x.leadId === leadId)) {
+    items.push({ id: `note-${n.id}`, at: n.createdAt, kind: "note", title: `Note by ${n.authorName}`, detail: n.body });
+  }
+  for (const c of db.calls.filter((x) => x.leadId === leadId)) {
+    items.push({
+      id: `call-${c.id}`,
+      at: c.startedAt,
+      kind: "call",
+      title: c.byAgent ? "AI verification call" : `Call by ${c.userName}`,
+      detail: [c.disposition, c.durationS ? `${c.durationS}s` : "", c.notes].filter(Boolean).join(" · ") || undefined,
+      meta: { disposition: c.disposition, outcome: c.outcome, byAgent: c.byAgent },
+    });
+  }
+  for (const t of db.tasks.filter((x) => x.leadId === leadId)) {
+    items.push({
+      id: `task-${t.id}`,
+      at: t.createdAt,
+      kind: "task",
+      title: `Task created — ${t.title}`,
+      detail: `Due ${new Date(t.dueAt).toLocaleString()} · ${t.status}${t.completedAt ? " ✓" : ""}`,
+      meta: { status: t.status, dueAt: t.dueAt },
+    });
+    if (t.completedAt) {
+      items.push({ id: `taskdone-${t.id}`, at: t.completedAt, kind: "task", title: `Task completed — ${t.title}` });
+    }
+  }
+  for (const a of db.actions.filter((x) => x.leadId === leadId)) {
+    const body = a.payload.body ? a.payload.body.slice(0, 200) : a.payload.summary ?? "";
+    const label: Record<string, string> = {
+      send_sms: "SMS",
+      send_email: "Email",
+      place_call: "Call",
+      schedule_followup: "Scheduled follow-up",
+      move_lane: "Stage move",
+      handoff: "Handoff to human",
+      stop: "Agent stopped",
+      task: "Task",
+      inbound_reply: "Reply received",
+      create_payment_link: "Payment link",
+      book_meeting: "Meeting booked",
+    };
+    const ai = a.direction === "outbound";
+    const statusText =
+      a.status === "blocked"
+        ? `Blocked — ${a.policyReason ?? "policy"}`
+        : a.status === "pending_approval"
+          ? "Awaiting approval"
+          : a.status === "cancelled"
+            ? "Cancelled"
+            : a.status === "sent" || a.status === "delivered"
+              ? ai
+                ? "Sent by AI agent"
+                : "Sent"
+              : a.status;
+    items.push({
+      id: `act-${a.id}`,
+      at: a.at,
+      kind: "agent",
+      title: `${ai ? "AI · " : ""}${label[a.actionType] ?? a.actionType} — ${statusText}`,
+      detail: body || undefined,
+      meta: { decision: a.policyDecision, status: a.status, channel: a.channel, ai },
+    });
+  }
+  for (const c of db.consentRecords.filter((x) => x.leadId === leadId)) {
+    items.push({
+      id: `consent-${c.id}`,
+      at: c.at,
+      kind: "consent",
+      title: `${c.channel.toUpperCase()} consent ${c.status} (${c.source})`,
+      detail: c.consentText,
+    });
+  }
+  for (const e of db.fieldEdits.filter((x) => x.leadId === leadId)) {
+    items.push({
+      id: `edit-${e.id}`,
+      at: e.at,
+      kind: "edit",
+      title: `${e.fieldKey} edited by ${e.editedBy}`,
+      detail: `${e.oldValue} → ${e.newValue}`,
+    });
+  }
+  if (db.suppression.some((s) => s.leadId === leadId)) {
+    const sup = db.suppression.find((s) => s.leadId === leadId)!;
+    items.push({ id: `sup-${sup.id}`, at: sup.at, kind: "system", title: `Suppressed — ${sup.reason}` });
+  }
+
+  return items.sort((a, b) => b.at - a.at);
+}
+
+// ─── Stats ───────────────────────────────────────────────────────────────────
+
+export interface PipelineStats {
+  total: number;
+  byLane: Record<string, number>;
+  verified: number;
+  invalid: number;
+  won: number;
+  wonAmount: number;
+  calls: number;
+  connected: number;
+  optOuts: number;
+  blockedActions: number;
+  pendingApprovals: number;
+  sentActions: number;
+  dndCount: number;
+  tasksDue: number;
+}
+
+export function pipelineStats(pipelineId: string): PipelineStats {
+  const db = getDb();
+  const leads = db.leads.filter((l) => l.pipelineId === pipelineId);
+  const leadIds = new Set(leads.map((l) => l.id));
+  const byLane: Record<string, number> = {};
+  for (const l of leads) byLane[l.laneId] = (byLane[l.laneId] ?? 0) + 1;
+  const actions = db.actions.filter((a) => leadIds.has(a.leadId));
+  const calls = db.calls.filter((c) => leadIds.has(c.leadId));
+  const optOuts = db.consentRecords.filter(
+    (c) => leadIds.has(c.leadId) && c.status === "withdrawn",
+  ).length;
+  return {
+    total: leads.length,
+    byLane,
+    verified: leads.filter((l) => l.verificationStatus === "verified").length,
+    invalid: leads.filter((l) => l.verificationStatus === "invalid" || l.verificationStatus === "wrong_person").length,
+    won: leads.filter((l) => l.wonAt).length,
+    wonAmount: leads.reduce((sum, l) => sum + (l.wonAmount ?? 0), 0),
+    calls: calls.length,
+    connected: calls.filter((c) => c.disposition === "connected_interested" || c.disposition === "connected_not_interested" || c.outcome === "verified").length,
+    optOuts,
+    blockedActions: actions.filter((a) => a.policyDecision === "blocked").length,
+    pendingApprovals: db.approvals.filter((a) => a.status === "pending" && leadIds.has(a.leadId)).length,
+    sentActions: actions.filter((a) => a.status === "sent" || a.status === "delivered").length,
+    dndCount: leads.filter((l) => l.doNotContact).length,
+    tasksDue: db.tasks.filter((t) => leadIds.has(t.leadId) && t.status === "open").length,
+  };
+}
+
+export function filterLeads(leads: CrmLead[], filters: LeadFilters, db: CrmDb): CrmLead[] {
+  const q = filters.query?.trim().toLowerCase();
+  return leads.filter((l) => {
+    if (q && !(`${l.name} ${l.email} ${l.phone}`.toLowerCase().includes(q))) return false;
+    if (filters.laneId && l.laneId !== filters.laneId) return false;
+    if (filters.ownerId && l.ownerId !== filters.ownerId) return false;
+    if (filters.verification && filters.verification !== "any" && l.verificationStatus !== filters.verification) return false;
+    if (filters.dnd && !l.doNotContact) return false;
+    if (filters.tagId && !l.tagIds.includes(filters.tagId)) return false;
+    if (filters.hasTaskDue) {
+      const due = db.tasks.some((t) => t.leadId === l.id && t.status === "open" && t.dueAt <= Date.now() + 24 * 3600 * 1000);
+      if (!due) return false;
+    }
+    if (filters.agentState && filters.agentState !== "any") {
+      if (filters.agentState === "paused" && !l.agentPaused) return false;
+      if (filters.agentState === "active" && !(l.agentRunStatus === "scheduled" && !l.agentPaused)) return false;
+      if (filters.agentState === "stopped" && l.agentRunStatus !== "stopped") return false;
+    }
+    return true;
+  });
+}
+
+// --- Agent engine support mutations ------------------------------------------
+
+export function setAgentRun(leadId: string, patch: Partial<CrmLead>): void {
+  commit((d) => {
+    d.leads = d.leads.map((l) => (l.id === leadId ? { ...l, ...patch } : l));
+  });
+}
+
+export function setVerification(leadId: string, status: CrmLead["verificationStatus"], at = Date.now()): void {
+  commit((d) => {
+    d.leads = d.leads.map((l) =>
+      l.id === leadId ? { ...l, verificationStatus: status, verifiedAt: status === "verified" ? at : l.verifiedAt } : l,
+    );
+  });
+}
+
+export function touchContacted(leadId: string, at: number): void {
+  commit((d) => {
+    d.leads = d.leads.map((l) => (l.id === leadId ? { ...l, lastContactedAt: at } : l));
+  });
+}
+
+export function setAgentPaused(pipelineId: string, paused: boolean, reason?: string): void {
+  commit((d) => {
+    const cfg = d.agentConfigs.find((c) => c.pipelineId === pipelineId);
+    d.agentConfigs = d.agentConfigs.map((c) =>
+      c.pipelineId === pipelineId ? { ...c, paused, pauseReason: paused ? reason ?? "Paused" : undefined } : c,
+    );
+    if (cfg) auditEntry(d, cfg.id, paused ? "pause" : "resume", paused ? [reason ?? "Paused"] : ["Resumed"]);
+  });
+}
+
+/** §4.5 — Turn on / switch off the agent for a pipeline (audited). */
+export function setAgentEnabled(pipelineId: string, enabled: boolean): void {
+  commit((d) => {
+    const cfg = d.agentConfigs.find((c) => c.pipelineId === pipelineId);
+    if (!cfg) return;
+    d.agentConfigs = d.agentConfigs.map((c) =>
+      c.pipelineId === pipelineId ? { ...c, enabled, paused: false, pauseReason: undefined, launchedAt: c.launchedAt ?? Date.now() } : c,
+    );
+    auditEntry(d, cfg.id, enabled ? "enable" : "disable", [enabled ? "Turned on" : "Turned off"], cfg.publishedVersion || undefined);
+  });
+}
+
+export function bumpDayCount(configId: string, channel: Channel | null): void {
+  if (!channel) return;
+  const stamp = new Date().toISOString().slice(0, 10);
+  commit((d) => {
+    d.agentConfigs = d.agentConfigs.map((c) => {
+      if (c.id !== configId) return c;
+      const base = c.dayStamp === stamp ? c.dayCounts : { sms: 0, call: 0, email: 0 };
+      return { ...c, dayStamp: stamp, dayCounts: { ...base, [channel]: base[channel] + 1 } };
+    });
+  });
+}
+
+export function bumpApprovalsUsed(configId: string): void {
+  commit((d) => {
+    d.agentConfigs = d.agentConfigs.map((c) => (c.id === configId ? { ...c, approvalsUsed: c.approvalsUsed + 1 } : c));
+  });
+}
+
+export function setTestSent(configId: string): void {
+  commit((d) => {
+    d.agentConfigs = d.agentConfigs.map((c) =>
+      c.id === configId ? { ...c, testSent: true, tests: { ...c.tests, ownerSend: true } } : c,
+    );
+  });
+}
+
+/** R13 — record a completed test-checklist item (simulator · dry run). */
+export function setTestFlag(configId: string, key: "simulator" | "dryRun"): void {
+  commit((d) => {
+    d.agentConfigs = d.agentConfigs.map((c) => (c.id === configId ? { ...c, tests: { ...c.tests, [key]: true } } : c));
+  });
+}
+
+const MAX_ACTIONS = 4000;
+const MAX_LEDGER = 4000;
+const MAX_RUNS = 2000;
+
+export function pushAction(action: AgentAction): void {
+  commit((d) => {
+    if (d.actions.some((a) => a.idempotencyKey === action.idempotencyKey && a.id !== action.id)) return;
+    d.actions = [action, ...d.actions].slice(0, MAX_ACTIONS);
+  });
+}
+
+export function updateAction(id: string, patch: Partial<AgentAction>): void {
+  commit((d) => {
+    d.actions = d.actions.map((a) => (a.id === id ? { ...a, ...patch } : a));
+  });
+}
+
+export function pushApproval(approval: Approval): void {
+  commit((d) => {
+    d.approvals = [approval, ...d.approvals];
+  });
+}
+
+export function updateApproval(id: string, patch: Partial<Approval>): void {
+  commit((d) => {
+    d.approvals = d.approvals.map((a) => (a.id === id ? { ...a, ...patch } : a));
+  });
+}
+
+export function pushLedger(entry: CrmDb["ledger"][number]): void {
+  commit((d) => {
+    d.ledger = [entry, ...d.ledger].slice(0, MAX_LEDGER);
+  });
+}
+
+export function pushRun(run: CrmDb["runs"][number]): void {
+  commit((d) => {
+    d.runs = [run, ...d.runs].slice(0, MAX_RUNS);
+  });
+}
+
+export function upsertPlaybook(configId: string, steps: PlaybookStep[]): void {
+  commit((d) => {
+    d.playbookSteps = [...d.playbookSteps.filter((s) => s.agentConfigId !== configId), ...steps];
+  });
+}
+
+export function updatePlaybookStep(stepId: string, patch: Partial<PlaybookStep>): void {
+  commit((d) => {
+    d.playbookSteps = d.playbookSteps.map((s) => (s.id === stepId ? { ...s, ...patch } : s));
+  });
+}
+
+export function deletePlaybookStep(stepId: string): void {
+  commit((d) => {
+    d.playbookSteps = d.playbookSteps.filter((s) => s.id !== stepId);
+  });
+}
+
+export function ensurePlaybookFor(config: AgentConfig): void {
+  const db = getDb();
+  if (db.playbookSteps.some((s) => s.agentConfigId === config.id)) return;
+  const steps: PlaybookStep[] = templateSteps(config.playbookTemplate).map((s, i) => ({
+    ...s,
+    id: uid("step"),
+    agentConfigId: config.id,
+    order: i,
+  }));
+  commit((d) => {
+    d.playbookSteps = [...d.playbookSteps, ...steps];
+  });
+}

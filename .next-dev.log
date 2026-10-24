@@ -1,0 +1,72 @@
+
+> cluvexfunnel@0.1.0 dev
+> next dev
+
+▲ Next.js 16.4.2 (Turbopack)
+- Local:         http://localhost:3000
+- Network:       http://192.168.31.94:3000
+✓ Ready in 4.3s
+✓ Running next.config.ts took 179ms
+⚠ Slow filesystem detected. The benchmark took 231ms. If \\?\E:\Adoll\cluvexfunnel\.next\dev is a network drive, consider moving it to a local folder.
+See more: https://nextjs.org/docs/app/guides/local-development
+- Cache Components enabled
+- Partial Prefetching enabled
+- Experiments (use with caution):
+  ✓ agentFeedback
+
+○ Compiling / ...
+ GET / 200 in 910ms (next.js: 476ms, application-code: 434ms)
+ GET /f/new-customer-offer 200 in 1670ms (next.js: 23ms, generate-params: 1474ms, application-code: 173ms)
+ GET /f/free-download 200 in 200ms (next.js: 7ms, generate-params: 15ms, application-code: 178ms)
+ GET /lead-magnets 200 in 282ms (next.js: 27ms, application-code: 255ms)
+ GET /lead-magnets/lm1/editor 200 in 1543ms (next.js: 31ms, generate-params: 1352ms, application-code: 160ms)
+Error: Route "/lead-magnets/[id]/editor": Next.js encountered URL data `useParams()` in a Client Component outside of `<Suspense>`.
+
+This blocks prerendering because the value is only available at runtime.
+
+Ways to fix this:
+  - [stream] Wrap the component in `<Suspense fallback={...}>` so the hook value streams in after prerendering
+  - [block] Set `export const instant = false` to allow a blocking route
+
+Learn more: https://nextjs.org/docs/messages/blocking-prerender-client-hook
+    at LeadMagnetEditorPage (app\(console)\lead-magnets\[id]\editor\page.tsx:737:32)
+  735 |
+  736 | export default function LeadMagnetEditorPage({ params }: { params: { id: string } }) {
+> 737 |   const routeParams = useParams();
+      |                                ^
+  738 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+  739 |   const presetSlug = SLUG_BY_ID[id];
+  740 |   const presetDefaults = useMemo( {
+  digest: 'CLIENT_HOOK_DYNAMIC'
+}
+ GET /f/new-customer-offer 200 in 142ms (next.js: 6ms, generate-params: 11ms, application-code: 125ms)
+ GET /lead-magnets/lm1/editor 200 in 196ms (next.js: 5ms, generate-params: 9ms, application-code: 183ms)
+Error: Route "/lead-magnets/[id]/editor": Next.js encountered URL data `useParams()` in a Client Component outside of `<Suspense>`.
+
+This blocks prerendering because the value is only available at runtime.
+
+Ways to fix this:
+  - [stream] Wrap the component in `<Suspense fallback={...}>` so the hook value streams in after prerendering
+  - [block] Set `export const instant = false` to allow a blocking route
+
+Learn more: https://nextjs.org/docs/messages/blocking-prerender-client-hook
+    at LeadMagnetEditorPage (app\(console)\lead-magnets\[id]\editor\page.tsx:737:32)
+  735 |
+  736 | export default function LeadMagnetEditorPage({ params }: { params: { id: string } }) {
+> 737 |   const routeParams = useParams();
+      |                                ^
+  738 |   const id = typeof routeParams?.id === "string" ? routeParams.id : params?.id ?? "lm1";
+  739 |   const presetSlug = SLUG_BY_ID[id];
+  740 |   const presetDefaults = useMemo( {
+  digest: 'CLIENT_HOOK_DYNAMIC'
+}
+ GET /f/new-customer-offer 200 in 169ms (next.js: 3ms, generate-params: 10ms, application-code: 156ms)
+ GET /lead-magnets/lm1/editor 200 in 243ms (next.js: 15ms, generate-params: 9ms, application-code: 219ms)
+ GET / 200 in 124ms (next.js: 3ms, application-code: 121ms)
+ GET /f/new-customer-offer 200 in 329ms (next.js: 6ms, generate-params: 12ms, application-code: 311ms)
+ GET /f/free-download 200 in 135ms (next.js: 4ms, generate-params: 0.1ms, application-code: 131ms)
+ GET /f/live-webinar-oct 200 in 141ms (next.js: 5ms, generate-params: 0.1ms, application-code: 136ms)
+ GET /f/custom-test 200 in 143ms (next.js: 4ms, generate-params: 0.1ms, application-code: 138ms)
+ GET /lead-magnets 200 in 162ms (next.js: 5ms, application-code: 157ms)
+ GET /lead-magnets/lm1/editor 200 in 259ms (next.js: 6ms, generate-params: 11ms, application-code: 242ms)
+ GET /lead-magnets/lm3/editor 200 in 225ms (next.js: 7ms, generate-params: 0.1ms, application-code: 218ms)
