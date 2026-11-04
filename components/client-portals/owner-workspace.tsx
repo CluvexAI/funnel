@@ -18,6 +18,10 @@ import { qrImageUrl } from "@/lib/client-portals/pwa";
 import { StoreStudio } from "./store-studio";
 import { PaidAdsStudio } from "./paid-ads-studio";
 import { ContentStudio } from "@/components/content-studio/content-studio";
+import { InvoiceFlow } from "./invoice-flow";
+import { OffersHub } from "./offers-hub";
+import { OverviewDashboard } from "./overview-dashboard";
+import { downloadPoster } from "@/lib/client-portals/poster";
 import { GoogleGIcon, GoogleReviewFlow } from "./google-review-flow";
 import { writeReviewUrl as googleWriteReviewUrl } from "@/lib/client-portals/google-reviews";
 
@@ -700,7 +704,7 @@ export function OwnerWorkspaceView({
 
         {/* Scrollable Content Body */}
         <div style={{ padding: "1.75rem 2.25rem 3.5rem", maxWidth: 1020, width: "100%", margin: "0 auto" }}>
-          {tab === "Overview" && <OverviewTabContent workspace={workspace} setTab={setTab} />}
+          {tab === "Overview" && <OverviewDashboard workspace={workspace} go={(t) => setTab(t)} />}
           {tab === "Store" && (
             <StoreTabContent
               workspace={workspace}
@@ -709,7 +713,7 @@ export function OwnerWorkspaceView({
               onOpenStudio={() => setStoreStudioOpen(true)}
             />
           )}
-          {tab === "Offer" && <OfferTabContent workspace={workspace} />}
+          {tab === "Offer" && <OffersHub slug={workspace.portal.slug} shopUrl={workspace.links.shopUrl} />}
           {tab === "Customers" && <CustomersTabContent workspace={workspace} run={run} />}
           {tab === "Paid Ads" && (
             <PaidAdsStudio
@@ -728,7 +732,9 @@ export function OwnerWorkspaceView({
           {tab === "Review" && (
             <ReviewTabContent workspace={workspace} onOpenStudio={() => setStoreStudioOpen(true)} />
           )}
-          {tab === "Invoice" && <InvoiceTabContent workspace={workspace} />}
+          {tab === "Invoice" && (
+            <InvoiceFlow slug={workspace.portal.slug} businessName={workspace.portal.businessName} />
+          )}
         </div>
       </main>
 
@@ -758,301 +764,6 @@ type RunFn = (
 ) => Promise<void>;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 1. OVERVIEW TAB (Matching Image 2)
-// ─────────────────────────────────────────────────────────────────────────────
-
-function OverviewTabContent({
-  workspace,
-  setTab,
-}: {
-  workspace: Workspace;
-  setTab: (t: Tab) => void;
-}) {
-  const businessName = workspace.portal.businessName || "URBAN RESTRO";
-  const firstName = businessName.trim().split(" ")[0].toUpperCase() || "URBAN";
-  const collected = workspace.revenue.total;
-  const ordersCount = workspace.revenue.orders;
-
-  return (
-    <div>
-      {/* Blue Hero Banner Card */}
-      <div
-        style={{
-          background: "#1E4ED8",
-          borderRadius: 20,
-          padding: "1.75rem 2rem",
-          color: "#FFFFFF",
-          boxShadow: "0 10px 25px -4px rgba(30, 78, 216, 0.35)",
-        }}
-      >
-        <div
-          style={{
-            fontSize: "0.72rem",
-            fontWeight: 800,
-            letterSpacing: "0.14em",
-            color: "#93C5FD",
-            textTransform: "uppercase",
-          }}
-        >
-          DASHBOARD
-        </div>
-
-        <h2
-          style={{
-            fontSize: "1.85rem",
-            fontWeight: 800,
-            margin: "0.45rem 0 0.25rem",
-            letterSpacing: "-0.01em",
-            color: "#FFFFFF",
-            textTransform: "uppercase",
-          }}
-        >
-          WELCOME BACK, {firstName}! 👋
-        </h2>
-
-        <p
-          style={{
-            fontSize: "0.85rem",
-            color: "#BFDBFE",
-            margin: 0,
-            fontWeight: 400,
-          }}
-        >
-          Here&apos;s what&apos;s happening with {businessName} today.
-        </p>
-
-        {/* Progress Strip inside Blue Banner */}
-        <div
-          style={{
-            background: "rgba(255, 255, 255, 0.08)",
-            border: "1px solid rgba(255, 255, 255, 0.2)",
-            borderRadius: 14,
-            padding: "1rem 1.25rem",
-            marginTop: "1.5rem",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              fontSize: "0.8rem",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 600 }}>
-              <TrendingWaveIcon />
-              <span>Payments collected</span>
-            </div>
-            <div style={{ color: "#BFDBFE", fontSize: "0.75rem" }}>
-              {ordersCount === 0 ? "No invoices yet" : `${ordersCount} orders recorded`}
-            </div>
-          </div>
-
-          {/* Progress bar line */}
-          <div
-            style={{
-              height: 6,
-              borderRadius: 9999,
-              background: "rgba(255, 255, 255, 0.22)",
-              margin: "0.65rem 0 0.5rem",
-              overflow: "hidden",
-            }}
-          >
-            <div
-              style={{
-                height: "100%",
-                width: collected > 0 ? "100%" : "0%",
-                background: "#FFFFFF",
-                borderRadius: 9999,
-                transition: "width 0.4s ease",
-              }}
-            />
-          </div>
-
-          <div style={{ fontSize: "0.72rem", color: "#FFFFFF", fontWeight: 600 }}>
-            ₹{collected.toLocaleString("en-IN")} collected
-          </div>
-        </div>
-      </div>
-
-      {/* Smart Insights Card (AI) */}
-      <div
-        style={{
-          background: "#FFFFFF",
-          border: "1px solid #ECE7DE",
-          borderRadius: 18,
-          padding: "1.35rem 1.6rem",
-          marginTop: "1.25rem",
-          boxShadow: "0 2px 10px rgba(0,0,0,0.02)",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          <div
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: "50%",
-              background: "#2563EB",
-              color: "#FFFFFF",
-              display: "grid",
-              placeItems: "center",
-              flexShrink: 0,
-            }}
-          >
-            <SparkleIcon size={18} />
-          </div>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <span style={{ fontSize: "0.95rem", fontWeight: 700, color: "#0F172A" }}>
-                Smart Insights
-              </span>
-              <span
-                style={{
-                  background: "#2563EB",
-                  color: "#FFFFFF",
-                  fontSize: "0.6rem",
-                  fontWeight: 700,
-                  padding: "1px 6px",
-                  borderRadius: 9999,
-                }}
-              >
-                AI
-              </span>
-            </div>
-            <div style={{ fontSize: "0.74rem", color: "#64748B", marginTop: 2 }}>
-              Personalized takeaways from your latest activity
-            </div>
-          </div>
-        </div>
-
-        {/* Inner Light Beige / Cream Insights Box */}
-        <div
-          style={{
-            background: "#FEFAF2",
-            border: "1px solid #F5EAD4",
-            borderRadius: 14,
-            padding: "1.1rem 1.25rem",
-            marginTop: "1rem",
-            display: "flex",
-            alignItems: "flex-start",
-            gap: "0.9rem",
-          }}
-        >
-          <div
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: "50%",
-              background: "#2563EB",
-              color: "#FFFFFF",
-              display: "grid",
-              placeItems: "center",
-              flexShrink: 0,
-              marginTop: 2,
-            }}
-          >
-            <LightbulbIcon size={18} />
-          </div>
-          <div>
-            <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "#1E293B" }}>
-              Your insights will appear here
-            </div>
-            <div
-              style={{
-                fontSize: "0.76rem",
-                color: "#64748B",
-                marginTop: "0.25rem",
-                lineHeight: 1.45,
-              }}
-            >
-              Share your shop link to get your first order — the more activity you get, the smarter your tips become.
-            </div>
-            <button
-              type="button"
-              onClick={() => setTab("Store")}
-              style={{
-                background: "none",
-                border: "none",
-                color: "#2563EB",
-                fontWeight: 600,
-                fontSize: "0.76rem",
-                padding: 0,
-                marginTop: "0.5rem",
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 4,
-              }}
-            >
-              Open your store →
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Install App on Phone Card */}
-      <div
-        style={{
-          background: "#FFFFFF",
-          border: "1px solid #ECE7DE",
-          borderRadius: 18,
-          padding: "1.15rem 1.6rem",
-          marginTop: "1.25rem",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "1rem",
-          boxShadow: "0 2px 10px rgba(0,0,0,0.02)",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
-          <div
-            style={{
-              width: 42,
-              height: 42,
-              borderRadius: 12,
-              background: "#EFF6FF",
-              color: "#2563EB",
-              display: "grid",
-              placeItems: "center",
-              flexShrink: 0,
-            }}
-          >
-            <SmartphoneIcon size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: "0.88rem", fontWeight: 700, color: "#0F172A" }}>
-              Install {businessName} on your phone
-            </div>
-            <div style={{ fontSize: "0.74rem", color: "#64748B", marginTop: 2 }}>
-              Download the Android app (APK) for 1-tap access to this shop.
-            </div>
-          </div>
-        </div>
-
-        <a
-          href={appApkUrl(workspace.portal.slug)}
-          download={`${workspace.portal.slug}.apk`}
-          style={{
-            background: "#2563EB",
-            color: "#FFFFFF",
-            borderRadius: 9999,
-            padding: "0.45rem 1.25rem",
-            fontSize: "0.78rem",
-            fontWeight: 600,
-            textDecoration: "none",
-            display: "inline-block",
-            whiteSpace: "nowrap",
-          }}
-        >
-          Install App
-        </a>
-      </div>
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // 2. STORE TAB (Matching Image 3)
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1068,6 +779,7 @@ function StoreTabContent({
   onOpenStudio: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [posterBusy, setPosterBusy] = useState(false);
   const [editingStore, setEditingStore] = useState(false);
   const [catName, setCatName] = useState("");
   const [product, setProduct] = useState({
@@ -1354,13 +1066,28 @@ function StoreTabContent({
 
           {/* Right Action Buttons */}
           <div>
-            <a
-              href={`/shop/${workspace.portal.slug}/poster`}
-              target="_blank"
-              rel="noreferrer"
+            <button
+              type="button"
+              disabled={posterBusy}
+              onClick={async () => {
+                setPosterBusy(true);
+                try {
+                  await downloadPoster(
+                    { businessName: workspace.portal.businessName, shopUrl, primary: workspace.settings?.branding.primary },
+                    `${workspace.portal.slug}-shop-poster`,
+                  );
+                  toast("Poster downloaded.", "success");
+                } catch {
+                  toast("Couldn't build the file here — opening the printable poster instead.", "error");
+                  window.open(`/shop/${workspace.portal.slug}/poster`, "_blank");
+                } finally {
+                  setPosterBusy(false);
+                }
+              }}
               style={{
                 background: "#2563EB",
                 color: "#FFFFFF",
+                border: "none",
                 borderRadius: 10,
                 padding: "0.75rem 1.25rem",
                 fontSize: "0.82rem",
@@ -1371,18 +1098,19 @@ function StoreTabContent({
                 alignItems: "center",
                 justifyContent: "center",
                 gap: 8,
-                textDecoration: "none",
+                cursor: posterBusy ? "wait" : "pointer",
+                opacity: posterBusy ? 0.7 : 1,
                 boxShadow: "0 2px 8px rgba(37, 99, 235, 0.25)",
               }}
             >
               <DownloadIcon size={16} />
-              Download poster
-            </a>
+              {posterBusy ? "Preparing…" : "Download poster"}
+            </button>
 
             <button
               type="button"
               onClick={() => {
-                const printWindow = window.open(`/shop/${workspace.portal.slug}/poster`, "_blank");
+                const printWindow = window.open(`/shop/${workspace.portal.slug}/poster?print=1`, "_blank");
                 if (printWindow) {
                   printWindow.focus();
                 }
@@ -2076,88 +1804,6 @@ function CustomersTabContent({
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 4. OFFER TAB
-// ─────────────────────────────────────────────────────────────────────────────
-
-function OfferTabContent({ workspace }: { workspace: Workspace }) {
-  return (
-    <div>
-      <div
-        style={{
-          background: "#FFFFFF",
-          border: "1px solid #ECE7DE",
-          borderRadius: 18,
-          padding: "1.5rem",
-          boxShadow: "0 2px 10px rgba(0,0,0,0.02)",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 10,
-              background: "#FEF3C7",
-              color: "#D97706",
-              display: "grid",
-              placeItems: "center",
-            }}
-          >
-            <SparkleIcon size={18} />
-          </div>
-          <div>
-            <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "#0F172A" }}>
-              Store Offers &amp; Promotions
-            </div>
-            <div style={{ fontSize: "0.75rem", color: "#64748B", marginTop: 2 }}>
-              Create discount coupons, festive banners, and customer incentives.
-            </div>
-          </div>
-        </div>
-
-        <div style={{ marginTop: "1.5rem", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "1rem" }}>
-          <div
-            style={{
-              border: "1px solid #E2E8F0",
-              borderRadius: 14,
-              padding: "1.25rem",
-              background: "#FAF5FF",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: "0.85rem", fontWeight: 800, color: "#7E22CE" }}>FLAT20</span>
-              <span style={{ fontSize: "0.65rem", background: "#ECFDF5", color: "#059669", fontWeight: 700, padding: "2px 8px", borderRadius: 9999 }}>LIVE</span>
-            </div>
-            <div style={{ fontSize: "0.78rem", color: "#475569", marginTop: 6 }}>
-              Get 20% off on all items for new customers.
-            </div>
-            <div style={{ fontSize: "0.7rem", color: "#94A3B8", marginTop: 10 }}>Min. order ₹499 · Max discount ₹100</div>
-          </div>
-
-          <div
-            style={{
-              border: "1px solid #E2E8F0",
-              borderRadius: 14,
-              padding: "1.25rem",
-              background: "#FFFBEB",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: "0.85rem", fontWeight: 800, color: "#B45309" }}>FREESHIP</span>
-              <span style={{ fontSize: "0.65rem", background: "#ECFDF5", color: "#059669", fontWeight: 700, padding: "2px 8px", borderRadius: 9999 }}>LIVE</span>
-            </div>
-            <div style={{ fontSize: "0.78rem", color: "#475569", marginTop: 6 }}>
-              Free home delivery on orders placed online.
-            </div>
-            <div style={{ fontSize: "0.7rem", color: "#94A3B8", marginTop: 10 }}>Min. order ₹250</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // 5. PAID ADS TAB — rendered by <PaidAdsStudio /> (see paid-ads-studio.tsx)
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -2352,120 +1998,6 @@ function ReviewTabContent({ workspace, onOpenStudio }: { workspace: Workspace; o
             </button>
           </div>
           <GoogleReviewFlow key={previewKey} businessName={businessName} reviewUrl={googleUrl} preview />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 7. INVOICE TAB
-// ─────────────────────────────────────────────────────────────────────────────
-
-function InvoiceTabContent({ workspace }: { workspace: Workspace }) {
-  const collected = workspace.revenue.total;
-  const orders = workspace.orders;
-
-  return (
-    <div>
-      <div
-        style={{
-          background: "#FFFFFF",
-          border: "1px solid #ECE7DE",
-          borderRadius: 18,
-          padding: "1.5rem",
-          boxShadow: "0 2px 10px rgba(0,0,0,0.02)",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 10,
-              background: "#FFEDD5",
-              color: "#C2410C",
-              display: "grid",
-              placeItems: "center",
-            }}
-          >
-            <InvoiceIcon size={18} />
-          </div>
-          <div>
-            <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "#0F172A" }}>
-              Invoices &amp; Payments Ledger
-            </div>
-            <div style={{ fontSize: "0.75rem", color: "#64748B", marginTop: 2 }}>
-              Track receipts, UPI collections, and cash on delivery statements.
-            </div>
-          </div>
-        </div>
-
-        {/* Ledger Summary Cards */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "1rem", marginTop: "1.5rem" }}>
-          <div style={{ padding: "1rem", borderRadius: 12, background: "#F8FAFC", border: "1px solid #E2E8F0" }}>
-            <div style={{ fontSize: "0.7rem", color: "#64748B", textTransform: "uppercase", fontWeight: 700 }}>Total Collected</div>
-            <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "#0F172A", marginTop: 4 }}>₹{collected.toLocaleString("en-IN")}</div>
-          </div>
-          <div style={{ padding: "1rem", borderRadius: 12, background: "#F8FAFC", border: "1px solid #E2E8F0" }}>
-            <div style={{ fontSize: "0.7rem", color: "#64748B", textTransform: "uppercase", fontWeight: 700 }}>Total Invoices</div>
-            <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "#0F172A", marginTop: 4 }}>{orders.length}</div>
-          </div>
-          <div style={{ padding: "1rem", borderRadius: 12, background: "#F8FAFC", border: "1px solid #E2E8F0" }}>
-            <div style={{ fontSize: "0.7rem", color: "#64748B", textTransform: "uppercase", fontWeight: 700 }}>Pending Settlement</div>
-            <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "#2563EB", marginTop: 4 }}>₹0</div>
-          </div>
-        </div>
-
-        {/* Invoices List */}
-        <div style={{ marginTop: "1.5rem" }}>
-          <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#0F172A", marginBottom: "0.6rem" }}>
-            Recent Invoices
-          </div>
-          {orders.length === 0 ? (
-            <div style={{ fontSize: "0.75rem", color: "#94A3B8" }}>No invoices recorded yet.</div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
-              {orders.map((o) => (
-                <div
-                  key={o.id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "0.6rem 0.85rem",
-                    background: "#FFFFFF",
-                    border: "1px solid #F1F5F9",
-                    borderRadius: 10,
-                    fontSize: "0.76rem",
-                  }}
-                >
-                  <div>
-                    <span style={{ fontWeight: 700, color: "#0F172A" }}>INV-{o.id.slice(-8).toUpperCase()}</span>
-                    <span style={{ color: "#64748B", marginLeft: 8 }}>{o.customerName}</span>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <span style={{ fontWeight: 700, color: "#059669" }}>₹{o.total}</span>
-                    <span style={{ fontSize: "0.7rem", color: "#94A3B8" }}>{fmtDate(o.createdAt)}</span>
-                    <button
-                      type="button"
-                      onClick={() => window.print()}
-                      style={{
-                        background: "#F1F5F9",
-                        border: "none",
-                        borderRadius: 6,
-                        padding: "0.25rem 0.5rem",
-                        fontSize: "0.68rem",
-                        cursor: "pointer",
-                      }}
-                    >
-                      Print
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       </div>
     </div>

@@ -1,19 +1,17 @@
 "use client";
 
-// /shop/:slug/poster — the printable install poster (CP-14): business name, QR code
-// and instructions. Print → save as PDF/PNG for tables, windows and packaging.
+// /shop/:slug/poster — the printable shop QR poster (A4). Shows the same poster
+// that "Download poster" saves as a PNG: store name, QR for the shop link,
+// steps and the link. `?print=1` opens the print dialog automatically.
 
 import { Suspense, useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { fetchShop } from "@/components/client-portals/api";
-import { qrImageUrl } from "@/lib/client-portals/pwa";
-import type { ShopCatalog } from "@/lib/client-portals/shop";
+import { downloadPoster, renderPosterBlob } from "@/lib/client-portals/poster";
 
-// useParams() is URL data and can't be prerendered — stream it behind <Suspense>
-// (Next.js 16 cacheComponents: blocking-prerender-client-hook).
 export default function ShopPosterPage() {
   return (
-    <Suspense fallback={<div style={{ minHeight: "100vh", background: "#0A0A0F" }} />}>
+    <Suspense fallback={<div style={{ minHeight: "100vh", background: "#F1F5F9" }} />}>
       <ShopPosterInner />
     </Suspense>
   );
@@ -21,78 +19,91 @@ export default function ShopPosterPage() {
 
 function ShopPosterInner() {
   const params = useParams<{ slug: string }>();
+  const search = useSearchParams();
   const slug = typeof params?.slug === "string" ? params.slug : "";
-  const [catalog, setCatalog] = useState<ShopCatalog | null>(null);
+  const autoPrint = search.get("print") === "1";
+  const [name, setName] = useState("");
+  const [src, setSrc] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [shopUrl, setShopUrl] = useState("");
 
   useEffect(() => {
     if (!slug) return;
-    fetchShop(slug)
-      .then((res) => setCatalog(res.catalog))
-      .catch(() => setCatalog(null));
+    let objectUrl: string | null = null;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { catalog } = await fetchShop(slug);
+        const url = `${window.location.origin}/shop/${slug}`;
+        const blob = await renderPosterBlob({ businessName: catalog.businessName, shopUrl: url, primary: catalog.theme.primary });
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setName(catalog.businessName);
+        setShopUrl(url);
+        setSrc(objectUrl);
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Could not build the poster.");
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
   }, [slug]);
 
-  // Render the same relative path on the server and the first client render,
-  // then resolve the absolute origin after mount to avoid a hydration mismatch.
-  const [origin, setOrigin] = useState<string | null>(null);
-
   useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
-
-  const installUrl = `${origin ?? ""}/shop/${slug}`;
+    if (src && autoPrint) {
+      const t = setTimeout(() => window.print(), 400);
+      return () => clearTimeout(t);
+    }
+  }, [src, autoPrint]);
 
   return (
-    <div style={{ minHeight: "100vh", background: "#0A0A0F", padding: "1.5rem" }}>
+    <div style={{ minHeight: "100vh", background: "#E2E8F0", padding: "1.25rem", boxSizing: "border-box" }}>
       <style>{`
+        @page { size: A4; margin: 0; }
         @media print {
-          body { background: #fff !important; }
-          .poster-no-print { display: none !important; }
-          .poster-sheet { box-shadow: none !important; border: none !important; }
+          html, body { background: #fff !important; }
+          .poster-bar { display: none !important; }
+          .poster-wrap { padding: 0 !important; }
+          .poster-img { box-shadow: none !important; width: 210mm !important; max-width: none !important; }
         }
       `}</style>
-
-      <div className="poster-no-print" style={{ maxWidth: 520, margin: "0 auto 1.15rem", display: "flex", gap: "0.6rem" }}>
-        <button type="button" className="btn-primary" onClick={() => window.print()}>🖨 Print / Save as PDF</button>
-        <button type="button" className="btn-secondary" onClick={() => window.history.back()}>← Back</button>
+      <div className="poster-bar" style={{ maxWidth: 560, margin: "0 auto 1rem", display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button
+          type="button"
+          disabled={!src}
+          onClick={() => void downloadPoster({ businessName: name, shopUrl }, `${slug}-poster`)}
+          style={{ background: "#2563EB", color: "#fff", border: "none", borderRadius: 10, padding: "0.6rem 1.1rem", fontWeight: 700, cursor: "pointer", opacity: src ? 1 : 0.5 }}
+        >
+          ⬇ Download PNG
+        </button>
+        <button
+          type="button"
+          disabled={!src}
+          onClick={() => window.print()}
+          style={{ background: "#fff", color: "#0F172A", border: "1px solid #0F172A", borderRadius: 10, padding: "0.6rem 1.1rem", fontWeight: 700, cursor: "pointer", opacity: src ? 1 : 0.5 }}
+        >
+          🖨 Print / Save as PDF
+        </button>
+        <button type="button" onClick={() => window.history.back()} style={{ background: "none", color: "#475569", border: "none", fontWeight: 600, cursor: "pointer" }}>
+          ← Back
+        </button>
       </div>
-
-      <div
-        className="poster-sheet"
-        style={{
-          maxWidth: 520,
-          margin: "0 auto",
-          background: "linear-gradient(160deg, #14141C 0%, #0D0D14 100%)",
-          border: "1px solid var(--border)",
-          borderRadius: "var(--radius-lg)",
-          padding: "2.5rem 2rem",
-          textAlign: "center",
-          boxShadow: "0 30px 80px rgba(0,0,0,0.6)",
-        }}
-      >
-        <div style={{ fontSize: "0.72rem", letterSpacing: "0.22em", textTransform: "uppercase", color: catalog?.theme.primary ?? "#EC4899", fontWeight: 800 }}>
-          Scan · Order · Enjoy
-        </div>
-        <div style={{ fontSize: "1.85rem", fontWeight: 800, color: "#fff", marginTop: "0.85rem", lineHeight: 1.2 }}>
-          {catalog?.businessName ?? "…"}
-        </div>
-        <div style={{ fontSize: "0.92rem", color: "#94A3B8", marginTop: "0.55rem" }}>
-          Browse our menu &amp; order online — install our app for faster re-orders.
-        </div>
-
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={qrImageUrl(installUrl, 360)}
-          alt="Scan to open the shop"
-          style={{ width: 260, height: 260, marginTop: "1.75rem", background: "#fff", padding: 14, borderRadius: 18 }}
-        />
-
-        <ol style={{ textAlign: "left", maxWidth: 320, margin: "1.75rem auto 0", color: "#CBD5E1", fontSize: "0.88rem", lineHeight: 2, paddingLeft: "1.25rem" }}>
-          <li>Open your camera and scan the code</li>
-          <li>Browse the menu and add items to your cart</li>
-          <li>Tap “Add to Home Screen” to install our app</li>
-        </ol>
-
-        <div style={{ marginTop: "1.9rem", fontSize: "0.72rem", color: "#64748B", wordBreak: "break-all" }}>{installUrl}</div>
+      <div className="poster-wrap" style={{ display: "flex", justifyContent: "center" }}>
+        {src ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            className="poster-img"
+            src={src}
+            alt={`${name} shop QR poster`}
+            style={{ width: "100%", maxWidth: 560, height: "auto", background: "#fff", boxShadow: "0 20px 60px rgba(15,23,42,0.25)" }}
+          />
+        ) : (
+          <div style={{ color: error ? "#B91C1C" : "#64748B", fontSize: "0.9rem", padding: "3rem 0" }}>
+            {error ?? "Building your poster…"}
+          </div>
+        )}
       </div>
     </div>
   );

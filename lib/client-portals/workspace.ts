@@ -20,6 +20,7 @@ import type {
   PortalOrder,
   PortalProduct,
   PortalSettings,
+  CheckoutSettings,
   PortalsDb,
   PortalWhatsappStore,
   WhatsappTemplate,
@@ -161,9 +162,44 @@ export function applyProfilePatch(portal: ClientPortal, patch: ProfilePatch): vo
   portal.updatedAt = Date.now();
 }
 
+const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
+const num = (v: unknown, lo: number, hi: number): number => {
+  const n = typeof v === "number" && Number.isFinite(v) ? v : 0;
+  return Math.min(hi, Math.max(lo, n));
+};
+
+/** Whitelist + clamp the Checkout panel so arbitrary JSON never lands in settings. */
+export function sanitizeCheckout(input: Partial<CheckoutSettings>): CheckoutSettings {
+  const m = input.invoiceMethods ?? { upi: false, phonepe: false, bank: false, cod: false };
+  const fulfillment = input.fulfillment;
+  return {
+    fulfillment: fulfillment === "pickup" || fulfillment === "digital" ? fulfillment : "delivery",
+    questions: (Array.isArray(input.questions) ? input.questions : []).slice(0, 12).map((q) => ({
+      id: str(q?.id, 40) || `q_${Math.random().toString(36).slice(2, 8)}`,
+      label: str(q?.label, 120),
+      required: q?.required === true,
+    })),
+    gstEnabled: input.gstEnabled === true,
+    gstPercent: num(input.gstPercent, 0, 100),
+    extraCharges: (Array.isArray(input.extraCharges) ? input.extraCharges : []).slice(0, 10).map((c) => ({
+      id: str(c?.id, 40) || `c_${Math.random().toString(36).slice(2, 8)}`,
+      label: str(c?.label, 60),
+      type: c?.type === "percent" ? ("percent" as const) : ("flat" as const),
+      value: num(c?.value, 0, c?.type === "percent" ? 100 : 1_000_000),
+    })),
+    paymentQrUrl: str(input.paymentQrUrl, 2000),
+    paymentNote: str(input.paymentNote, 300),
+    autoInvoice: input.autoInvoice !== false,
+    invoiceMethods: { upi: m.upi === true, phonepe: m.phonepe === true, bank: m.bank === true, cod: m.cod === true },
+    invoiceNote: str(input.invoiceNote, 300),
+    showMap: input.showMap === true,
+  };
+}
+
 export function applySettingsPatch(settings: PortalSettings, patch: Partial<PortalSettings>): void {
   if (patch.hours) settings.hours = patch.hours;
   if (patch.delivery) settings.delivery = { ...settings.delivery, ...patch.delivery };
+  if (patch.checkout) settings.checkout = sanitizeCheckout(patch.checkout);
   if (patch.payments) settings.payments = { ...settings.payments, ...patch.payments };
   if (patch.notifications) settings.notifications = { ...settings.notifications, ...patch.notifications };
   // Store ordering mode (Sell / Inquiry → Instant Cart / WhatsApp Inquiry).

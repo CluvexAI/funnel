@@ -134,6 +134,9 @@ export interface PortalDomain {
   sslStatus: "none" | "issuing" | "active";
   verifiedAt: number | null;
   createdAt: number;
+  /** Owner contact for the admin's final setup step (Store Studio → Domain). */
+  contactName?: string;
+  contactPhone?: string;
 }
 
 // ─── WhatsApp store (Cloud API adapter records) ─────────────────────────────
@@ -445,9 +448,26 @@ export interface InquiryField {
   enabled: boolean;
 }
 
+/** Store Studio → Checkout: fulfilment, extra questions, taxes, QR, invoices, map. */
+export interface CheckoutSettings {
+  fulfillment: "delivery" | "pickup" | "digital";
+  questions: { id: string; label: string; required: boolean }[];
+  gstEnabled: boolean;
+  gstPercent: number;
+  extraCharges: { id: string; label: string; type: "flat" | "percent"; value: number }[];
+  paymentQrUrl: string;
+  paymentNote: string;
+  autoInvoice: boolean;
+  invoiceMethods: { upi: boolean; phonepe: boolean; bank: boolean; cod: boolean };
+  invoiceNote: string;
+  showMap: boolean;
+}
+
 export interface PortalSettings {
   portalId: string;
   hours: Record<string, { open: string; close: string; closed: boolean }>;
+  /** Store Studio → Checkout panel (absent = defaults). */
+  checkout?: CheckoutSettings;
   delivery: {
     enabled: boolean;
     fee: number;
@@ -737,6 +757,199 @@ export interface OwnerSessionInfo {
 
 // ─── Store shape ────────────────────────────────────────────────────────────
 
+// ─── Owner invoicing ("InvoiceFlow") ────────────────────────────────────────
+
+export type InvoiceStatus = "unpaid" | "partial" | "overdue" | "paid";
+
+export interface InvoiceLineItem {
+  description: string;
+  qty: number;
+  /** Unit of measure: pcs, kg, ton, litre, … (absent on older invoices). */
+  unit?: string;
+  rate: number;
+  /** Per-item GST %; falls back to the invoice-level rate. */
+  gstPercent?: number;
+  /** HSN / SAC code. */
+  hsn?: string;
+}
+
+export type InvoicePaymentMode = "cash" | "online";
+
+export interface PortalInvoice {
+  id: string;
+  portalId: string;
+  number: string;
+  customerName: string;
+  customerPhone: string;
+  customerBusiness?: string;
+  customerGstin?: string;
+  customerEmail?: string;
+  customerAddress?: string;
+  /** How the customer pays / paid. */
+  paymentMode?: InvoicePaymentMode;
+  /** UPI / transaction reference for online payments. */
+  paymentRef?: string;
+  items: InvoiceLineItem[];
+  gstPercent: number;
+  gstMode: "cgst_sgst" | "igst";
+  subtotal: number;
+  gstAmount: number;
+  total: number;
+  paidAmount: number;
+  issueDate: number;
+  dueDate: number;
+  notes: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PortalExpense {
+  id: string;
+  portalId: string;
+  title: string;
+  amount: number;
+  category: string;
+  date: number;
+  note: string;
+  createdAt: number;
+}
+
+export interface InvoiceSettings {
+  portalId: string;
+  businessName: string;
+  gstin: string;
+  defaultGst: number;
+  gstFormat: "cgst_sgst" | "igst";
+  prefix: string;
+  address: string;
+  phone: string;
+  email: string;
+  reminderTone: "friendly" | "formal" | "urgent";
+  nextNumber: number;
+}
+
+// ─── Owner offers (Offer tab: VIP · Pay What You Want · Giveaway · LeadFlow) ──
+
+export interface VipMember {
+  id: string;
+  name: string;
+  phone: string;
+  /** The unlock code the member enters on the store. */
+  code: string;
+  joinedAt: number;
+}
+export interface VipClaim {
+  id: string;
+  memberId: string;
+  memberName: string;
+  reward: string;
+  claimedAt: number;
+}
+export interface VipOffer {
+  active: boolean;
+  price: number;
+  discountPct: number;
+  cardTitle: string;
+  cardSubtitle: string;
+  validThru: string;
+  note: string;
+  perks: string[];
+  /** Claimable "member journey" rewards. */
+  rewards: string[];
+  members: VipMember[];
+  claims: VipClaim[];
+}
+
+export interface PwywOffer {
+  active: boolean;
+  bannerTitle: string;
+  bannerMessage: string;
+}
+
+export interface GiveawayAction {
+  id: string;
+  kind: "instagram" | "facebook" | "share" | "refer" | "visit" | "buy" | "feedback";
+  label: string;
+  points: number;
+  link: string;
+}
+export interface GiveawayEntry {
+  id: string;
+  name: string;
+  phone: string;
+  answers: Record<string, string>;
+  /** Ids of the earn-actions this entrant completed. */
+  done: string[];
+  points: number;
+  createdAt: number;
+}
+export interface GiveawayOffer {
+  active: boolean;
+  prize: string;
+  title: string;
+  photoUrl: string;
+  actions: GiveawayAction[];
+  questions: { id: string; label: string }[];
+  cadence: "daily" | "weekly" | "monthly";
+  /** datetime-local value, e.g. 2026-11-04T20:00 */
+  announceAt: string;
+  consolation: { mode: "code" | "auto"; label: string; code: string; validUntil: string };
+  launchedAt: number | null;
+  entries: GiveawayEntry[];
+  winner: { entryId: string; name: string; phone: string; points: number; pickedAt: number } | null;
+}
+
+export interface LeadCampaign {
+  id: string;
+  name: string;
+  /** ₹ a referrer earns per qualified lead. */
+  leadPrice: number;
+  fields: string[];
+  active: boolean;
+  createdAt: number;
+}
+export interface LeadReferrer {
+  id: string;
+  name: string;
+  phone: string;
+  /** Tracking code used in the referrer's unique link. */
+  code: string;
+  createdAt: number;
+}
+export interface LeadRecord {
+  id: string;
+  campaignId: string;
+  referrerId: string | null;
+  name: string;
+  phone: string;
+  email: string;
+  city: string;
+  message: string;
+  status: "new" | "qualified" | "converted" | "rejected";
+  createdAt: number;
+}
+export interface LeadPayout {
+  id: string;
+  referrerId: string;
+  amount: number;
+  note: string;
+  paidAt: number;
+}
+export interface LeadflowOffer {
+  campaigns: LeadCampaign[];
+  referrers: LeadReferrer[];
+  leads: LeadRecord[];
+  payouts: LeadPayout[];
+}
+
+export interface PortalOffers {
+  portalId: string;
+  vip: VipOffer;
+  pwyw: PwywOffer;
+  giveaway: GiveawayOffer;
+  leadflow: LeadflowOffer;
+}
+
 export interface PortalsDb {
   version: 1;
   creditBalance: number;
@@ -761,6 +974,10 @@ export interface PortalsDb {
   customers: PortalCustomer[];
   orders: PortalOrder[];
   settings: PortalSettings[];
+  invoices: PortalInvoice[];
+  expenses: PortalExpense[];
+  invoiceSettings: InvoiceSettings[];
+  offers: PortalOffers[];
   notifications: NotificationLogEntry[];
   snapshots: SnapshotRecord[];
   idempotency: Record<string, { portalId: string; createdAt: number }>;

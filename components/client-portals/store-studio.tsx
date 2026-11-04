@@ -39,6 +39,8 @@ import { patchWorkspace, fetchGoogleReviews, googleReviewsAction, appApkUrl, cre
 import { AiContentAgentModal, type AiContentResult } from "./ai-content-modal";
 import { MobileAppPanel } from "./mobile-app-panel";
 import { GoogleReviewFlow } from "./google-review-flow";
+import { DomainPanel } from "./domain-panel";
+import { CheckoutPanel, DEFAULT_CHECKOUT } from "./checkout-panel";
 import { InstallGuide, promptInstall, useInstallState } from "./pwa-install";
 import {
   classifyIndustry,
@@ -57,7 +59,7 @@ import {
   storeTemplateById,
   type StoreTemplate,
 } from "@/lib/client-portals/store-templates";
-import type { PortalProduct, PortalCategory, InquiryField } from "@/lib/client-portals/types";
+import type { PortalProduct, PortalCategory, InquiryField, CheckoutSettings } from "@/lib/client-portals/types";
 import type { AppearanceLayout, AppearancePalette } from "@/lib/client-portals/appearance";
 
 type Workspace = WorkspaceResponse["workspace"];
@@ -87,6 +89,7 @@ export type AccordionKey =
   | "checkout"
   | "payment"
   | "insights"
+  | "domain"
   | "ai";
 
 const ACCENTS = [
@@ -334,6 +337,11 @@ export function StoreStudio({
   const [deliveryFee, setDeliveryFee] = useState(
     String(workspace.settings?.delivery.fee ?? 40)
   );
+  const [checkout, setCheckout] = useState<CheckoutSettings>({
+    ...DEFAULT_CHECKOUT,
+    ...(workspace.settings?.checkout ?? {}),
+    invoiceMethods: { ...DEFAULT_CHECKOUT.invoiceMethods, ...(workspace.settings?.checkout?.invoiceMethods ?? {}) },
+  });
   const [minOrder, setMinOrder] = useState(
     String(workspace.settings?.delivery.minOrder ?? 199)
   );
@@ -1032,9 +1040,11 @@ export function StoreStudio({
               radiusKm: 8,
               freeAbove: null,
             }),
+            enabled: checkout.fulfillment === "delivery",
             fee: Number(deliveryFee) || 0,
             minOrder: Number(minOrder) || 0,
           },
+          checkout,
           payments: {
             ...(workspace.settings?.payments ?? {
               cod: true,
@@ -3948,30 +3958,16 @@ export function StoreStudio({
             isOpen={openSection === "checkout"}
             onClick={() => toggle("checkout")}
           >
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-                <div>
-                  <label style={labelStyle}>DELIVERY FEE (₹)</label>
-                  <input
-                    value={deliveryFee}
-                    onChange={(e) => setDeliveryFee(e.target.value.replace(/\D/g, ""))}
-                    style={inputStyle}
-                  />
-                </div>
-                <div>
-                  <label style={labelStyle}>MIN ORDER (₹)</label>
-                  <input
-                    value={minOrder}
-                    onChange={(e) => setMinOrder(e.target.value.replace(/\D/g, ""))}
-                    style={inputStyle}
-                  />
-                </div>
-              </div>
-
-              <div style={{ fontSize: "0.66rem", color: "#94A3B8", lineHeight: 1.5 }}>
-                Payment methods, UPI ID and gateways are configured under <strong>Payments</strong>.
-              </div>
-            </div>
+            <CheckoutPanel
+              value={checkout}
+              onChange={setCheckout}
+              deliveryFee={deliveryFee}
+              onDeliveryFee={setDeliveryFee}
+              minOrder={minOrder}
+              onMinOrder={setMinOrder}
+              payOnDelivery={codEnabled}
+              onPayOnDelivery={setCodEnabled}
+            />
           </AccordionItem>
 
           {/* 7. Payments (UPI / Card / Razorpay / Stripe) */}
@@ -4307,49 +4303,17 @@ export function StoreStudio({
               </div>
             </div>
               </div>
+            </div>
+          </AccordionItem>
 
-              {/* ── Insights ▸ Domain ──────────────────────────────────────── */}
-              <div
-                style={{
-                  background: "rgba(255,255,255,0.03)",
-                  border: "1px solid rgba(255,255,255,0.07)",
-                  borderRadius: 12,
-                  padding: "0.75rem",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.6rem",
-                }}
-              >
-              <span style={labelStyle}>DOMAIN</span>
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
-              <label style={labelStyle}>CUSTOMER SHOP LINK</label>
-              <input
-                readOnly
-                value={workspace.links.shopUrl}
-                style={{ ...inputStyle, background: "rgba(0,0,0,0.3)" }}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(workspace.links.shopUrl);
-                  toast("Shop link copied to clipboard!", "success");
-                }}
-                style={{
-                  background: "#2563EB",
-                  color: "#FFFFFF",
-                  border: "none",
-                  borderRadius: 8,
-                  padding: "0.45rem",
-                  fontSize: "0.75rem",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                Copy Link
-              </button>
-            </div>
-              </div>
-            </div>
+          {/* 8b. Domain — free address + connect your own domain with DNS */}
+          <AccordionItem
+            title="Domain"
+            icon={<DomainIcon />}
+            isOpen={openSection === "domain"}
+            onClick={() => toggle("domain")}
+          >
+            <DomainPanel slug={workspace.portal.slug} freeAddress={workspace.links.shopUrl} />
           </AccordionItem>
 
           {/* 9. AI Tools — AI Content Agent & the store's Android app */}

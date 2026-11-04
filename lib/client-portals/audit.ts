@@ -36,6 +36,7 @@ export type AuditAction =
   | "app.revoked"
   | "domain.added"
   | "domain.verified"
+  | "domain.removed"
   | "owner.login"
   | "owner.logout"
   | "owner.first_login";

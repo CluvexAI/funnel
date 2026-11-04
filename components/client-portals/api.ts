@@ -2,6 +2,10 @@
 
 import type {
   CreditLedgerEntry,
+  InvoiceSettings,
+  PortalOffers,
+  PortalExpense,
+  PortalInvoice,
   NotificationLogEntry,
   PortalApp,
   PortalAuditEntry,
@@ -423,6 +427,68 @@ export function googleReviewsAction(
   body: { action: "search"; query: string } | { action: "connect"; placeId: string; name?: string; address?: string } | { action: "disconnect" },
 ): Promise<GoogleReviewsState & { matches?: BusinessMatch[]; message?: string }> {
   return api(`/api/p/${slug}/google-reviews`, { method: "POST", body: JSON.stringify(body) });
+}
+
+// ─── Invoicing (Owner dashboard → Invoice) ──────────────────────────────────
+
+export interface InvoicingState extends Record<string, unknown> {
+  ok: boolean;
+  settings: InvoiceSettings;
+  invoices: PortalInvoice[];
+  expenses: PortalExpense[];
+  message?: string;
+}
+
+export function fetchInvoicing(slug: string): Promise<InvoicingState> {
+  return api(`/api/p/${slug}/invoicing`);
+}
+
+export function invoicingAction(slug: string, body: Record<string, unknown>): Promise<InvoicingState & { invoice?: PortalInvoice }> {
+  return api(`/api/p/${slug}/invoicing`, { method: "POST", body: JSON.stringify(body) });
+}
+
+// ─── Offers (Owner dashboard → Offer) ───────────────────────────────────────
+
+export interface OffersState extends Record<string, unknown> {
+  ok: boolean;
+  offers: PortalOffers;
+  message?: string;
+}
+
+export function fetchOffers(slug: string): Promise<OffersState> {
+  return api(`/api/p/${slug}/offers`);
+}
+
+export function offersAction(slug: string, body: Record<string, unknown>): Promise<OffersState> {
+  return api(`/api/p/${slug}/offers`, { method: "POST", body: JSON.stringify(body) });
+}
+
+// ─── Custom domain (Store Studio → Domain) ──────────────────────────────────
+
+export interface DomainView {
+  id: string;
+  hostname: string;
+  status: "pending" | "verified" | "failed";
+  sslStatus: "none" | "issuing" | "active";
+  verifiedAt: number | null;
+  contactName: string;
+  contactPhone: string;
+  records: { type: "CNAME" | "TXT"; name: string; value: string; purpose: string }[];
+  cnameTarget: string;
+}
+
+export function fetchDomain(slug: string): Promise<{ ok: boolean; domain: DomainView | null }> {
+  return api(`/api/p/${slug}/domain`);
+}
+
+export function domainAction(
+  slug: string,
+  body:
+    | { action: "connect"; hostname: string; contactName?: string; contactPhone?: string }
+    | { action: "verify" }
+    | { action: "remove" },
+): Promise<{ ok: boolean; domain: DomainView | null; verified?: boolean; problems?: string[]; message?: string }> {
+  return api(`/api/p/${slug}/domain`, { method: "POST", body: JSON.stringify(body) });
 }
 
 // ─── Public shop ────────────────────────────────────────────────────────────
