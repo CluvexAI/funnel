@@ -9,7 +9,14 @@ import { magnetStateForSlug, slugify, SLUG_BY_ID } from "@/components/funnel/pre
 import { getMagnetSlug, saveFunnel, setMagnetSlug, useFunnel } from "@/components/funnel/storage";
 import { createPipeline, usePipelines } from "@/components/pipeline/store";
 import type { Pipeline } from "@/components/pipeline/types";
-import { DEFAULT_PAGE_STATE, PAGE_TEMPLATES, type PageState } from "@/components/funnel/state";
+import {
+  DEFAULT_PAGE_STATE,
+  PAGE_TEMPLATES,
+  type BandKey,
+  type CardKey,
+  type PageState,
+  type Tint,
+} from "@/components/funnel/state";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -69,6 +76,18 @@ const ACCENT_SWATCHES = [
   { key: "blue", color: "#3B82F6", label: "Blue" },
   { key: "violet", color: "#A855F7", label: "Violet" },
   { key: "neutral", color: "#111114", label: "Neutral" },
+];
+
+/** Backgrounds the user can override per section (Design tab). */
+const SECTION_ROWS: Array<{ key: BandKey | CardKey; kind: "band" | "card"; label: string }> = [
+  { key: "hero", kind: "band", label: "Hero band" },
+  { key: "testimonials", kind: "band", label: "Testimonials band" },
+  { key: "faq", kind: "band", label: "FAQ band" },
+  { key: "announcement", kind: "card", label: "Announcement bar" },
+  { key: "formCard", kind: "card", label: "Form card" },
+  { key: "testimonialCard", kind: "card", label: "Testimonial cards" },
+  { key: "faqRow", kind: "card", label: "FAQ rows" },
+  { key: "eventCard", kind: "card", label: "Event / date card" },
 ];
 
 // ─── Layout options ───────────────────────────────────────────────────────────
@@ -1092,6 +1111,46 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
         Consent is never assumed. Without a ticked box the AI agent will not call, text or email this lead — they stay in the
         pipeline for manual work only.
       </p>
+      {state.pipelineId ? (
+        <div
+          id="agent-consent-banner"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.7rem",
+            flexWrap: "wrap",
+            border: `1px solid ${state.formConsentEnabled ? "rgba(34,197,94,0.4)" : "rgba(244,63,94,0.45)"}`,
+            background: state.formConsentEnabled ? "rgba(34,197,94,0.08)" : "rgba(244,63,94,0.1)",
+            borderRadius: "var(--radius-md)",
+            padding: "0.6rem 0.75rem",
+            marginBottom: "0.7rem",
+          }}
+        >
+          <span aria-hidden="true" style={{ fontSize: "0.95rem" }}>
+            {state.formConsentEnabled ? "🤖" : "⚠️"}
+          </span>
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--text-primary)" }}>
+              {state.formConsentEnabled
+                ? `AI agent consent capture is live for ${state.pipelineName ?? "the linked pipeline"}`
+                : "AI agent needs consent capture"}
+            </div>
+            <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", lineHeight: 1.5 }}>
+              {state.formConsentEnabled
+                ? "New leads from this page record consent automatically with the exact text and timestamp below."
+                : "Turn the consent checkbox on here, or the agent will only touch leads that already carry evidenced consent."}
+            </div>
+          </div>
+          <Link
+            id="agent-consent-banner-link"
+            href={`/pipeline/${state.pipelineId}?panel=agent`}
+            className="btn-secondary"
+            style={{ fontSize: "0.7rem", padding: "0.3rem 0.7rem", textDecoration: "none", whiteSpace: "nowrap" }}
+          >
+            Open AI agent →
+          </Link>
+        </div>
+      ) : null}
       <div
         style={{
           display: "flex",
@@ -1381,6 +1440,20 @@ function DesignTab({ state, setState }: { state: PageState; setState: (s: PageSt
     ? PAGE_TEMPLATES
     : PAGE_TEMPLATES.filter((t) => t.category === activeCategory);
 
+  const setSectionTint = (key: BandKey | CardKey, kind: "band" | "card", tint: Tint | null) => {
+    if (kind === "band") {
+      setState({
+        ...state,
+        designBandBg: { ...state.designBandBg, [key]: tint } as Record<BandKey, Tint | null>,
+      });
+    } else {
+      setState({
+        ...state,
+        designCardBg: { ...state.designCardBg, [key]: tint } as Record<CardKey, Tint | null>,
+      });
+    }
+  };
+
   return (
     <div>
       {/* Accent color picker */}
@@ -1474,6 +1547,80 @@ function DesignTab({ state, setState }: { state: PageState; setState: (s: PageSt
           </button>
         ))}
       </div>
+
+      <div className="divider" />
+
+      {/* Section backgrounds */}
+      <div style={{ marginBottom: "0.75rem" }}>
+        <div style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--text-label)" }}>Section backgrounds</div>
+        <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", margin: "0.25rem 0 0.75rem" }}>
+          Give any band or card its own background color. Each starts at the template&apos;s default —
+          tweak it here, or reset it back.
+        </div>
+        {SECTION_ROWS.map((row) => {
+          const isBand = row.kind === "band";
+          const override = isBand
+            ? state.designBandBg?.[row.key as BandKey] ?? null
+            : state.designCardBg?.[row.key as CardKey] ?? null;
+          // Controls edit the override; with no override they start from a neutral value.
+          const effective = override ?? { color: "#FFFFFF", alpha: 0.5 };
+          return (
+            <div key={row.key} style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.55rem" }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: "0.775rem", fontWeight: 600, color: "var(--text-primary)" }}>{row.label}</div>
+                <div style={{ fontSize: "0.65rem", color: "var(--text-muted)" }}>
+                  {isBand ? "Full-width band" : "Card / bar"}
+                  {override ? "" : " · theme default"}
+                </div>
+              </div>
+              <input
+                type="color"
+                id={`section-color-${row.key}`}
+                aria-label={`${row.label} color`}
+                value={effective.color}
+                onChange={(e) => setSectionTint(row.key, row.kind, { ...effective, color: e.target.value })}
+                style={{
+                  width: "2.15rem",
+                  height: "1.75rem",
+                  padding: 0,
+                  border: "1px solid var(--border)",
+                  borderRadius: "6px",
+                  background: "none",
+                  cursor: "pointer",
+                }}
+              />
+              <input
+                type="range"
+                min={0}
+                max={100}
+                id={`section-alpha-${row.key}`}
+                aria-label={`${row.label} opacity`}
+                value={Math.round(effective.alpha * 100)}
+                onChange={(e) => setSectionTint(row.key, row.kind, { ...effective, alpha: Number(e.target.value) / 100 })}
+                style={{ width: "72px", accentColor: "var(--accent)", cursor: "pointer" }}
+              />
+              <button
+                type="button"
+                id={`section-reset-${row.key}`}
+                onClick={() => setSectionTint(row.key, row.kind, null)}
+                disabled={!override}
+                style={{
+                  fontSize: "0.65rem",
+                  padding: "0.3rem 0.55rem",
+                  borderRadius: "6px",
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-elevated)",
+                  color: override ? "var(--text-secondary)" : "var(--text-muted)",
+                  cursor: override ? "pointer" : "not-allowed",
+                  opacity: override ? 1 : 0.6,
+                }}
+              >
+                Reset
+              </button>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -1502,6 +1649,15 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
   const saved = savedById ?? savedBySlug;
 
   const [activeTab, setActiveTab] = useState<TabKey>("content");
+
+  // Deep link from the AI agent readiness check (R2): /lead-magnets/{id}/editor?tab=form-fields
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("tab") as TabKey | null;
+    /* eslint-disable react-hooks/set-state-in-effect -- reading the query string is an external system */
+    if (wanted && TABS.some((t) => t.key === wanted)) setActiveTab(wanted);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
+
   const [edits, setEdits] = useState<Record<string, PageState>>({});
   const [mobilePreview, setMobilePreview] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -1663,6 +1819,15 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
             </button>
           </div>
 
+          <button
+            className="btn-secondary"
+            style={{ fontSize: "0.8rem", cursor: "pointer" }}
+            id="page-builder-btn"
+            title="Open the visual drag-and-drop page builder"
+            onClick={() => window.open(`/lead-magnets/${id}/builder`, "_blank")}
+          >
+            🧱 Page Builder
+          </button>
           <button className="btn-secondary" style={{ fontSize: "0.8rem" }} id="preview-page-btn" onClick={handlePreview}>
             Preview ↗
           </button>

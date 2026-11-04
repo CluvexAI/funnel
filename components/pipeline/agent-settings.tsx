@@ -1,16 +1,20 @@
 "use client";
 
-// AI Sales Agent panel — 9 tabs (§4.4) + 7-step setup wizard (§4.3).
+// AI Sales Agent panel — 10 tabs (§4.4) + 7-step setup wizard (§4.3).
 // Policy Gate lives in agent.ts; readiness/lifecycle in readiness.ts;
 // this file only surfaces configuration, tests and launch controls.
 
 import { useMemo, useState } from "react";
 import {
   actionsForPipeline,
+  addKnowledgeSource,
   agentConfigOf,
+  can,
+  draftChanges,
   pendingApprovals,
   monthSpend,
   pipelineStats,
+  removeKnowledgeSource,
   updatePlaybookStep,
   upsertAgentConfig,
   upsertPlaybook,
@@ -20,21 +24,27 @@ import {
 import {
   decideApproval,
   initAgentConfig,
+  killSwitch,
+  resumeAgentPipeline,
   testSend,
 } from "./agent";
 import { PLAYBOOK_TEMPLATES, templateSteps, type PlaybookTemplateKey } from "./playbooks";
 import { GOALS, AUTONOMY, AutonomyTab, RulesTab, StagesTab } from "./agent-rules";
 import { ChannelsTab } from "./agent-channels";
+import { VoiceTab } from "./agent-voice";
 import { TestTab } from "./agent-test";
 import { ActivityTab } from "./agent-activity";
-import { LifecycleBadge, OverviewTab } from "./agent-readiness";
-import { lifecycleOf } from "./readiness";
+import { LifecycleBadge, OverviewTab, publishPipeline } from "./agent-readiness";
+import { lifecycleOf, readinessBlockers, runReadiness } from "./readiness";
+import { answerWithCitations, type KnowledgeAnswer } from "./knowledge";
+import { timingPreview, validatePlaybook } from "./playbook-validation";
+import { deniedReason, roleOf } from "./permissions";
 import type { AgentConfig, AgentGoal, Pipeline, PlaybookChannel, PlaybookStep, ReadinessCheck } from "./types";
 import { CHANNEL_LABEL, type Channel } from "./types";
 import { Modal, StatusDot, fmtMoney, timeAgo, toast, Field, confirmDialog } from "./ui";
 import { AGENT_DOT } from "./types";
 
-const TABS = ["overview", "goal", "knowledge", "channels", "rules", "stages", "autonomy", "test", "activity"] as const;
+const TABS = ["overview", "goal", "knowledge", "channels", "voice", "rules", "stages", "autonomy", "test", "activity"] as const;
 type Tab = (typeof TABS)[number];
 type LegacyTab = "setup" | "playbook" | "approvals" | "insights";
 
@@ -43,6 +53,7 @@ const TAB_LABEL: Record<Tab, string> = {
   goal: "Goal & Playbook",
   knowledge: "Knowledge",
   channels: "Channels",
+  voice: "Voice",
   rules: "Rules & Limits",
   stages: "Stage Mapping",
   autonomy: "Autonomy & Approvals",
@@ -90,6 +101,35 @@ export function AgentSettings({
     setTab(mapLegacy(t));
   };
 
+  const changes = config ? draftChanges(pipeline.id) : [];
+  const canPublish = can("agent.publish");
+  const role = roleOf(db);
+  const publishDenied = canPublish ? null : deniedReason("agent.publish", role);
+  const blockers = useMemo(() => (config ? readinessBlockers(runReadiness(pipeline.id)) : []), [config, db, pipeline.id]);
+  const isPaused = !!config && (config.paused || !config.enabled);
+
+  const togglePause = async () => {
+    if (!config) return;
+    if (isPaused) {
+      const res = resumeAgentPipeline(pipeline.id);
+      toast(res.ok ? "Agent resumed" : res.error ?? "Resume denied", res.ok ? "success" : "error");
+      return;
+    }
+    const ok = await confirmDialog(
+      "The agent stops all further messages and calls on this pipeline. Leads stay where they are and you can resume any time.",
+      { title: "Pause this agent", confirmLabel: "Pause" },
+    );
+    if (!ok) return;
+    const res = killSwitch(pipeline.id);
+    toast(res.ok ? "Agent paused" : res.error ?? "Pause denied", res.ok ? "success" : "error");
+  };
+
+  const publishFromHeader = async () => {
+    const result = await publishPipeline(pipeline.id, blockers, role);
+    toast(result.message, result.ok ? "success" : "warn");
+    if (result.ok) setWizard(false);
+  };
+
   return (
     <>
       <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 850, background: "rgba(0,0,0,0.65)", backdropFilter: "blur(4px)" }} />
@@ -133,6 +173,35 @@ export function AgentSettings({
               </div>
             </div>
             <div style={{ flex: 1 }} />
+            {config ? (
+              <div style={{ display: "flex", gap: "0.35rem", alignItems: "center", flexWrap: "wrap", justifySelf: "end" }}>
+                {changes.length ? (
+                  <span className="badge badge-warning" id="agent-header-draft-count" style={{ fontSize: "0.58rem" }}>
+                    Draft changes: {changes.length}
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  id="agent-header-pause"
+                  onClick={togglePause}
+                  style={{ fontSize: "0.72rem", padding: "0.3rem 0.7rem" }}
+                >
+                  {isPaused ? "Resume" : "Pause"}
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  id="agent-header-publish"
+                  disabled={!canPublish}
+                  title={publishDenied ?? (blockers.length ? `${blockers.length} blocker(s) must be fixed before publishing` : "Promote the draft to the live version")}
+                  style={{ fontSize: "0.72rem", padding: "0.3rem 0.7rem", opacity: canPublish ? 1 : 0.5, cursor: canPublish ? "pointer" : "not-allowed" }}
+                  onClick={publishFromHeader}
+                >
+                  Publish changes
+                </button>
+              </div>
+            ) : null}
             <button type="button" className="btn-ghost" id="agent-settings-close" aria-label="Close agent settings" onClick={onClose}>
               ✕
             </button>
@@ -140,12 +209,15 @@ export function AgentSettings({
 
           {/* tabs */}
           {!wizard ? (
-            <div style={{ display: "flex", gap: "0.1rem", marginTop: "0.75rem", overflowX: "auto" }}>
+            <div role="tablist" aria-label="Agent settings sections" style={{ display: "flex", gap: "0.1rem", marginTop: "0.75rem", overflowX: "auto" }}>
               {TABS.map((t) => (
                 <button
                   key={t}
                   type="button"
+                  role="tab"
                   id={`agent-tab-${t}`}
+                  aria-selected={tab === t}
+                  aria-controls="agent-tabpanel"
                   onClick={() => setTab(t)}
                   style={{
                     padding: "0.4rem 0.6rem",
@@ -183,7 +255,7 @@ export function AgentSettings({
           )}
         </div>
 
-        <div style={{ flex: 1, overflowY: "auto", padding: "1rem 1.1rem 2rem" }}>
+        <div id="agent-tabpanel" role="tabpanel" aria-labelledby={`agent-tab-${tab}`} style={{ flex: 1, overflowY: "auto", padding: "1rem 1.1rem 2rem" }}>
           {!config ? (
             <div style={{ textAlign: "center", padding: "3rem 1rem" }}>
               <div style={{ fontSize: "2rem", marginBottom: "0.5rem" }}>🧠</div>
@@ -217,6 +289,8 @@ export function AgentSettings({
             <KnowledgeTab config={config} patch={patch} />
           ) : tab === "channels" ? (
             <ChannelsTab config={config} pipelineId={pipeline.id} />
+          ) : tab === "voice" ? (
+            <VoiceTab config={config} pipelineId={pipeline.id} patch={patch} onOpenKnowledge={() => goTab("knowledge")} />
           ) : tab === "rules" ? (
             <RulesTab config={config} patch={patch} />
           ) : tab === "stages" ? (
@@ -669,6 +743,8 @@ function PlaybookEditor({ config, patch }: { config: AgentConfig; patch: (p: Par
     .filter((s) => s.agentConfigId === config.id)
     .sort((a, b) => a.order - b.order);
   const [confirmTemplate, setConfirmTemplate] = useState<PlaybookTemplateKey | null>(null);
+  const issues = useMemo(() => validatePlaybook(steps, config), [steps, config]);
+  const preview = useMemo(() => timingPreview(steps, config), [steps, config]);
 
   const reorder = (index: number, dir: -1 | 1) => {
     const j = index + dir;
@@ -803,6 +879,25 @@ function PlaybookEditor({ config, patch }: { config: AgentConfig; patch: (p: Par
                 style={{ fontSize: "0.72rem", marginTop: "0.45rem", width: "100%", fontFamily: "var(--font-mono)" }}
               />
             ) : null}
+            {issues
+              .filter((is) => is.stepId === step.id)
+              .map((is, k) => (
+                <div
+                  key={k}
+                  id={`playbook-issue-${step.order}-${k}`}
+                  style={{
+                    fontSize: "0.66rem",
+                    marginTop: "0.35rem",
+                    color: is.severity === "blocker" ? "#F43F5E" : "#F59E0B",
+                    display: "flex",
+                    gap: "0.3rem",
+                    alignItems: "baseline",
+                  }}
+                >
+                  <span>{is.severity === "blocker" ? "⛔" : "⚠"}</span>
+                  <span>{is.message}</span>
+                </div>
+              ))}
           </div>
         ))}
         <button
@@ -830,6 +925,69 @@ function PlaybookEditor({ config, patch }: { config: AgentConfig; patch: (p: Par
         >
           + Add step
         </button>
+      </div>
+
+      {/* validation summary (A4) */}
+      <div style={{ marginTop: "1rem", border: `1px solid ${issues.some((i) => i.severity === "blocker") ? "rgba(244,63,94,0.4)" : issues.length ? "rgba(245,158,11,0.4)" : "rgba(16,185,129,0.35)"}`, background: issues.some((i) => i.severity === "blocker") ? "rgba(244,63,94,0.06)" : issues.length ? "rgba(245,158,11,0.06)" : "rgba(16,185,129,0.06)", borderRadius: "var(--radius-md)", padding: "0.6rem 0.7rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", marginBottom: "0.3rem" }}>
+          <span style={{ fontSize: "0.66rem", fontWeight: 800, color: "var(--text-label)", textTransform: "uppercase" }}>Playbook validation</span>
+          <span className={`badge ${issues.some((i) => i.severity === "blocker") ? "badge-danger" : issues.length ? "badge-warning" : "badge-success"}`} style={{ fontSize: "0.56rem" }}>
+            {issues.length === 0 ? "all steps pass" : `${issues.length} issue${issues.length === 1 ? "" : "s"}`}
+          </span>
+        </div>
+        {issues.length === 0 ? (
+          <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>
+            Bodies, banned claims, opt-out wording, tool dependencies and delays all check out.
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+            {issues.map((is, k) => (
+              <div key={k} style={{ fontSize: "0.68rem", color: is.severity === "blocker" ? "#F43F5E" : "#F59E0B" }}>
+                Step {is.order + 1} · {is.message}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* quiet-hours / timezone preview (A4) */}
+      <div style={{ marginTop: "0.7rem", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.6rem 0.7rem", background: "var(--bg-elevated)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", marginBottom: "0.4rem", flexWrap: "wrap" }}>
+          <span style={{ fontSize: "0.66rem", fontWeight: 800, color: "var(--text-label)", textTransform: "uppercase" }}>Timing preview</span>
+          <span style={{ fontSize: "0.64rem", color: "var(--text-muted)" }}>
+            {config.speed === "fast" ? "fast demo timing (delays ÷ 60) · " : "real timing · "}
+            quiet hours {config.quietHours.enabled ? `${config.quietHours.start}–${config.quietHours.end}` : "off"}
+          </span>
+          <div style={{ flex: 1 }} />
+          <span className={`badge ${config.quietHours.enabled ? "badge-warning" : "badge-neutral"}`} style={{ fontSize: "0.56rem" }}>
+            {config.quietHours.enabled ? "local timezone" : "no window"}
+          </span>
+        </div>
+        {preview.length === 0 ? (
+          <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>No enabled steps.</div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+            {preview.slice(0, 8).map((row) => (
+              <div key={row.order} style={{ display: "flex", gap: "0.5rem", alignItems: "baseline", fontSize: "0.7rem", flexWrap: "wrap" }}>
+                <span style={{ color: "var(--text-muted)", minWidth: 46 }}>#{row.order + 1}</span>
+                <span style={{ color: "var(--text-primary)", fontWeight: 700, minWidth: 90, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.label}</span>
+                <span className="badge badge-neutral" style={{ fontSize: "0.54rem" }}>{row.channel}</span>
+                <span style={{ color: "var(--text-secondary)" }}>{row.raw.toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span>
+                {row.shifted ? (
+                  <>
+                    <span style={{ color: "var(--text-muted)" }}>→</span>
+                    <span style={{ color: "#F59E0B" }}>
+                      {row.effective.toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })} (quiet hours)
+                    </span>
+                  </>
+                ) : (
+                  <span style={{ color: "#10B981" }}>✓ inside window</span>
+                )}
+              </div>
+            ))}
+            {preview.length > 8 ? <div style={{ fontSize: "0.64rem", color: "var(--text-muted)" }}>…and {preview.length - 8} more steps</div> : null}
+          </div>
+        )}
       </div>
 
       {confirmTemplate ? (() => {
@@ -1018,8 +1176,24 @@ function ApprovalsInbox({ pipelineId }: { pipelineId: string }) {
 // ─── knowledge ───────────────────────────────────────────────────────────────
 
 function KnowledgeTab({ config, patch }: { config: AgentConfig; patch: (p: Partial<AgentConfig>) => void }) {
+  const db = useCrm();
   const faq = config.businessProfile.faq;
   const setFaq = (next: typeof faq) => patch({ businessProfile: { ...config.businessProfile, faq: next } });
+  const sources = db.knowledge.filter((k) => k.agentConfigId === config.id).sort((a, b) => b.updatedAt - a.updatedAt);
+  const [url, setUrl] = useState("");
+  const [pasteText, setPasteText] = useState("");
+  const [question, setQuestion] = useState("");
+  const [answer, setAnswer] = useState<KnowledgeAnswer | null>(null);
+
+  /** §13 — answer strictly from retrieved passages (FAQ + indexed sources) with citations. */
+  const ask = () => {
+    const q = question.trim();
+    if (!q) {
+      toast("Type a question first", "warn");
+      return;
+    }
+    setAnswer(answerWithCitations(config, sources, q, 4));
+  };
 
   return (
     <div>
@@ -1032,7 +1206,119 @@ function KnowledgeTab({ config, patch }: { config: AgentConfig; patch: (p: Parti
         <input id="agent-links" className="input" value={config.businessProfile.links} onChange={(e) => patch({ businessProfile: { ...config.businessProfile, links: e.target.value } })} placeholder="https://…" />
       </Field>
 
-      <div style={{ display: "flex", alignItems: "center", marginBottom: "0.4rem" }}>
+      {/* §4.3 step 3 — ingest URLs & docs */}
+      <div style={{ marginTop: "0.9rem" }}>
+        <div style={{ fontSize: "0.66rem", fontWeight: 800, color: "var(--text-label)", textTransform: "uppercase", marginBottom: "0.4rem" }}>
+          Knowledge sources ({sources.length})
+        </div>
+        <div style={{ display: "flex", gap: "0.4rem", marginBottom: "0.5rem", flexWrap: "wrap" }}>
+          <input
+            id="kb-url-input"
+            className="input"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://yourdomain.com/pricing"
+            style={{ flex: 1, minWidth: 180, fontSize: "0.74rem" }}
+          />
+          <button
+            type="button"
+            className="btn-secondary"
+            id="kb-url-add"
+            style={{ fontSize: "0.72rem" }}
+            onClick={() => {
+              if (!/^https?:\/\/\S+\.\S+/.test(url.trim())) {
+                toast("Enter a full URL (https://…)", "warn");
+                return;
+              }
+              addKnowledgeSource(config.id, "url", url.trim());
+              setUrl("");
+              toast("URL queued for indexing", "success");
+            }}
+          >
+            + Index URL
+          </button>
+          <label className="btn-secondary" id="kb-doc-upload" style={{ fontSize: "0.72rem", padding: "0.4rem 0.7rem", cursor: "pointer" }}>
+            ↑ Upload doc
+            <input
+              type="file"
+              accept=".pdf,.doc,.docx,.txt,.md,.csv"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  // Text files are extracted in the browser; binary docs are indexed by title in this build.
+                  if (/\.(txt|md|csv)$/i.test(file.name)) {
+                    const reader = new FileReader();
+                    reader.onload = () => addKnowledgeSource(config.id, "file", file.name, String(reader.result ?? ""));
+                    reader.readAsText(file);
+                  } else {
+                    addKnowledgeSource(config.id, "file", file.name);
+                  }
+                }
+                e.target.value = "";
+              }}
+            />
+          </label>
+        </div>
+        <textarea
+          id="kb-paste-text"
+          className="input"
+          rows={3}
+          value={pasteText}
+          onChange={(e) => setPasteText(e.target.value)}
+          placeholder="Paste text to index (pricing, terms, offers) — text is chunked into short passages"
+          style={{ fontSize: "0.72rem", width: "100%", marginBottom: "0.4rem" }}
+        />
+        <button
+          type="button"
+          className="btn-secondary"
+          id="kb-paste-add"
+          style={{ fontSize: "0.72rem", marginBottom: "0.5rem" }}
+          onClick={() => {
+            const text = pasteText.trim();
+            if (text.length < 20) {
+              toast("Paste at least a sentence or two of text", "warn");
+              return;
+            }
+            addKnowledgeSource(config.id, "text", text.split(/\s+/).slice(0, 8).join(" "), text);
+            setPasteText("");
+            toast("Text queued for indexing", "success");
+          }}
+        >
+          + Index pasted text
+        </button>
+        {sources.length === 0 ? (
+          <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", border: "1px dashed var(--border)", borderRadius: "var(--radius-md)", padding: "0.5rem" }}>
+            No sources yet — FAQs below are the minimum (R8 recommends 10+ FAQs or 3 sources).
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
+            {sources.map((s) => (
+              <div key={s.id} id={`kb-source-${s.id}`} style={{ display: "flex", gap: "0.5rem", alignItems: "center", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.4rem 0.5rem", background: "var(--bg-elevated)", fontSize: "0.72rem" }}>
+                <span style={{ fontSize: "0.7rem" }}>{s.type === "url" ? "🔗" : s.type === "file" ? "📄" : "📝"}</span>
+                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-primary)" }}>{s.title}</span>
+                {s.status === "ready" && s.chunkCount > 0 ? (
+                  <span className="badge badge-neutral" style={{ fontSize: "0.55rem" }}>{s.chunkCount} chunk{s.chunkCount === 1 ? "" : "s"}</span>
+                ) : null}
+                <span className={`badge ${s.status === "ready" ? "badge-success" : s.status === "failed" ? "badge-danger" : "badge-warning"}`} style={{ fontSize: "0.55rem" }}>
+                  {s.status}
+                </span>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  aria-label="Remove source"
+                  style={{ color: "#F43F5E", padding: "0.1rem 0.35rem" }}
+                  onClick={() => removeKnowledgeSource(s.id)}
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", margin: "1rem 0 0.4rem" }}>
         <span style={{ fontSize: "0.66rem", fontWeight: 800, color: "var(--text-label)", textTransform: "uppercase" }}>FAQ</span>
         <div style={{ flex: 1 }} />
         <span className="badge badge-success" style={{ fontSize: "0.56rem" }}>
@@ -1088,6 +1374,63 @@ function KnowledgeTab({ config, patch }: { config: AgentConfig; patch: (p: Parti
       >
         + Add FAQ
       </button>
+
+      {/* §4.3 step 3 — ask a test question */}
+      <div style={{ marginTop: "1rem", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.65rem 0.7rem", background: "var(--bg-elevated)" }}>
+        <div style={{ fontSize: "0.66rem", fontWeight: 800, color: "var(--text-label)", textTransform: "uppercase", marginBottom: "0.4rem" }}>
+          Ask a test question
+        </div>
+        <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+          <input
+            id="kb-ask-input"
+            className="input"
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") ask();
+            }}
+            placeholder="e.g. How much does the workshop cost?"
+            style={{ flex: 1, minWidth: 170, fontSize: "0.74rem" }}
+          />
+          <button type="button" className="btn-primary" id="kb-ask-run" style={{ fontSize: "0.72rem" }} onClick={ask}>
+            Ask
+          </button>
+        </div>
+        {answer ? (
+          <div
+            id="kb-ask-result"
+            style={{
+              marginTop: "0.5rem",
+              border: `1px solid ${answer.grounded ? "rgba(16,185,129,0.4)" : "rgba(245,158,11,0.4)"}`,
+              background: answer.grounded ? "rgba(16,185,129,0.07)" : "rgba(245,158,11,0.07)",
+              borderRadius: "var(--radius-md)",
+              padding: "0.5rem 0.6rem",
+              fontSize: "0.74rem",
+              color: "var(--text-secondary)",
+            }}
+          >
+            {answer.grounded ? (
+              <>
+                <div style={{ color: "var(--text-primary)", marginBottom: "0.2rem" }}>{answer.answer}</div>
+                <div style={{ fontSize: "0.64rem", color: "var(--text-muted)" }}>
+                  Cited:{" "}
+                  {answer.hits.map((h, i) => (
+                    <span key={`${h.sourceId}-${i}`} className="badge badge-neutral" style={{ fontSize: "0.55rem", marginRight: "0.25rem" }} title={h.passage.slice(0, 120)}>
+                      {h.sourceLabel} · {Math.round(h.score * 100)}%
+                    </span>
+                  ))}
+                  · {sources.filter((s) => s.status === "ready").length} indexed source(s)
+                </div>
+              </>
+            ) : (
+              <>
+                Nothing relevant found in the FAQ or indexed sources — the agent will hand off to a human instead of guessing (§13).
+                {answer.hits.length ? ` Closest passage scored ${Math.round(answer.hits[0].score * 100)}% (below the grounding threshold).` : ""}
+              </>
+            )}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

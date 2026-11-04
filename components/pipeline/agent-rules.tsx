@@ -3,10 +3,12 @@
 // Rules & limits (§4.4 step 6 · R10/R12/R14), Stage mapping (R11),
 // Autonomy & approvals (§4.4 · L0/L1/L2).
 
+import { useState } from "react";
 import type { AgentConfig, AgentGoal, AutonomyLevel, StageMapKey } from "./types";
-import { ensureTerminalLanes, defaultStageMap } from "./agent";
-import { toast, Field } from "./ui";
-import { useCrm } from "./store";
+import { ensureTerminalLanes, defaultStageMap, UNIT_COSTS } from "./agent";
+import { toast, Field, confirmDialog, fmtMoney } from "./ui";
+import { DEFAULT_BANNED_CLAIMS, addLane, can, pushAlert, useCrm } from "./store";
+import { deniedReason, roleOf } from "./permissions";
 
 export const GOALS: { key: AgentGoal; label: string; hint: string }[] = [
   { key: "book_meeting", label: "Book meetings", hint: "Qualify + move hot leads to a meeting stage" },
@@ -42,6 +44,14 @@ type Patch = (p: Partial<AgentConfig>) => void;
 // ─── Rules & limits ──────────────────────────────────────────────────────────
 
 export function RulesTab({ config, patch }: { config: AgentConfig; patch: Patch }) {
+  const db = useCrm();
+  const role = roleOf(db);
+  const canOverride = can("agent.override_guardrail");
+  const [nowMs] = useState(() => Date.now());
+  const offers = config.allowedOffers.map((o) => ({
+    ...o,
+    expired: !!o.validUntil && new Date(`${o.validUntil}T23:59:59`).getTime() < nowMs,
+  }));
   return (
     <div>
       <div style={{ fontWeight: 800, color: "var(--text-primary)", marginBottom: "0.3rem" }}>Rules & limits</div>
@@ -92,64 +102,190 @@ export function RulesTab({ config, patch }: { config: AgentConfig; patch: Patch 
         </Field>
       </div>
 
-      {/* offers allow-list */}
+      {/* offers allow-list (CFG-7 — structured: name · price · currency · validity) */}
       <div style={{ marginTop: "1.1rem" }}>
         <div style={{ fontSize: "0.66rem", fontWeight: 800, color: "var(--text-label)", textTransform: "uppercase", marginBottom: "0.4rem" }}>
           Allowed offers (R12 — required for “Sell directly”)
         </div>
-        {config.allowedOffers.map((o, i) => (
-          <div key={i} style={{ display: "flex", gap: "0.4rem", marginBottom: "0.4rem" }}>
-            <input
-              className="input"
-              value={o.name}
-              placeholder="Offer name"
-              aria-label={`Offer ${i + 1} name`}
-              onChange={(e) => patch({ allowedOffers: config.allowedOffers.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })}
-              style={{ flex: 1, fontSize: "0.74rem" }}
-            />
-            <input
-              className="input"
-              type="number"
-              min={0}
-              value={o.price}
-              aria-label={`Offer ${i + 1} price`}
-              onChange={(e) => patch({ allowedOffers: config.allowedOffers.map((x, j) => (j === i ? { ...x, price: Math.max(0, Number(e.target.value) || 0) } : x)) })}
-              style={{ width: 96, fontSize: "0.74rem" }}
-            />
-            <button
-              type="button"
-              className="btn-ghost"
-              aria-label="Remove offer"
-              style={{ color: "#F43F5E", padding: "0.2rem 0.5rem" }}
-              onClick={() => patch({ allowedOffers: config.allowedOffers.filter((_, j) => j !== i) })}
-            >
-              ✕
-            </button>
+        {config.allowedOffers.length === 0 ? (
+          <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", border: "1px dashed var(--border)", borderRadius: "var(--radius-md)", padding: "0.55rem", marginBottom: "0.5rem" }}>
+            No offers yet — the agent may not quote a price until at least one is defined.
           </div>
-        ))}
+        ) : null}
+        {offers.map((o, i) => {
+          const expired = o.expired;
+          return (
+            <div key={i} id={`offer-${i}`} style={{ border: `1px solid ${expired ? "rgba(244,63,94,0.4)" : "var(--border)"}`, background: expired ? "rgba(244,63,94,0.06)" : "var(--bg-elevated)", borderRadius: "var(--radius-md)", padding: "0.5rem 0.55rem", marginBottom: "0.45rem" }}>
+              <div style={{ display: "flex", gap: "0.4rem", marginBottom: "0.4rem", flexWrap: "wrap" }}>
+                <input
+                  className="input"
+                  value={o.name}
+                  placeholder="Offer name"
+                  aria-label={`Offer ${i + 1} name`}
+                  onChange={(e) => patch({ allowedOffers: config.allowedOffers.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })}
+                  style={{ flex: 1, minWidth: 120, fontSize: "0.74rem" }}
+                />
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  value={o.price}
+                  aria-label={`Offer ${i + 1} price`}
+                  onChange={(e) => patch({ allowedOffers: config.allowedOffers.map((x, j) => (j === i ? { ...x, price: Math.max(0, Number(e.target.value) || 0) } : x)) })}
+                  style={{ width: 96, fontSize: "0.74rem" }}
+                />
+                <select
+                  className="input"
+                  value={o.currency}
+                  aria-label={`Offer ${i + 1} currency`}
+                  onChange={(e) => patch({ allowedOffers: config.allowedOffers.map((x, j) => (j === i ? { ...x, currency: e.target.value } : x)) })}
+                  style={{ width: 78, fontSize: "0.74rem" }}
+                >
+                  {["INR", "USD", "GBP", "AED", "EUR"].map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  aria-label="Remove offer"
+                  style={{ color: "#F43F5E", padding: "0.2rem 0.5rem" }}
+                  onClick={() => patch({ allowedOffers: config.allowedOffers.filter((_, j) => j !== i) })}
+                >
+                  ✕
+                </button>
+              </div>
+              <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
+                <span style={{ fontSize: "0.66rem", color: "var(--text-muted)" }}>Valid until</span>
+                <input
+                  className="input"
+                  type="date"
+                  value={o.validUntil}
+                  aria-label={`Offer ${i + 1} validity`}
+                  onChange={(e) => patch({ allowedOffers: config.allowedOffers.map((x, j) => (j === i ? { ...x, validUntil: e.target.value } : x)) })}
+                  style={{ width: 150, fontSize: "0.72rem", padding: "0.25rem 0.4rem" }}
+                />
+                <span style={{ fontSize: "0.64rem", color: expired ? "#F43F5E" : "var(--text-muted)" }}>
+                  {expired ? "Expired — the gate blocks this quote" : "Leave empty for no expiry"}
+                </span>
+              </div>
+            </div>
+          );
+        })}
         <button
           type="button"
           className="btn-secondary"
           id="rules-offer-add"
           style={{ fontSize: "0.72rem" }}
-          onClick={() => patch({ allowedOffers: [...config.allowedOffers, { name: "", price: 0 }] })}
+          onClick={() => patch({ allowedOffers: [...config.allowedOffers, { name: "", price: 0, currency: "INR", validUntil: "" }] })}
         >
           + Add offer
         </button>
       </div>
 
-      {/* banned claims */}
+      {/* CFG-10 — budget & caps cost estimator */}
+      <div style={{ marginTop: "1.1rem", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.7rem 0.75rem", background: "var(--bg-elevated)" }}>
+        <div style={{ fontSize: "0.66rem", fontWeight: 800, color: "var(--text-label)", textTransform: "uppercase", marginBottom: "0.45rem" }}>
+          Cost estimate (CFG-10)
+        </div>
+        {(() => {
+          const perMonth =
+            config.dailyCaps.sms * UNIT_COSTS.sms_segment * 30 +
+            config.dailyCaps.call * UNIT_COSTS.call_minute * 30 +
+            config.dailyCaps.email * UNIT_COSTS.email * 30;
+          const budget = config.monthlyBudget;
+          const over = budget > 0 && perMonth > budget;
+          const pct = budget > 0 ? Math.min(100, Math.round((perMonth / budget) * 100)) : 0;
+          const days = perMonth > 0 && budget > 0 ? Math.max(1, Math.round((budget / perMonth) * 30)) : null;
+          return (
+            <>
+              <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", fontSize: "0.72rem", color: "var(--text-secondary)", marginBottom: "0.5rem" }}>
+                <span>SMS {config.dailyCaps.sms}/d → {fmtMoney(config.dailyCaps.sms * UNIT_COSTS.sms_segment * 30)}</span>
+                <span>Calls {config.dailyCaps.call}/d → {fmtMoney(config.dailyCaps.call * UNIT_COSTS.call_minute * 30)}</span>
+                <span>Email {config.dailyCaps.email}/d → {fmtMoney(config.dailyCaps.email * UNIT_COSTS.email * 30)}</span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", fontSize: "0.74rem" }}>
+                <strong style={{ color: over ? "#F43F5E" : "var(--text-primary)" }}>
+                  {fmtMoney(perMonth)} / month at full caps
+                </strong>
+                <span style={{ color: "var(--text-muted)" }}>vs budget {fmtMoney(budget)}</span>
+                <span className={`badge ${over ? "badge-danger" : "badge-success"}`} style={{ fontSize: "0.56rem" }}>
+                  {pct}% of budget
+                </span>
+                {days ? <span style={{ fontSize: "0.66rem", color: "var(--text-muted)" }}>· caps last ~{days} days</span> : null}
+              </div>
+              <div style={{ height: 6, borderRadius: 3, background: "var(--border)", marginTop: "0.45rem", overflow: "hidden" }}>
+                <div style={{ height: "100%", width: `${pct}%`, background: over ? "#F43F5E" : "#10B981" }} />
+              </div>
+              {over ? (
+                <div style={{ fontSize: "0.66rem", color: "#F43F5E", marginTop: "0.35rem" }}>
+                  Full caps cost more than the monthly budget — the agent pauses itself when spend reaches {fmtMoney(budget)}.
+                </div>
+              ) : null}
+            </>
+          );
+        })()}
+      </div>
+
+      {/* banned claims (CFG-8 — seeded defaults are locked behind an override) */}
       <div style={{ marginTop: "1.1rem" }}>
-        <div style={{ fontSize: "0.66rem", fontWeight: 800, color: "var(--text-label)", textTransform: "uppercase", marginBottom: "0.4rem" }}>
-          Banned claims (CFG-5 — blocked by the Policy Gate)
+        <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", marginBottom: "0.4rem" }}>
+          <span style={{ fontSize: "0.66rem", fontWeight: 800, color: "var(--text-label)", textTransform: "uppercase" }}>
+            Banned claims (CFG-5/CFG-8)
+          </span>
+          <div style={{ flex: 1 }} />
+          <span style={{ fontSize: "0.62rem", color: "var(--text-muted)" }}>🔒 seeded claims need an admin override to remove</span>
+        </div>
+        <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", marginBottom: "0.55rem" }}>
+          {config.bannedClaims
+            .filter((p) => DEFAULT_BANNED_CLAIMS.includes(p))
+            .map((p) => (
+              <span
+                key={p}
+                id={`banned-seeded-${p.replace(/\s+/g, "-")}`}
+                className="badge badge-neutral"
+                style={{ fontSize: "0.62rem", gap: "0.3rem", opacity: canOverride ? 1 : 0.75 }}
+                title={canOverride ? "Remove requires an override (audited)" : deniedReason("agent.override_guardrail", role)}
+              >
+                {p}
+                <button
+                  type="button"
+                  aria-label={`Remove seeded claim ${p}`}
+                  disabled={!canOverride}
+                  style={{ background: "none", border: "none", color: canOverride ? "#F43F5E" : "var(--text-muted)", cursor: canOverride ? "pointer" : "not-allowed", padding: 0, fontSize: "0.7rem", lineHeight: 1, opacity: canOverride ? 1 : 0.5 }}
+                  onClick={async () => {
+                    const ok = await confirmDialog(
+                      `“${p}” is a seeded default the Policy Gate blocks everywhere. Removing it weakens the guardrail for every lead — record the override?`,
+                      { title: "Override guardrail", confirmLabel: "Override & remove", danger: true },
+                    );
+                    if (!ok) return;
+                    patch({ bannedClaims: config.bannedClaims.filter((x) => x !== p) });
+                    pushAlert({
+                      kind: "guardrail_override",
+                      severity: "warning",
+                      title: "Guardrail override",
+                      detail: `${role} removed the seeded banned claim “${p}”.`,
+                      pipelineId: config.pipelineId,
+                    });
+                    toast(`Removed “${p}” — logged as a guardrail override`, "warn");
+                  }}
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
         </div>
         <textarea
           id="rules-banned-claims"
           className="input"
           rows={4}
-          value={config.bannedClaims.join("\n")}
-          onChange={(e) => patch({ bannedClaims: e.target.value.split("\n") })}
-          placeholder={"guaranteed\nrisk-free\n…one per line"}
+          value={config.bannedClaims.filter((p) => !DEFAULT_BANNED_CLAIMS.includes(p)).join("\n")}
+          onChange={(e) =>
+            patch({ bannedClaims: [...DEFAULT_BANNED_CLAIMS.filter((p) => config.bannedClaims.includes(p)), ...e.target.value.split("\n")] })
+          }
+          placeholder={"your extra claim\none per line"}
           style={{ fontSize: "0.74rem", width: "100%", fontFamily: "var(--font-mono)" }}
         />
         <div style={{ fontSize: "0.68rem", color: "var(--text-muted)", marginTop: "0.25rem" }}>
@@ -224,6 +360,23 @@ export function StagesTab({ config, patch, pipelineId }: { config: AgentConfig; 
                 </option>
               ))}
             </select>
+            {!config.stageMap[k] ? (
+              <button
+                type="button"
+                className="btn-ghost"
+                id={`stages-create-${k}`}
+                aria-label={`Create stage for ${STAGE_MAP_LABELS[k]}`}
+                title="One-click: create a stage on the board and map this outcome to it (CFG-9)"
+                style={{ fontSize: "0.64rem", padding: "0.2rem 0.4rem", color: "var(--accent-light)", whiteSpace: "nowrap" }}
+                onClick={() => {
+                  const lane = addLane(pipelineId, STAGE_MAP_LABELS[k]);
+                  patch({ stageMap: { ...config.stageMap, [k]: lane.id } });
+                  toast(`Stage “${lane.name}” created and mapped`, "success");
+                }}
+              >
+                + Create
+              </button>
+            ) : null}
           </div>
         ))}
       </div>
@@ -246,6 +399,9 @@ export function StagesTab({ config, patch, pipelineId }: { config: AgentConfig; 
 // ─── Autonomy & approvals ────────────────────────────────────────────────────
 
 export function AutonomyTab({ config, patch }: { config: AgentConfig; patch: Patch }) {
+  const db = useCrm();
+  const canPublish = can("agent.publish");
+  const publishDenied = canPublish ? null : deniedReason("agent.publish", roleOf(db));
   return (
     <div>
       <div style={{ fontWeight: 800, color: "var(--text-primary)", marginBottom: "0.3rem" }}>Autonomy</div>
@@ -293,6 +449,28 @@ export function AutonomyTab({ config, patch }: { config: AgentConfig; patch: Pat
       </div>
       <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "0.6rem" }}>
         Pending actions appear in the Approvals inbox below — approve, edit or reject each one.
+      </div>
+
+      {/* §13 — optional two-person approval for publishes */}
+      <div style={{ marginTop: "0.7rem", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.55rem 0.65rem", background: "var(--bg-elevated)" }}>
+        <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start", cursor: canPublish ? "pointer" : "not-allowed" }}>
+          <input
+            id="autonomy-two-person"
+            type="checkbox"
+            checked={config.twoPersonApproval}
+            disabled={!canPublish}
+            title={publishDenied ?? "Every publish then needs a second person with the Publish & launch permission"}
+            onChange={(e) => patch({ twoPersonApproval: e.target.checked })}
+            style={{ marginTop: 2 }}
+          />
+          <span>
+            <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--text-primary)" }}>Two-person approval (§13)</span>
+            <div style={{ fontSize: "0.68rem", color: "var(--text-muted)", marginTop: "0.1rem" }}>
+              Publishing guardrail, autonomy or channel changes then requires a second qualified approver to confirm, and both names land in the audit log.
+              {publishDenied ? ` — ${publishDenied}` : ""}
+            </div>
+          </span>
+        </label>
       </div>
     </div>
   );

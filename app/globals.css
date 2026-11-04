@@ -207,6 +207,23 @@ body {
   position: fixed; top: 0; left: 0; bottom: 0; width: 240px;
   background: var(--bg-panel); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; z-index: 50; overflow: hidden;
+  transition: width 180ms ease-out;
+}
+/* Collapsed icon rail (builder workspace, plan §4.1) */
+.sidebar.collapsed { width: 64px; }
+.sidebar.collapsed .sidebar-logo { justify-content: center; padding: 1.25rem 0.5rem; }
+.sidebar.collapsed .sidebar-logo-text,
+.sidebar.collapsed .sidebar-logo-sub,
+.sidebar.collapsed .sidebar-section-label,
+.sidebar.collapsed .nav-item-label,
+.sidebar.collapsed .nav-badge,
+.sidebar.collapsed .sidebar-footer { display: none; }
+.sidebar.collapsed .nav-item { justify-content: center; padding: 0.5rem; }
+.sidebar.collapsed ~ .topbar { left: 64px; }
+.sidebar.collapsed ~ .main-content { margin-left: 64px; }
+.sidebar-nav-toggle { margin-left: auto; padding: 0.25rem; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, .topbar, .main-content { transition: none; }
 }
 .sidebar-logo {
   display: flex; align-items: center; gap: 0.625rem;
@@ -252,12 +269,14 @@ body {
   background: rgba(10, 10, 15, 0.85); backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
   display: flex; align-items: center; padding: 0 1.5rem; gap: 1rem; z-index: 40;
+  transition: left 180ms ease-out;
 }
 
 /* ---------- Main content ---------- */
 .main-content {
   margin-left: 240px; margin-top: 56px;
   min-height: calc(100vh - 56px); padding: 2rem; position: relative; z-index: 1;
+  transition: margin-left 180ms ease-out;
 }
 
 /* ---------- Page header ---------- */
@@ -325,10 +344,31 @@ body {
   padding: 0.375rem 0.875rem; border-radius: var(--radius-pill);
   font-size: 0.8rem; font-weight: 500; color: var(--text-secondary);
   cursor: pointer; border: none; background: transparent;
+  white-space: nowrap;
   transition: background var(--transition), color var(--transition);
 }
 .cat-tab.active { background: var(--accent); color: #fff; font-weight: 600; }
 .cat-tab:hover:not(.active) { background: var(--bg-hover); color: var(--text-primary); }
+
+/* ---------- Customer shop (public /shop/:slug) — mobile polish ---------- */
+.shop-shell { min-height: 100vh; }
+@supports (min-height: 100dvh) {
+  /* 100vh misbehaves under mobile URL bars; dvh tracks the visible viewport. */
+  .shop-shell { min-height: 100dvh; }
+}
+/* Category pills scroll sideways on phones instead of overflowing the page. */
+.shop-cat-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.shop-cat-scroll::-webkit-scrollbar { display: none; }
+@media (max-width: 640px) {
+  /* iOS auto-zooms focused inputs below 16px — keep checkout tap-friendly. */
+  .shop-shell .input { font-size: 1rem; }
+}
 
 /* ---------- Progress Bar ---------- */
 .progress-bar-track { width: 100%; height: 6px; border-radius: var(--radius-pill); background: var(--bg-hover); overflow: hidden; }
@@ -349,8 +389,15 @@ body {
 .input::placeholder { color: var(--text-muted); }
 
 /* ---------- Funnel landing (public /f/[slug] pages) ---------- */
+/* Builder canvas container — per-device breakpoint queries resolve against the
+   device frame width, never the browser window (plan §4.4). Registered here as
+   well as inline so the container always exists. */
+[data-canvas-root] {
+  container-type: inline-size;
+  container-name: builder-canvas;
+}
 .funnel-card {
-  background: color-mix(in srgb, var(--bg-panel) 88%, transparent);
+  background: linear-gradient(150deg, color-mix(in srgb, #ffffff 10%, transparent), color-mix(in srgb, #ffffff 4%, transparent));
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   border: 1px solid var(--border);
@@ -439,6 +486,9 @@ body {
 .animate-delay-400 { animation-delay: 0.4s; }
 .animate-delay-500 { animation-delay: 0.5s; }
 
+/* ---------- Spinner ---------- */
+@keyframes spin { to { transform: rotate(360deg); } }
+
 /* ---------- Announcement bar marquee ---------- */
 .announcement-marquee-track {
   display: inline-flex;
@@ -519,3 +569,168 @@ body {
   .ty-confetti span:nth-child(3n+2) { top: 74%; transform: rotate(60deg); }
 }
 .ty-confetti span { will-change: transform, opacity; }
+
+/* ── Automation canvas — simulated path highlight (§9.4) ───────────────────── */
+@keyframes wf-flow {
+  to { stroke-dashoffset: -24; }
+}
+path.wf-sim-path {
+  stroke-dasharray: 12 6;
+  animation: wf-flow 0.9s linear infinite;
+  filter: drop-shadow(0 0 4px rgba(99, 102, 241, 0.65));
+}
+@media (prefers-reduced-motion: reduce) {
+  /* §15 — no flowing-dash animation; the path stays statically highlighted */
+  path.wf-sim-path {
+    animation: none;
+    stroke-dasharray: none;
+    stroke-width: 4;
+    filter: none;
+  }
+}
+
+/* --- Snapshot template cards (Select Snapshot Template gallery) ------------- */
+.snap-card .snap-overlay {
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  pointer-events: none;
+}
+.snap-card:hover .snap-overlay,
+.snap-card:focus-visible .snap-overlay {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Light scrollbars for the white template gallery — the global dark-theme
+   scrollbar styling is invisible on the white panel (right: vertical,
+   bottom: horizontal). White thumb on a slate track so it is clearly visible. */
+.snap-gallery {
+  scrollbar-width: auto;
+  scrollbar-color: #ffffff #cbd5e1;
+}
+.snap-gallery::-webkit-scrollbar {
+  width: 16px;
+  height: 16px;
+}
+.snap-gallery::-webkit-scrollbar-track {
+  background: #cbd5e1;
+}
+.snap-gallery::-webkit-scrollbar-thumb {
+  background: #ffffff;
+  border-radius: 10px;
+  border: 3px solid #cbd5e1;
+  background-clip: padding-box;
+}
+.snap-gallery::-webkit-scrollbar-thumb:hover {
+  background: #f1f5f9;
+  background-clip: padding-box;
+}
+.snap-gallery::-webkit-scrollbar-corner {
+  background: #cbd5e1;
+}
+
+/* Visible scrollbars for the Store Studio options panel (left column). The
+   global 6px 12%-white thumb is invisible on the dark #0D0E17 panel, so the
+   owner could not see how to scroll to the Background/Template swatches. A
+   wider, higher-contrast thumb makes the scroll affordance obvious. */
+.studio-panel {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.42) rgba(255, 255, 255, 0.07);
+}
+.studio-panel::-webkit-scrollbar {
+  width: 12px;
+}
+.studio-panel::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  margin: 8px 0;
+}
+.studio-panel::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.34);
+  border-radius: 8px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+.studio-panel::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.55);
+  background-clip: padding-box;
+}
+.studio-panel::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Visible scrollbar for the expanded Appearance card (Appearance plan §4.2 #3):
+   the section gets its own scroll region with a high-contrast thumb pinned to
+   its right edge so the Template/Color/Background controls below the fold are
+   obviously reachable. `overscroll-behavior: contain` stops the wheel from
+   chaining into the outer panel once the section bottom is reached. */
+.appearance-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.55) rgba(255, 255, 255, 0.10);
+}
+.appearance-scroll::-webkit-scrollbar {
+  width: 12px;
+}
+.appearance-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  margin: 6px 0;
+}
+.appearance-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.55);
+  border-radius: 8px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+.appearance-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.75);
+  background-clip: padding-box;
+}
+.appearance-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+.appearance-scroll:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.4);
+  outline-offset: -2px;
+}
+
+/* Visible scrollbar for the capped scroll regions inside Store Studio — the
+   Products list and the Add Product modal (.studio-modal). The global 6px/
+   12%-white thumb disappears against these dark surfaces and the content
+   looked clipped, so give them a high-contrast thumb pinned to the right. */
+.product-list-scroll,
+.studio-modal {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.55) rgba(255, 255, 255, 0.10);
+}
+.product-list-scroll::-webkit-scrollbar,
+.studio-modal::-webkit-scrollbar {
+  width: 12px;
+}
+.product-list-scroll::-webkit-scrollbar-track,
+.studio-modal::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  margin: 6px 0;
+}
+.product-list-scroll::-webkit-scrollbar-thumb,
+.studio-modal::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.55);
+  border-radius: 8px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+.product-list-scroll::-webkit-scrollbar-thumb:hover,
+.studio-modal::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.75);
+  background-clip: padding-box;
+}
+.product-list-scroll::-webkit-scrollbar-corner,
+.studio-modal::-webkit-scrollbar-corner {
+  background: transparent;
+}
+.product-list-scroll:focus-visible,
+.studio-modal:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.4);
+  outline-offset: -2px;
+}

@@ -10,6 +10,7 @@ import {
   addTask,
   assignLead,
   callsForLead,
+  can,
   consentOf,
   currentUser,
   deleteLead,
@@ -17,12 +18,14 @@ import {
   duplicatesOf,
   editLeadField,
   ensureTag,
+  handleOptOut,
   isSuppressed,
   mergeLeads,
   precheckCall,
   pushAction,
   recordConsent,
   setDoNotContact,
+  setOrgAgentPause,
   setVerification,
   timelineOf,
   togglePinNote,
@@ -33,8 +36,9 @@ import {
   useCrm,
   useLead,
 } from "./store";
-import { forceRunLead, handleInboundReply, resumeLeadAgent, takeoverLead } from "./agent";
+import { forceRunLead, handleInboundReply, resumeAgentPipeline, resumeLeadAgent, takeoverLead } from "./agent";
 import { nextChannelForLead, precheckChipsFor, stopReasonFor, type StopReason } from "./readiness";
+import { deniedReason } from "./permissions";
 import { useMoveAction } from "./move-dialog";
 import {
   Field,
@@ -48,7 +52,7 @@ import {
   timeAgo,
   toast,
 } from "./ui";
-import { CHANNEL_LABEL, type Channel, type ConsentRecord, type CrmLead, type Pipeline, type VerificationStatus } from "./types";
+import { CHANNEL_LABEL, type Channel, type ConsentRecord, type CrmLead, type Pipeline, type ReadinessCheck, type VerificationStatus } from "./types";
 import type { TimelineKind } from "./store";
 
 const TABS = ["info", "timeline", "notes", "tasks", "related"] as const;
@@ -69,7 +73,8 @@ export function LeadDrawer({
   pipeline: Pipeline;
   onClose: () => void;
   onOpenWorkspace: (leadId: string) => void;
-  onConfigureAgent: () => void;
+  /** §9.3 — optional deep link into a specific agent settings tab. */
+  onConfigureAgent: (tab?: ReadinessCheck["fix"]) => void;
 }) {
   const db = useCrm();
   const lead = useLead(leadId);
@@ -90,6 +95,8 @@ export function LeadDrawer({
   const precheck = precheckCall(lead.id);
   // §9.3 — one machine-readable stop reason drives the chip + button states.
   const stop: StopReason | null = stopReasonFor(lead.id);
+  const userRole = currentUser(db).role;
+  const canRun = can("agent.configure");
 
   return (
     <>
@@ -252,16 +259,27 @@ export function LeadDrawer({
               type="button"
               className="btn-ghost"
               id="drawer-run-agent"
-              style={{ fontSize: "0.7rem", padding: "0.3rem 0.6rem", opacity: stop ? 0.45 : 1, cursor: stop ? "not-allowed" : "pointer" }}
-              disabled={!!stop}
-              title={stop ? `Blocked: ${stop.message}` : "Run the next playbook step immediately (still policy-gated)"}
+              style={{
+                fontSize: "0.7rem",
+                padding: "0.3rem 0.6rem",
+                opacity: stop || !canRun ? 0.45 : 1,
+                cursor: stop || !canRun ? "not-allowed" : "pointer",
+              }}
+              disabled={!!stop || !canRun}
+              title={
+                !canRun
+                  ? deniedReason("agent.configure", userRole)
+                  : stop
+                    ? `Blocked: ${stop.message}`
+                    : "Run the next playbook step immediately (still policy-gated)"
+              }
               onClick={() => {
-                if (stop) {
-                  toast(stop.message, "warn");
+                const res = forceRunLead(lead.id);
+                if (!res.ok) {
+                  toast(res.error ?? "Run blocked", "warn");
                   return;
                 }
-                forceRunLead(lead.id);
-                toast("Agent queued the next step for this lead", "success");
+                toast(res.alreadyQueued ? "Already queued — no duplicate send" : "Agent queued the next step for this lead", "success");
               }}
             >
               ⚡ Run agent now
@@ -382,11 +400,12 @@ function InfoTab({
   lanes: { id: string; name: string; color: string }[];
   config: ReturnType<typeof useAgentConfig>;
   precheck: { dnd: boolean; consent: boolean; quietHoursOk: boolean; localTime: string; agentActive: boolean };
-  onConfigureAgent: () => void;
+  onConfigureAgent: (tab?: ReadinessCheck["fix"]) => void;
 }) {
   const db = useCrm();
   const [grantFor, setGrantFor] = useState<Channel | null>(null);
   const [clearDnc, setClearDnc] = useState(false);
+  const canGrant = can("consent.grant");
   const stopForInfo = stopReasonFor(lead.id);
   const lane = lanes.find((l) => l.id === lead.laneId);
   const wonLane = lanes.find((l) => l.name.toLowerCase() === "won" || (l as { stageKind?: string }).stageKind === "won");
@@ -451,7 +470,10 @@ function InfoTab({
                   <button
                     type="button"
                     className="btn-ghost"
-                    style={{ fontSize: "0.64rem", padding: "0.2rem 0.4rem" }}
+                    id={`consent-grant-${ch}`}
+                    disabled={!canGrant}
+                    title={canGrant ? "Record consent with source, evidence and attestation" : deniedReason("consent.grant", currentUser(db).role)}
+                    style={{ fontSize: "0.64rem", padding: "0.2rem 0.4rem", opacity: canGrant ? 1 : 0.5, cursor: canGrant ? "pointer" : "not-allowed" }}
                     onClick={() => setGrantFor(ch)}
                   >
                     Grant
@@ -459,8 +481,28 @@ function InfoTab({
                   <button
                     type="button"
                     className="btn-ghost"
-                    style={{ fontSize: "0.64rem", padding: "0.2rem 0.4rem", color: "#F43F5E" }}
-                    onClick={() => recordConsent({ leadId: lead.id, channel: ch, status: "withdrawn", source: "manual", actor: "user", text: "Withdrawn manually by user" })}
+                    id={`consent-revoke-${ch}`}
+                    disabled={!canGrant}
+                    title={canGrant ? "Revoke consent — queued actions on this channel are cancelled" : deniedReason("consent.grant", currentUser(db).role)}
+                    style={{
+                      fontSize: "0.64rem",
+                      padding: "0.2rem 0.4rem",
+                      color: "#F43F5E",
+                      opacity: canGrant ? 1 : 0.5,
+                      cursor: canGrant ? "pointer" : "not-allowed",
+                    }}
+                    onClick={() => {
+                      const res = recordConsent({
+                        leadId: lead.id,
+                        channel: ch,
+                        status: "withdrawn",
+                        source: "manual",
+                        actor: "user",
+                        text: "Withdrawn manually by user",
+                      });
+                      if (!res.ok) toast(res.error ?? "Revoke denied", "error");
+                      else toast(`${CHANNEL_LABEL[ch]} consent revoked — queued actions cancelled`, "success");
+                    }}
                   >
                     Revoke
                   </button>
@@ -469,6 +511,26 @@ function InfoTab({
             );
           })}
         </div>
+        {lead.phone ? (
+          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", marginTop: "0.6rem" }}>
+            <button
+              type="button"
+              className="btn-ghost"
+              id="simulate-optout"
+              style={{ fontSize: "0.68rem", padding: "0.25rem 0.55rem", color: "#F43F5E", border: "1px dashed rgba(244,63,94,0.45)" }}
+              onClick={() => {
+                const res = handleOptOut(lead.id, "STOP", "sms");
+                if (!res.ok) toast(res.error ?? "Keyword not tracked", "warn");
+                else toast(`Auto-reply sent: “${res.reply}”`, "success");
+              }}
+            >
+              Simulate inbound “STOP”
+            </button>
+            <span style={{ fontSize: "0.64rem", color: "var(--text-muted)" }}>
+              §7.1.4 — keyword list → auto-reply → suppression write
+            </span>
+          </div>
+        ) : null}
         <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.76rem", color: "var(--text-secondary)", marginTop: "0.6rem", cursor: "pointer" }}>
           <input
             id="drawer-dnc"
@@ -502,7 +564,7 @@ function InfoTab({
               className="btn-primary"
               id="drawer-configure-agent"
               style={{ alignSelf: "flex-start", fontSize: "0.74rem", padding: "0.4rem 0.8rem" }}
-              onClick={onConfigureAgent}
+              onClick={() => onConfigureAgent("setup")}
             >
               ⚙ Configure agent
             </button>
@@ -642,7 +704,7 @@ function AgentStateSection({
   config: NonNullable<ReturnType<typeof useAgentConfig>>;
   precheck: { dnd: boolean; consent: boolean; quietHoursOk: boolean; localTime: string; agentActive: boolean };
   stop: StopReason | null;
-  onConfigureAgent: () => void;
+  onConfigureAgent: (tab?: ReadinessCheck["fix"]) => void;
   onGrantConsent: (ch: Channel) => void;
 }) {
   const db = useCrm();
@@ -661,7 +723,24 @@ function AgentStateSection({
       toast("Agent resumed on this lead", "success");
       return;
     }
-    onConfigureAgent();
+    if (s.code === "agent_paused_org") {
+      const res = setOrgAgentPause(false, "Resumed from the lead drawer");
+      toast(res.ok ? "Org-wide pause lifted" : res.error ?? "Resume denied", res.ok ? "success" : "warn");
+      return;
+    }
+    if (s.code === "agent_paused_pipeline") {
+      // Permission-gated at the store; the overview surfaces the reason when denied.
+      const res = resumeAgentPipeline(lead.pipelineId);
+      toast(res.ok ? "Agent resumed" : res.error ?? "Resume denied", res.ok ? "success" : "warn");
+      return;
+    }
+    if (s.code === "handoff_needed") {
+      takeoverLead(lead.id);
+      toast("You have the lead — the agent is holding", "success");
+      return;
+    }
+    // §9.2 — every other reason deep-links to the tab that fixes it.
+    onConfigureAgent(s.fixTab);
   };
 
   const chipClick = (chip: { id: string; action?: string }) => {
@@ -673,7 +752,7 @@ function AgentStateSection({
       resumeLeadAgent(lead.id);
       return;
     }
-    onConfigureAgent();
+    onConfigureAgent("overview");
   };
 
   return (
@@ -767,10 +846,12 @@ function AgentStateSection({
         ))}
       </div>
 
-      {/* §9.5 — wording without "at your own risk" */}
+      {/* §9.5 — compliance-safe wording (never suggests contacting "at your own risk") */}
       {nextChannel && nextConsent !== "granted" && !lead.doNotContact ? (
-        <div style={{ fontSize: "0.7rem", color: "#F59E0B" }}>
-          The AI agent will not contact this lead on {CHANNEL_LABEL[nextChannel]} — consent is not on record. Any manual outreach is your responsibility: only reach out if the lead asked for it, and record consent with evidence first.
+        <div style={{ fontSize: "0.7rem", color: "#F59E0B", lineHeight: 1.5 }}>
+          {nextChannel === "call"
+            ? "No call consent on record — the agent will not call this lead. Record consent with evidence, or contact the lead through a channel you have consent for."
+            : `No ${CHANNEL_LABEL[nextChannel]} consent on record — the agent will not contact this lead on ${CHANNEL_LABEL[nextChannel]}. Record consent with evidence, or contact the lead through a channel you have consent for.`}
         </div>
       ) : null}
       {lead.agentStoppedReason ? <KV k="Why stopped" v={lead.agentStoppedReason} /> : null}
@@ -799,7 +880,7 @@ function GrantConsentDialog({ lead, defaultChannel, onClose }: { lead: CrmLead; 
       toast("Add an evidence note — how was consent obtained?", "warn");
       return;
     }
-    recordConsent({
+    const res = recordConsent({
       leadId: lead.id,
       channel,
       status: "granted",
@@ -812,6 +893,10 @@ function GrantConsentDialog({ lead, defaultChannel, onClose }: { lead: CrmLead; 
       grantedBy: user.name,
       text: `${method === "verbal" ? "Verbal consent" : "Written consent"}${note.trim() ? ` — ${note.trim()}` : ""}`,
     });
+    if (!res.ok) {
+      toast(res.error ?? "Consent not recorded", "error");
+      return;
+    }
     toast(`${CHANNEL_LABEL[channel]} consent recorded (source: ${source}, by ${user.name})`, "success");
     onClose();
   };

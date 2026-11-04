@@ -1,0 +1,155 @@
+"use client";
+
+// Apps → Client Portals (plan §4.1, §5): the agency console — portal cards,
+// creation wizard, snapshot management, credits/billing and the audit trail.
+
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "@/components/pipeline/ui";
+import { fetchOverview, listPortals, type OverviewResponse } from "@/components/client-portals/api";
+import { CreateWizard } from "@/components/client-portals/create-wizard";
+import { EditDetailsModal } from "@/components/client-portals/edit-details-modal";
+import { BillingPanel, LogsPanel, SnapshotsPanel } from "@/components/client-portals/panels";
+import { PortalCardView } from "@/components/client-portals/portal-card";
+import type { PortalCard } from "@/lib/client-portals/types";
+
+const TABS = ["Portals", "Snapshots", "Billing & Credits", "Notifications", "Audit"] as const;
+type Tab = (typeof TABS)[number];
+
+export default function ClientPortalsPage() {
+  const [portals, setPortals] = useState<PortalCard[] | null>(null);
+  const [overview, setOverview] = useState<OverviewResponse | null>(null);
+  const [tab, setTab] = useState<Tab>("Portals");
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [editing, setEditing] = useState<PortalCard | null>(null);
+
+  const refresh = useCallback(() => {
+    listPortals()
+      .then((res) => {
+        setPortals(res.portals);
+      })
+      .catch(() => setPortals([]));
+    fetchOverview()
+      .then(setOverview)
+      .catch(() => setOverview(null));
+  }, []);
+
+  useEffect(refresh, [refresh]);
+
+  const portalNames: Record<string, string> = {};
+  for (const p of portals ?? []) portalNames[p.id] = p.businessName;
+
+  const active = (portals ?? []).filter((p) => p.status === "active").length;
+  const dueCount = (portals ?? []).filter((p) => p.displayState.startsWith("due") || p.displayState === "frozen").length;
+
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
+        <div>
+          <h1 className="page-title">Client Portals</h1>
+          <p className="page-subtitle">
+            Branded portals for your client businesses — customer shop, private owner dashboard, WhatsApp store and an
+            installable business app.
+          </p>
+        </div>
+        <button type="button" id="new-client-portal" className="btn-primary" onClick={() => setWizardOpen(true)}>
+          + New Client Portal
+        </button>
+      </div>
+
+      {/* Metric cards */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.85rem", margin: "1.15rem 0" }}>
+        <div className="metric-card">
+          <div className="metric-value">{portals ? portals.length : "—"}</div>
+          <div className="metric-label">Total portals</div>
+        </div>
+        <div className="metric-card">
+          <div className="metric-value" style={{ color: "#4ADE80" }}>{portals ? active : "—"}</div>
+          <div className="metric-label">Active</div>
+        </div>
+        <div className="metric-card">
+          <div className="metric-value" style={{ color: dueCount > 0 ? "#FACC15" : undefined }}>{portals ? dueCount : "—"}</div>
+          <div className="metric-label">Due / Frozen</div>
+        </div>
+        <div className="metric-card">
+          <div className="metric-value">{overview ? overview.creditBalance.toLocaleString("en-IN") : "—"}</div>
+          <div className="metric-label">Build Credits</div>
+        </div>
+      </div>
+
+      <div className="cat-tabs">
+        {TABS.map((t) => (
+          <button key={t} type="button" className={`cat-tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
+            {t}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ marginTop: "1rem" }}>
+        {tab === "Portals" ? (
+          portals === null ? (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))", gap: "0.9rem" }}>
+              <div className="skeleton" style={{ height: 320 }} />
+              <div className="skeleton" style={{ height: 320 }} />
+            </div>
+          ) : portals.length === 0 ? (
+            <div className="card" style={{ padding: "2.25rem", textAlign: "center" }}>
+              <div style={{ fontSize: "2rem" }}>🏢</div>
+              <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text-primary)", marginTop: "0.5rem" }}>
+                No client portals yet
+              </div>
+              <div style={{ fontSize: "0.78rem", color: "var(--text-secondary)", marginTop: "0.35rem", maxWidth: 420, marginInline: "auto" }}>
+                Create one in under 5 minutes: pick a snapshot, find the business address, fill in the details — you&apos;ll get
+                the shop link, the private owner link and the access code immediately.
+              </div>
+              <button type="button" className="btn-primary" style={{ marginTop: "1rem" }} onClick={() => setWizardOpen(true)}>
+                + New Client Portal
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(360px, 1fr))", gap: "0.9rem" }}>
+              {portals.map((p) => (
+                <PortalCardView
+                  key={p.id}
+                  card={p}
+                  onEdit={(card) => setEditing(card)}
+                  onChanged={(next, message) => {
+                    if (message) toast(message, "info");
+                    refresh();
+                    if (next) setEditing((cur) => (cur && cur.id === next.id ? next : cur));
+                  }}
+                />
+              ))}
+            </div>
+          )
+        ) : null}
+
+        {tab === "Snapshots" ? <SnapshotsPanel /> : null}
+        {tab === "Billing & Credits" ? <BillingPanel onChanged={refresh} /> : null}
+        {tab === "Notifications" ? <LogsPanel kind="notifications" overview={overview} portalNames={portalNames} /> : null}
+        {tab === "Audit" ? <LogsPanel kind="audit" overview={overview} portalNames={portalNames} /> : null}
+      </div>
+
+      {wizardOpen ? (
+        <CreateWizard
+          onClose={() => setWizardOpen(false)}
+          onCreated={() => {
+            setWizardOpen(false);
+            refresh();
+          }}
+        />
+      ) : null}
+
+      {editing ? (
+        <EditDetailsModal
+          card={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(next) => {
+            setEditing(null);
+            refresh();
+            void next;
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

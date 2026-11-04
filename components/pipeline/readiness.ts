@@ -1,5 +1,6 @@
-// Readiness engine (R1–R16) + lifecycle + lead-level stop reasons.
-// Spec: cluvex-ai-agent-configuration-implementation-plan.md §4.2, §6, §9.
+// Readiness engine (R1–R17) + lifecycle + lead-level stop reasons.
+// Spec: cluvex-ai-agent-configuration-implementation-plan.md §4.2, §6, §9;
+// cluvex-voice-ai-configuration-implementation-plan.md §7/§22 (R17).
 
 import {
   consentOf,
@@ -8,6 +9,7 @@ import {
   monthSpend,
   normalizeAgentConfig,
 } from "./store";
+import { enabledLanguages, languageLabel } from "./voice-adapters";
 import type {
   AgentConfig,
   AgentLifecycle,
@@ -34,29 +36,61 @@ function stepChannel(step: PlaybookStep | undefined): Channel | null {
 
 // ─── Funnel consent scan (R2) ────────────────────────────────────────────────
 
-function funnelConsentScan(pipelineId: string): { hasLinkedPage: boolean; consentOnPages: boolean } {
+function funnelConsentScan(pipelineId: string): { hasLinkedPage: boolean; consentOnPages: boolean; pageKey: string | null } {
   let hasLinkedPage = false;
   let consentOnPages = false;
+  let pageKey: string | null = null;
   try {
     const raw = typeof window !== "undefined" ? window.localStorage.getItem("cluvex:funnels") : null;
     if (raw) {
       const funnels = JSON.parse(raw) as Record<string, Record<string, unknown>>;
-      for (const page of Object.values(funnels)) {
+      for (const [key, page] of Object.entries(funnels)) {
         if (page && typeof page === "object" && page.pipelineId === pipelineId) {
           hasLinkedPage = true;
           if (page.formConsentEnabled !== false) consentOnPages = true;
+          // Deep link target for the consent control: prefer the canonical lead-magnet id over its slug.
+          if (!pageKey || /^lm\d+$/.test(key)) pageKey = key;
         }
       }
     }
   } catch {
     /* ignore malformed funnels */
   }
-  return { hasLinkedPage, consentOnPages };
+  return { hasLinkedPage, consentOnPages, pageKey };
+}
+
+/** R2 deep link — the lead-magnet page feeding this pipeline, keyed in the funnel store. */
+export function linkedFunnelPageKey(pipelineId: string): string | null {
+  return funnelConsentScan(pipelineId).pageKey;
 }
 
 // ─── R1–R16 ──────────────────────────────────────────────────────────────────
 
+/** §6 — results are cached for 60 s and recomputed on config change / provider events. */
+const READINESS_TTL_MS = 60_000;
+const readinessCache = new Map<string, { at: number; checks: ReadinessCheck[] }>();
+
+if (typeof window !== "undefined") {
+  const invalidate = () => readinessCache.clear();
+  // CRM edits (config, playbook, stages) and funnel/consent edits both invalidate.
+  window.addEventListener("cluvex:crm-updated", invalidate);
+  window.addEventListener("cluvex:funnels-updated", invalidate);
+  window.addEventListener("cluvex:leads-updated", invalidate);
+}
+
+export function invalidateReadinessCache(): void {
+  readinessCache.clear();
+}
+
 export function runReadiness(pipelineId: string): ReadinessCheck[] {
+  const hit = readinessCache.get(pipelineId);
+  if (hit && Date.now() - hit.at < READINESS_TTL_MS) return hit.checks;
+  const checks = computeReadiness(pipelineId);
+  readinessCache.set(pipelineId, { at: Date.now(), checks });
+  return checks;
+}
+
+function computeReadiness(pipelineId: string): ReadinessCheck[] {
   const db = getCrm();
   const rawCfg = db.agentConfigs.find((c) => c.pipelineId === pipelineId);
   const config = rawCfg ? normalizeAgentConfig(rawCfg) : null;
@@ -139,12 +173,26 @@ export function runReadiness(pipelineId: string): ReadinessCheck[] {
           },
   );
 
-  // R4 — voice disclosure published (required when voice enabled)
-  const disclosureOk = !config.channels.voice.enabled || config.disclosureText.trim().length > 20;
+  // R4 — voice disclosure published, number verified, recording compliant (§7.2)
+  const voiceCfg = config.voiceSetup;
+  const voiceOff = !config.channels.voice.enabled;
+  const voiceIssues: string[] = [];
+  if (!voiceOff && config.disclosureText.trim().length <= 20) voiceIssues.push("disclosure missing");
+  if (!voiceOff && voiceCfg?.numberStatus !== "verified") voiceIssues.push("calling number not verified");
+  if (voiceCfg?.recordingEnabled && (voiceCfg.recordingNotice.trim().length < 10 || voiceCfg.retentionDays < 1)) {
+    voiceIssues.push("recording on without a notice + retention period");
+  }
   add(
-    disclosureOk
-      ? { id: "R4", severity: "blocker", status: "pass", message: "Voice disclosure present" }
-      : { id: "R4", severity: "blocker", status: "fail", message: "Voice disclosure missing", detail: "Restore the locked disclosure template.", fix: "channels" },
+    voiceIssues.length === 0
+      ? { id: "R4", severity: "blocker", status: "pass", message: "Voice disclosure, number & recording compliant" }
+      : {
+          id: "R4",
+          severity: "blocker",
+          status: "fail",
+          message: `Voice setup incomplete — ${voiceIssues.join(", ")}`,
+          detail: "Fix in Channels → Voice (§7.2): restore the locked disclosure, verify the number, set recording notice + retention.",
+          fix: "channels",
+        },
   );
 
   // R5 — SMS templates approved (simulated DLT/A2P registration)
@@ -165,7 +213,8 @@ export function runReadiness(pipelineId: string): ReadinessCheck[] {
   // R6 — email auth + footer
   const emailOk =
     !config.channels.email.enabled ||
-    (config.emailFooter.address.trim().length > 3 &&
+    (config.emailFooter.businessName.trim().length > 1 &&
+      config.emailFooter.address.trim().length > 3 &&
       config.emailFooter.unsubscribe &&
       config.emailAuth.spf &&
       config.emailAuth.dkim &&
@@ -351,6 +400,35 @@ export function runReadiness(pipelineId: string): ReadinessCheck[] {
       : { id: "R16", severity: "warning", status: "fail", message: "No active approver", detail: "Sign in as an owner/admin before launch.", fix: "autonomy" },
   );
 
+  // R17 — voice plan: connected provider, pushed settings, language test gate
+  const voiceOn = config.channels.voice.enabled;
+  const voiceConn = db.voiceConnections.find((c) => c.id === config.voiceSetup.connectionId && c.status === "connected");
+  const voiceGaps: string[] = [];
+  if (voiceOn) {
+    if (!voiceConn) voiceGaps.push("connect a voice provider");
+    else if (!config.voiceSetup.pushedAt) voiceGaps.push("publish settings to the provider");
+    const untested = enabledLanguages(config.voiceSetup).filter((l) => !config.voiceSetup.testedLanguages.includes(l));
+    if (untested.length) voiceGaps.push(`test call missing for ${untested.map(languageLabel).join(", ")}`);
+  }
+  add(
+    voiceGaps.length === 0
+      ? {
+          id: "R17",
+          severity: "blocker",
+          status: "pass",
+          message: "Voice provider connected & verified",
+          detail: voiceOn ? `${voiceConn?.name ?? ""} · ${config.voiceSetup.testedLanguages.map(languageLabel).join(", ") || "no language tested"}` : "Voice channel off",
+        }
+      : {
+          id: "R17",
+          severity: "blocker",
+          status: "fail",
+          message: `Voice setup incomplete — ${voiceGaps.length} item${voiceGaps.length > 1 ? "s" : ""}`,
+          detail: voiceGaps.join(" · "),
+          fix: "voice",
+        },
+  );
+
   return checks;
 }
 
@@ -445,20 +523,38 @@ export function stopReasonFor(leadId: string): StopReason | null {
     }
   }
 
+  // §9.1 — org-wide kill switch beats every resume action below it.
+  if (db.orgAgentPause) {
+    const p = db.orgAgentPause;
+    const when = new Date(p.at).toLocaleDateString();
+    return {
+      code: "agent_paused_org",
+      message: `Agent paused org-wide by ${p.by} on ${when} — ${p.reason}`,
+      cta: "Resume",
+      fixTab: "overview",
+    };
+  }
+
+  // §9.3 — the agent handed this lead to a human (needs_human flag survives takeover).
+  if (lead.flags.includes("needs_human")) {
+    const reason = (lead.agentStoppedReason ?? "").replace(/^Handoff:\s*/i, "") || "the agent asked for a human";
+    return { code: "handoff_needed", message: `Needs a human: ${reason}`, cta: "Take over", fixTab: "overview" };
+  }
+
   if (lead.agentPaused && (!lead.pauseUntil || lead.pauseUntil > Date.now())) {
-    return { code: "human_takeover", message: "Paused by a human (takeover)", cta: "Resume agent", fixTab: "overview" };
+    return { code: "human_takeover", message: "Paused for this lead — a teammate took over", cta: "Resume agent", fixTab: "overview" };
   }
   if (config.paused) {
     return {
       code: "agent_paused_pipeline",
       message: config.pauseReason || "Agent paused on this pipeline",
-      cta: "Resume agent",
+      cta: "Resume",
       fixTab: "overview",
     };
   }
   if (!config.enabled) {
     return config.publishedVersion === 0
-      ? { code: "agent_draft", message: "Configuration is still a draft — publish & turn on", cta: "Configure agent", fixTab: "setup" }
+      ? { code: "agent_draft", message: "Agent is in draft — finish setup", cta: "Finish setup", fixTab: "setup" }
       : { code: "agent_draft", message: "Agent is switched off on this pipeline", cta: "Turn on agent", fixTab: "overview" };
   }
 
@@ -467,6 +563,16 @@ export function stopReasonFor(leadId: string): StopReason | null {
   }
 
   if (channel) {
+    // §7.4 — a degraded/failed provider blocks the next action on that channel.
+    const status = config.channelStatus[channel === "call" ? "voice" : channel];
+    if (status === "degraded" || status === "failed") {
+      return {
+        code: "provider_error",
+        message: `Channel problem: ${channel.toUpperCase()} is ${status === "degraded" ? "degraded" : "failing"} — check the connection`,
+        cta: "Open channel settings",
+        fixTab: "channels",
+      };
+    }
     const consent = consentOf(lead.id, channel);
     if (consent !== "granted") {
       return {

@@ -18,6 +18,18 @@ export interface FaqItem {
   answer: string;
 }
 
+/** A section/card background: hex color + 0..1 alpha. */
+export interface Tint {
+  color: string;
+  alpha: number;
+}
+
+/** Full-width page bands whose background color is customizable. */
+export type BandKey = "hero" | "testimonials" | "faq";
+
+/** Individual cards/bars whose background color is customizable. */
+export type CardKey = "announcement" | "formCard" | "testimonialCard" | "faqRow" | "eventCard";
+
 export interface PageState {
   headline: string;
   subheadline: string;
@@ -45,6 +57,10 @@ export interface PageState {
   designAccentColor: string;
   designTemplateKey: string;
   designAuroraBackground: boolean;
+  /** Per-band background overrides. null = follow the template's default (or stay transparent). */
+  designBandBg: Record<BandKey, Tint | null>;
+  /** Per-card background overrides. null = follow the template's default (or keep the built-in surface). */
+  designCardBg: Record<CardKey, Tint | null>;
   pipelineId: string | null;
   pipelineName: string;
   formShowEmail: boolean;
@@ -74,6 +90,10 @@ export interface PageTemplate {
   bg: string;
   pattern?: string;
   light?: boolean;
+  /** Default band backgrounds for this template (any CSS background — gradients allowed). */
+  bands?: Partial<Record<BandKey, string>>;
+  /** Default card/bar backgrounds for this template (any CSS background — gradients allowed). */
+  cards?: Partial<Record<CardKey, string>>;
 }
 
 export const PAGE_TEMPLATES: PageTemplate[] = [
@@ -87,6 +107,23 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
   { key: "gradient-midnight-plum", name: "Midnight Plum", category: "gradient", bg: "linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #311042 100%)" },
   { key: "gradient-midnight-zinc", name: "Midnight Zinc", category: "gradient", bg: "linear-gradient(135deg, #09090b 0%, #18181b 60%, #27272a 100%)" },
   { key: "gradient-orchid-night", name: "Orchid Night", category: "gradient", bg: "linear-gradient(135deg, #180518 0%, #35082a 50%, #4a0d36 100%)" },
+  {
+    key: "gradient-plum-pink",
+    name: "Plum Pink",
+    category: "gradient",
+    bg: "radial-gradient(ellipse 90% 55% at 80% 6%, rgba(236, 57, 142, 0.3) 0%, rgba(236, 57, 142, 0) 62%), radial-gradient(ellipse 70% 45% at 10% 0%, rgba(124, 58, 180, 0.22) 0%, rgba(124, 58, 180, 0) 60%), linear-gradient(180deg, #2c1639 0%, #241335 26%, #170d22 58%, #1a1020 78%, #241419 100%)",
+    bands: {
+      testimonials: "rgba(0, 0, 0, 0.22)",
+      faq: "rgba(0, 0, 0, 0.32)",
+    },
+    cards: {
+      announcement: "#EE3D96",
+      formCard: "linear-gradient(150deg, rgba(236, 57, 142, 0.18) 0%, rgba(255, 255, 255, 0.06) 55%, rgba(255, 255, 255, 0.02) 100%)",
+      testimonialCard: "linear-gradient(150deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03))",
+      faqRow: "linear-gradient(150deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.035))",
+      eventCard: "linear-gradient(135deg, #5B2B56 0%, #7C2E64 100%)",
+    },
+  },
   { key: "radial-sunburst-red", name: "Sunburst Red", category: "radial", bg: "radial-gradient(ellipse at center, #ef4444 0%, #1c0404 80%)" },
   { key: "radial-sunburst-orange", name: "Sunburst Orange", category: "radial", bg: "radial-gradient(ellipse at center, #f97316 0%, #1c0b04 80%)" },
   { key: "radial-sunburst-teal", name: "Sunburst Teal", category: "radial", bg: "radial-gradient(ellipse at center, #14b8a6 0%, #04100e 80%)" },
@@ -129,6 +166,8 @@ export const DEFAULT_PAGE_STATE: PageState = {
   designAccentColor: "",
   designTemplateKey: "gradient-navy-violet",
   designAuroraBackground: true,
+  designBandBg: { hero: null, testimonials: null, faq: null },
+  designCardBg: { announcement: null, formCard: null, testimonialCard: null, faqRow: null, eventCard: null },
   pipelineId: "pipe-1",
   pipelineName: "Lead Magnet Leads",
   formShowEmail: true,
@@ -180,4 +219,62 @@ export function templateBg(state: PageState): string {
 
 export function templateIsLight(state: PageState): boolean {
   return PAGE_TEMPLATES.find((t) => t.key === state.designTemplateKey)?.light === true;
+}
+
+function templateOf(state: PageState): PageTemplate | undefined {
+  return PAGE_TEMPLATES.find((t) => t.key === state.designTemplateKey);
+}
+
+export function tintToCss(tint: Tint): string {
+  return `color-mix(in srgb, ${tint.color} ${Math.round(tint.alpha * 100)}%, transparent)`;
+}
+
+/** The user's per-band override, or null to follow the template/theme. */
+export function bandOverrideTint(state: PageState, key: BandKey): Tint | null {
+  return state.designBandBg?.[key] ?? null;
+}
+
+/** The user's per-card override, or null to follow the template/theme. */
+export function cardOverrideTint(state: PageState, key: CardKey): Tint | null {
+  return state.designCardBg?.[key] ?? null;
+}
+
+/** CSS background for a band — null keeps the band transparent so the page background shows through. */
+export function bandBgOf(state: PageState, key: BandKey): string | null {
+  const tint = state.designBandBg?.[key];
+  if (tint) return tint.alpha > 0 ? tintToCss(tint) : "transparent";
+  return templateOf(state)?.bands?.[key] ?? null;
+}
+
+/**
+ * CSS background for a card/bar: user override → template default → theme-following gradient glass.
+ * The fallbacks are translucent gradients so surfaces always blend with the template background
+ * instead of a fixed dark color.
+ */
+export function cardBgOf(state: PageState, key: CardKey): string {
+  const tint = state.designCardBg?.[key];
+  if (tint) return tint.alpha > 0 ? tintToCss(tint) : "transparent";
+  const fromTemplate = templateOf(state)?.cards?.[key];
+  if (fromTemplate) return fromTemplate;
+
+  const accent = accentOf(state);
+  const light = templateIsLight(state);
+  switch (key) {
+    case "announcement":
+      return accent;
+    case "eventCard":
+      return light
+        ? `linear-gradient(135deg, color-mix(in srgb, ${accent} 22%, #ffffff), color-mix(in srgb, ${accent} 9%, #ffffff))`
+        : `linear-gradient(135deg, ${mix(accent, 58)}, ${mix(accent, 32)})`;
+    case "formCard":
+      return light
+        ? "linear-gradient(150deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.7))"
+        : `linear-gradient(150deg, ${mix(accent, 18)}, color-mix(in srgb, #ffffff 7%, transparent))`;
+    case "testimonialCard":
+    case "faqRow":
+    default:
+      return light
+        ? "linear-gradient(150deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.72))"
+        : "linear-gradient(150deg, color-mix(in srgb, #ffffff 8%, transparent), color-mix(in srgb, #ffffff 3%, transparent))";
+  }
 }

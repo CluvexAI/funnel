@@ -4,7 +4,9 @@ import { useState, Suspense } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AgentTicker } from "@/components/pipeline/agent";
-import { ConfirmHost, ToastHost } from "@/components/pipeline/ui";
+import { ConfirmHost, fmtMoney, ToastHost } from "@/components/pipeline/ui";
+import { setUiState, useUiState } from "@/components/builder/ui-state";
+import { resellingMetrics, useReselling } from "@/components/reselling/store";
 
 // ─── Icons (inline SVGs for zero-dep) ───────────────────────────────────────
 
@@ -115,6 +117,13 @@ const icons = {
       <path d="M5 5l10 10M15 5L5 15" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   ),
+  portal: (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-[18px] h-[18px]">
+      <rect x="3" y="3" width="14" height="14" rx="3" />
+      <circle cx="10" cy="8" r="2" />
+      <path d="M6 15c.8-2 2.2-3 4-3s3.2 1 4 3" strokeLinecap="round" />
+    </svg>
+  ),
 };
 
 // ─── Navigation config ───────────────────────────────────────────────────────
@@ -142,6 +151,7 @@ const navGroups = [
     label: "Business",
     items: [
       { href: "/reselling", icon: icons.money, label: "Reselling Program" },
+      { href: "/client-portals", icon: icons.portal, label: "Client Portals" },
       { href: "/contacts", icon: icons.users, label: "Contacts / CRM" },
       { href: "/ai-ads", icon: icons.ads, label: "AI Ads Portal" },
     ],
@@ -171,9 +181,10 @@ function SidebarNav() {
                 key={item.href}
                 href={item.href}
                 className={`nav-item${active ? " active" : ""}`}
+                title={item.label}
               >
                 <span style={{ opacity: active ? 1 : 0.65 }}>{item.icon}</span>
-                {item.label}
+                <span className="nav-item-label">{item.label}</span>
                 {"badge" in item && item.badge ? (
                   <span className="nav-badge">{item.badge}</span>
                 ) : null}
@@ -197,9 +208,10 @@ function SidebarNavFallback() {
               key={item.href}
               href={item.href}
               className="nav-item"
+              title={item.label}
             >
               <span style={{ opacity: 0.65 }}>{item.icon}</span>
-              {item.label}
+              <span className="nav-item-label">{item.label}</span>
               {"badge" in item && item.badge ? (
                 <span className="nav-badge">{item.badge}</span>
               ) : null}
@@ -212,8 +224,11 @@ function SidebarNavFallback() {
 }
 
 function Sidebar() {
+  const ui = useUiState();
+  const collapsed = ui.appNavCollapsed;
+
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar${collapsed ? " collapsed" : ""}`}>
       {/* Logo / Org Branding */}
       <div className="sidebar-logo">
         <div className="sidebar-logo-icon">C</div>
@@ -221,6 +236,16 @@ function Sidebar() {
           <div className="sidebar-logo-text">Cluvex Digital</div>
           <div className="sidebar-logo-sub">Solutions</div>
         </div>
+        <button
+          type="button"
+          className="btn-ghost sidebar-nav-toggle"
+          aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
+          aria-expanded={!collapsed}
+          title={collapsed ? "Expand navigation" : "Collapse navigation"}
+          onClick={() => setUiState({ appNavCollapsed: !collapsed })}
+        >
+          {collapsed ? "»" : "«"}
+        </button>
       </div>
 
       {/* Navigation */}
@@ -230,6 +255,7 @@ function Sidebar() {
 
       {/* Footer — Credits & User */}
       <div
+        className="sidebar-footer"
         style={{
           padding: "0.875rem 1rem",
           borderTop: "1px solid var(--border)",
@@ -298,6 +324,9 @@ function Sidebar() {
 // ─── Topbar ──────────────────────────────────────────────────────────────────
 
 function Topbar() {
+  // Projected monthly commission = the monthly sales goal at the current
+  // commission rate (config-derived, not a hardcoded figure).
+  const reselling = resellingMetrics(useReselling());
   return (
     <header className="topbar">
       {/* Search */}
@@ -336,7 +365,7 @@ function Topbar() {
           <span style={{ color: "var(--accent)" }}>↗</span>
           <span>
             Projected:{" "}
-            <strong style={{ color: "var(--text-primary)" }}>₹1,20,000</strong>/mo
+            <strong style={{ color: "var(--text-primary)" }}>{fmtMoney(reselling.salesGoal * reselling.plan.resellerKeep)}</strong>/mo
           </span>
         </div>
 
@@ -382,6 +411,12 @@ function RenewalModal({
   const [paymentMethod, setPaymentMethod] = useState<"upi" | "card" | "ledger">("upi");
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+
+  // Real reselling figures — the renewal stakes mirror the Reselling Program
+  // store (client accounts + future commission pipeline).
+  const reselling = resellingMetrics(useReselling());
+  const clientCount = reselling.totalClients;
+  const projected = clientCount * reselling.plan.resellerKeep;
 
   if (!isOpen) return null;
 
@@ -467,7 +502,15 @@ function RenewalModal({
               License Renewed Successfully!
             </h2>
             <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)", lineHeight: 1.5, marginBottom: "1.25rem" }}>
-              All <strong>12 client sub-accounts</strong> and your <strong>₹3,60,000</strong> recurring commissions are secured for another <strong>365 days</strong>.
+              {clientCount > 0 ? (
+                <>
+                  All <strong>{clientCount} client sub-account{clientCount === 1 ? "" : "s"}</strong> and your <strong>{fmtMoney(projected)}</strong> recurring commissions are secured for another <strong>365 days</strong>.
+                </>
+              ) : (
+                <>
+                  Your reseller license is active for another <strong>365 days</strong> — client sub-accounts you add in Reselling Program are protected too.
+                </>
+              )}
             </p>
             <div
               style={{
@@ -498,10 +541,20 @@ function RenewalModal({
               id="renewal-modal-title"
               style={{ fontSize: "1.15rem", fontWeight: 700, color: "var(--text-primary)", marginBottom: "0.375rem" }}
             >
-              Renew License &amp; Protect 12 Clients
+              {clientCount > 0
+                ? `Renew License & Protect ${clientCount} Client${clientCount === 1 ? "" : "s"}`
+                : "Renew Reseller License"}
             </h2>
             <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", lineHeight: 1.5, marginBottom: "1.25rem" }}>
-              Prevent 12 client sub-accounts from reverting to admin ownership and retain your ₹3,60,000 future commission pipeline.
+              {clientCount > 0 ? (
+                <>
+                  Prevent {clientCount} client sub-account{clientCount === 1 ? "" : "s"} from reverting to admin ownership and retain your {fmtMoney(projected)} future commission pipeline.
+                </>
+              ) : (
+                <>
+                  Keep your reseller account active and start building your client commission pipeline.
+                </>
+              )}
             </p>
 
             {/* Stakes Breakdown Card */}
@@ -519,11 +572,11 @@ function RenewalModal({
             >
               <div>
                 <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Active Client Accounts</div>
-                <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--text-primary)" }}>12 Clients</div>
+                <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--text-primary)" }}>{clientCount} Client{clientCount === 1 ? "" : "s"}</div>
               </div>
               <div>
                 <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Commissions Protected</div>
-                <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "#4ADE80" }}>₹3,60,000 / yr</div>
+                <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "#4ADE80" }}>{fmtMoney(projected)} / yr</div>
               </div>
               <div style={{ gridColumn: "span 2", paddingTop: "0.5rem", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-secondary)" }}>License Due / Settlement:</span>
@@ -540,7 +593,7 @@ function RenewalModal({
                 {[
                   { id: "upi" as const, title: "Instant UPI / QR", desc: "Google Pay, PhonePe, Paytm, BHIM" },
                   { id: "card" as const, title: "Credit / Debit Card", desc: "Visa, Mastercard, RuPay" },
-                  { id: "ledger" as const, title: "Deduct from Commission Balance", desc: "Available earned balance: ₹2,70,000" },
+                  { id: "ledger" as const, title: "Deduct from Commission Balance", desc: `Available earned balance: ${fmtMoney(reselling.totalEarned)}` },
                 ].map((m) => (
                   <label
                     key={m.id}
@@ -622,6 +675,11 @@ function RenewalBanner({
   onOpenRenewal: () => void;
   onDismiss: () => void;
 }) {
+  // Same real figures as the renewal modal / Reselling Program dashboard.
+  const reselling = resellingMetrics(useReselling());
+  const clientCount = reselling.totalClients;
+  const projected = clientCount * reselling.plan.resellerKeep;
+
   if (!show) return null;
 
   if (isRenewed) {
@@ -639,7 +697,11 @@ function RenewalBanner({
           {icons.check}
         </span>
         <p className="renewal-banner-text" style={{ color: "#86EFAC" }}>
-          <strong style={{ color: "#4ADE80" }}>✓ Reseller License Protected!</strong> 12 clients secured &amp; future commissions preserved. Next renewal due: <strong>Oct 2027</strong>.
+          <strong style={{ color: "#4ADE80" }}>✓ Reseller License Protected!</strong>{" "}
+          {clientCount > 0
+            ? `${clientCount} client${clientCount === 1 ? "" : "s"} secured & future commissions preserved.`
+            : "Future commissions preserved."}{" "}
+          Next renewal due: <strong>Oct 2027</strong>.
         </p>
         <button
           onClick={onDismiss}
@@ -659,9 +721,18 @@ function RenewalBanner({
       </span>
       <p className="renewal-banner-text">
         <strong>⚠ Renewal due in 7 days.</strong> Don&apos;t renew?{" "}
-        <strong>12 clients</strong> go to admin &amp; you lose{" "}
-        <strong>₹3,60,000</strong> in future commissions —{" "}
-        <strong>forever.</strong>
+        {clientCount > 0 ? (
+          <>
+            <strong>{clientCount} client{clientCount === 1 ? "" : "s"}</strong> go to admin &amp; you lose{" "}
+            <strong>{fmtMoney(projected)}</strong> in future commissions —{" "}
+            <strong>forever.</strong>
+          </>
+        ) : (
+          <>
+            your reseller account lapses and future commissions are lost —{" "}
+            <strong>forever.</strong>
+          </>
+        )}
       </p>
       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexShrink: 0 }}>
         <button

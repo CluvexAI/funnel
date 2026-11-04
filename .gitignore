@@ -33,6 +33,9 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
+# Google OAuth client secret downloads (client_secret_*.json)
+client_secret*.json
+
 # vercel
 .vercel
 
@@ -42,3 +45,9 @@ next-env.d.ts
 
 # self-hosted media uploads
 /uploads/
+
+# Android build pipeline (plan §6) — provisioned SDK, keystores, artifacts
+/.data/
+
+# dev server logs
+.next-dev*.log

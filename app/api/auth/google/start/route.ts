@@ -1,0 +1,76 @@
+// GET /api/auth/google/start — begins the OAuth handshake against GOOGLE's own sign-in
+// (accounts.google.com/o/oauth2/v2/auth). Google shows its standard "Choose an account"
+// screen when the visitor is signed in, or its own login form inside the popup when not.
+// We never render, imitate or collect anything from Google's screens. Without credentials
+// this serves an honest configuration notice — never a fake Google page.
+
+import { NextRequest, NextResponse } from "next/server";
+import { buildAuthUrl } from "@/lib/google/oauth";
+import { randomToken } from "@/lib/google/crypto";
+import { setSessionCookie, type SessionPayload } from "@/lib/google/session";
+import { getConfig, isRealOAuth } from "@/lib/google/config";
+import { resultPage } from "@/lib/google/result-page";
+import { findPortalByPreviousSlug, findPortalBySlug, getPortalsDb } from "@/lib/client-portals/store";
+import { verifyOwnerSession } from "@/lib/client-portals/sessions";
+
+export async function GET(request: NextRequest): Promise<Response> {
+  const cfg = getConfig();
+
+  if (!isRealOAuth()) {
+    return new NextResponse(
+      resultPage(
+        cfg.appOrigin,
+        {
+          type: "google-auth-error",
+          code: "not_configured",
+          reason:
+            "Google is not configured — add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI to .env.local (see README “Google sign-in”).",
+        },
+        "Google sign-in unavailable",
+      ),
+      { headers: { "Content-Type": "text/html; charset=utf-8" } },
+    );
+  }
+
+  // Owner-portal flow ("Connect Google Ads Account" in the Owner Dashboard): the
+  // session cookie records THAT the grant belongs to a portal owner, so the shared
+  // /api/auth/google/callback stores it under the portal key instead of the agency
+  // vault. The portal must exist and the visitor must be its signed-in owner
+  // (code-gate session) — otherwise we refuse rather than mis-file a grant.
+  const url = new URL(request.url);
+  const rawPortal = url.searchParams.get("portal");
+  const session: SessionPayload = { state: randomToken(24), issuedAt: Date.now() };
+
+  if (rawPortal) {
+    const db = getPortalsDb();
+    const now = Date.now();
+    const portal = findPortalBySlug(db, rawPortal) ?? findPortalByPreviousSlug(db, rawPortal, now);
+    if (!portal) {
+      return new NextResponse(
+        resultPage(
+          cfg.appOrigin,
+          { type: "google-auth-error", code: "portal_not_found", reason: "This dashboard link is no longer valid." },
+          "Google sign-in unavailable",
+        ),
+        { headers: { "Content-Type": "text/html; charset=utf-8" } },
+      );
+    }
+    const owner = verifyOwnerSession(db, request, portal);
+    if (!owner.ok) {
+      return new NextResponse(
+        resultPage(
+          cfg.appOrigin,
+          { type: "google-auth-error", code: "owner_session_required", reason: "Your dashboard session expired — reopen the dashboard and try connecting again." },
+          "Google sign-in unavailable",
+        ),
+        { headers: { "Content-Type": "text/html; charset=utf-8" } },
+      );
+    }
+    session.identity = "owner";
+    session.portalId = portal.id;
+  }
+
+  const response = NextResponse.redirect(buildAuthUrl(session.state));
+  setSessionCookie(response, session);
+  return response;
+}

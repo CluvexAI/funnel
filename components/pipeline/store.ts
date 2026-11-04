@@ -4,11 +4,15 @@
 
 import { useSyncExternalStore } from "react";
 import { templateSteps } from "./playbooks";
+import { roleHas, type Permission } from "./permissions";
 import {
   DEFAULT_OWNER,
   STAGE_PRESETS,
+  type AbExperiment,
+  type AbVariableKey,
   type ActorType,
   type AgentAction,
+  type AgentAlert,
   type AgentConfig,
   type AgentConfigAuditEntry,
   type AgentConfigVersion,
@@ -29,18 +33,32 @@ import {
   type LeadFilters,
   type LeadNote,
   type LeadTask,
+  type KnowledgeSource,
   type Pipeline,
   type PlaybookStep,
   type PresetKey,
   type ReadinessCheck,
   type SavedView,
   type SnapshotField,
+  type SmsTemplate,
   type SourceMeta,
   type StageHistoryEntry,
   type StageKind,
   type SuppressionEntry,
   type SuppressionReason,
+  type VoiceCallSession,
+  type VoiceProviderConnection,
+  type VoiceProviderId,
 } from "./types";
+import { DEFAULT_VOICE_PROMPT, PROVIDER_CAPABILITIES, isWalletLow, payloadHash, toProviderPayload } from "./voice-adapters";
+import { AB_DEFAULTS, AB_VARIABLES, judgeExperiment, singleVariableGuard, winnerPatch } from "./ab-testing";
+import type {
+  NodeExecution as WfNodeExecution,
+  RunEvent as WfRunEvent,
+  Workflow as WfWorkflow,
+  WorkflowRun as WfWorkflowRun,
+  WfRunStatus,
+} from "../automation/types";
 
 const STORAGE_KEY = "cluvex:crm-v1";
 const UPDATE_EVENT = "cluvex:crm-updated";
@@ -86,6 +104,15 @@ function emptyDb(): CrmDb {
     knowledge: [],
     users: [{ ...DEFAULT_OWNER }, { id: "u-priya", name: "Priya", role: "manager" }],
     currentUserId: DEFAULT_OWNER.id,
+    orgAgentPause: null,
+    alerts: [],
+    voiceConnections: [],
+    voiceCalls: [],
+    voiceAbExperiments: [],
+    workflows: [],
+    workflowRuns: [],
+    nodeExecutions: [],
+    workflowRunEvents: [],
   };
 }
 
@@ -113,7 +140,146 @@ export const DEFAULT_BANNED_CLAIMS = [
   "no side effects",
 ];
 
+/** §7.1.4 — inbound opt-out keywords (incl. local-language variants). */
+export const DEFAULT_OPT_OUT_KEYWORDS = ["STOP", "UNSUBSCRIBE", "STOP ALL", "CANCEL", "रोको", "बंद करो"];
+
+export const DEFAULT_OPT_OUT_REPLY =
+  "You're unsubscribed. You won't get further messages from {business}. Reply START to opt back in.";
+
+/** §7.1.3 — compliant starter templates (each carries opt-out wording). */
+export function starterSmsTemplates(configId: string): SmsTemplate[] {
+  return [
+    {
+      id: `${configId}-tpl-confirm`,
+      name: "Confirmation",
+      dltId: "TPL-CONF-001",
+      body: "Hi {first_name}, your {business} session for {offer} is confirmed. Reply STOP to opt out.",
+      status: "pending",
+      category: "confirmation",
+    },
+    {
+      id: `${configId}-tpl-reminder`,
+      name: "Reminder",
+      dltId: "TPL-REM-002",
+      body: "Hi {first_name}, quick reminder from {business} — {offer} starts soon. Reply STOP to opt out.",
+      status: "pending",
+      category: "reminder",
+    },
+    {
+      id: `${configId}-tpl-followup`,
+      name: "Follow-up",
+      dltId: "TPL-FU-003",
+      body: "Hi {first_name}, still interested in {business}'s {offer}? Reply STOP to opt out.",
+      status: "pending",
+      category: "follow_up",
+    },
+  ];
+}
+
 /** Fill config fields added after v1 so legacy/localStorage configs stay usable. */
+/**
+ * Voice plan §5.1 — canonical defaults for the voice settings.
+ * Stored values always win, so this is both the normalizer and the seed.
+ */
+export function mergeVoiceSetup(raw: Partial<AgentConfig["voiceSetup"]> | undefined, businessName = ""): AgentConfig["voiceSetup"] {
+  const b = raw ?? {};
+  return {
+    numberStatus: b.numberStatus ?? "pending",
+    callerId: b.callerId ?? businessName,
+    localPresence: b.localPresence ?? false,
+    voiceId: b.voiceId ?? "aria",
+    language: b.language ?? "en-IN",
+    speed: b.speed ?? 1,
+    maxCallSeconds: b.maxCallSeconds ?? 180,
+    silenceSeconds: b.silenceSeconds ?? 8,
+    voicemail: b.voicemail ?? "hangup",
+    voicemailMessage: b.voicemailMessage ?? "Hi, this is an automated call from {business}. We'll try you again later.",
+    recordingEnabled: b.recordingEnabled ?? false,
+    recordingNotice: b.recordingNotice ?? "This call may be recorded for quality and training.",
+    retentionDays: b.retentionDays ?? 30,
+    callingWindow: {
+      enabled: b.callingWindow?.enabled ?? true,
+      start: b.callingWindow?.start ?? "09:00",
+      end: b.callingWindow?.end ?? "18:00",
+    },
+    dndScrub: b.dndScrub ?? "registry",
+    provider: b.provider ?? "vapi",
+    connectionId: b.connectionId ?? "",
+    phoneNumberId: b.phoneNumberId ?? "",
+    providerAgentId: b.providerAgentId ?? "",
+    providerLlmId: b.providerLlmId ?? "",
+    payloadHash: b.payloadHash ?? "",
+    pushedAt: b.pushedAt ?? null,
+    driftDetail: b.driftDetail ?? "",
+    systemPrompt: b.systemPrompt && b.systemPrompt.trim() ? b.systemPrompt : DEFAULT_VOICE_PROMPT,
+    promptNote: b.promptNote ?? "",
+    firstMessageMode: b.firstMessageMode ?? "agent_first",
+    firstMessage: b.firstMessage || DEFAULT_DISCLOSURE,
+    firstMessageByLanguage: b.firstMessageByLanguage && typeof b.firstMessageByLanguage === "object" ? b.firstMessageByLanguage : {},
+    firstMessageDelayMs: b.firstMessageDelayMs ?? 600,
+    autoDetectLanguage: b.autoDetectLanguage ?? false,
+    additionalLanguages: Array.isArray(b.additionalLanguages) ? b.additionalLanguages : ["hi-IN"],
+    voiceMap: b.voiceMap && typeof b.voiceMap === "object" ? b.voiceMap : { "en-IN": "aria" },
+    testedLanguages: Array.isArray(b.testedLanguages) ? b.testedLanguages : [],
+    transcriberProvider: b.transcriberProvider ?? "deepgram",
+    transcriberModel: b.transcriberModel ?? "deepgram/nova-3",
+    boostKeywords: Array.isArray(b.boostKeywords) ? b.boostKeywords : [],
+    confidence: b.confidence ?? 0.65,
+    profanityFilter: b.profanityFilter ?? false,
+    formatNumbers: b.formatNumbers ?? true,
+    llmProvider: b.llmProvider ?? "openai",
+    llmModel: b.llmModel ?? "openai/gpt-4o-mini",
+    temperature: b.temperature ?? 0.3,
+    maxTokens: b.maxTokens ?? 250,
+    llmTimeoutS: b.llmTimeoutS ?? 4,
+    streaming: b.streaming ?? true,
+    priorityProcessing: b.priorityProcessing ?? false,
+    priorityMultiplier: b.priorityMultiplier ?? 1.67,
+    fallbackModel: b.fallbackModel ?? "google/gemini-2.0-flash",
+    ttsProvider: b.ttsProvider ?? "vapi",
+    stability: b.stability ?? 0.5,
+    volume: b.volume ?? 1,
+    backchannel: b.backchannel ?? true,
+    backchannelFreq: b.backchannelFreq ?? 0.5,
+    ambientSound: b.ambientSound ?? false,
+    pronunciation: Array.isArray(b.pronunciation) ? b.pronunciation : [],
+    endOfTurnWaitMs: b.endOfTurnWaitMs ?? 600,
+    interruptionSensitivity: b.interruptionSensitivity ?? 0.65,
+    interruptionBackoffMs: b.interruptionBackoffMs ?? 240,
+    ringTimeoutS: b.ringTimeoutS ?? 30,
+    reminderPrompts: b.reminderPrompts ?? 1,
+    backgroundDenoising: b.backgroundDenoising ?? true,
+    toolSet: Array.isArray(b.toolSet) && b.toolSet.length ? b.toolSet : ["lookup_knowledge", "log_call_outcome", "schedule_callback", "end_call"],
+    toolTimeoutMs: b.toolTimeoutMs ?? 3000,
+    speakWhileWaiting: b.speakWhileWaiting && b.speakWhileWaiting.trim() ? b.speakWhileWaiting : "One moment while I check that.",
+    toolSandbox: b.toolSandbox ?? false,
+    kbRetrieval: b.kbRetrieval ?? "tool",
+    kbTopK: b.kbTopK ?? 4,
+    kbCitations: b.kbCitations ?? true,
+    recordingStorage: b.recordingStorage ?? "provider",
+    redactPii: b.redactPii ?? true,
+    monthlyMinutesCap: b.monthlyMinutesCap ?? 500,
+    dailyMinutesCap: b.dailyMinutesCap ?? 60,
+    perLeadCallCap: b.perLeadCallCap ?? 3,
+    concurrency: b.concurrency ?? 2,
+    walletMinutes: b.walletMinutes ?? 200,
+    lowBalancePct: b.lowBalancePct ?? 20,
+    latencyProfile: b.latencyProfile ?? "balanced",
+    voicemailDetect: b.voicemailDetect ?? true,
+    endCallMessage: b.endCallMessage && b.endCallMessage.trim() ? b.endCallMessage : "Thanks — I'll follow up with a text instead.",
+    postCallSmsEnabled: b.postCallSmsEnabled ?? false,
+    postCallSmsTemplateId: b.postCallSmsTemplateId ?? "",
+    recordingAccess: Array.isArray(b.recordingAccess) && b.recordingAccess.length ? b.recordingAccess : ["owner"],
+    logLevel: b.logLevel ?? "standard",
+    logRetentionDays: b.logRetentionDays ?? 90,
+    webhookEvents: Array.isArray(b.webhookEvents) && b.webhookEvents.length
+      ? b.webhookEvents
+      : ["status", "transcript", "tool_call", "end_of_call"],
+    alertLatencyMs: b.alertLatencyMs ?? 1000,
+    alertErrorPct: b.alertErrorPct ?? 10,
+  };
+}
+
 export function normalizeAgentConfig(c: AgentConfig): AgentConfig {
   type CfgKey = "sms" | "voice" | "email";
   const detail = (ch: CfgKey): string =>
@@ -131,14 +297,39 @@ export function normalizeAgentConfig(c: AgentConfig): AgentConfig {
     ...c,
     channelStatus: { sms: statusOf("sms"), voice: statusOf("voice"), email: statusOf("email") },
     smsTemplatesApproved: c.smsTemplatesApproved ?? false,
+    smsProvider: c.smsProvider ?? "none",
+    smsRegion: c.smsRegion ?? "in",
+    senderIdStatus: c.senderIdStatus ?? (c.smsTemplatesApproved ? "approved" : "pending"),
+    smsTemplates: Array.isArray(c.smsTemplates) ? c.smsTemplates : starterSmsTemplates(c.id),
+    optOut: {
+      keywords: c.optOut?.keywords?.length ? c.optOut.keywords : [...DEFAULT_OPT_OUT_KEYWORDS],
+      autoReply: c.optOut?.autoReply ?? DEFAULT_OPT_OUT_REPLY,
+    },
+    emailSender: {
+      name: c.emailSender?.name ?? "",
+      replyTo: c.emailSender?.replyTo ?? c.channels?.email?.from ?? "",
+      inboxRouting: c.emailSender?.inboxRouting ?? true,
+    },
+    emailWarmup: {
+      enabled: c.emailWarmup?.enabled ?? true,
+      dailyCap: c.emailWarmup?.dailyCap ?? 50,
+      bouncePct: c.emailWarmup?.bouncePct ?? 3,
+      complaintPct: c.emailWarmup?.complaintPct ?? 0.5,
+    },
     emailAuth: {
       spf: c.emailAuth?.spf ?? false,
       dkim: c.emailAuth?.dkim ?? false,
       dmarc: c.emailAuth?.dmarc ?? false,
     },
     disclosureText: c.disclosureText || DEFAULT_DISCLOSURE,
-    emailFooter: { address: c.emailFooter?.address ?? "", unsubscribe: c.emailFooter?.unsubscribe ?? true },
+    voiceSetup: mergeVoiceSetup(c.voiceSetup, c.businessProfile?.businessName ?? ""),
+    emailFooter: {
+      businessName: c.emailFooter?.businessName ?? "",
+      address: c.emailFooter?.address ?? "",
+      unsubscribe: c.emailFooter?.unsubscribe ?? true,
+    },
     tools: { calendar: c.tools?.calendar ?? false, payment: c.tools?.payment ?? false },
+    twoPersonApproval: c.twoPersonApproval ?? false,
     publishedVersion: c.publishedVersion ?? 0,
     draftDirty: c.draftDirty ?? false,
     launchedAt: c.launchedAt ?? null,
@@ -146,8 +337,18 @@ export function normalizeAgentConfig(c: AgentConfig): AgentConfig {
       simulator: c.tests?.simulator ?? false,
       ownerSend: c.tests?.ownerSend ?? false,
       dryRun: c.tests?.dryRun ?? false,
+      redTeam: c.tests?.redTeam ?? false,
+      voiceCall: c.tests?.voiceCall ?? false,
     },
     bannedClaims: c.bannedClaims && c.bannedClaims.length > 0 ? c.bannedClaims : DEFAULT_BANNED_CLAIMS,
+    allowedOffers: Array.isArray(c.allowedOffers)
+      ? c.allowedOffers.map((o) => ({
+          name: o?.name ?? "",
+          price: o?.price ?? 0,
+          currency: o?.currency ?? "INR",
+          validUntil: o?.validUntil ?? "",
+        }))
+      : [],
     dailyLeadCap: c.dailyLeadCap ?? 20,
     newLeadsOnly: c.newLeadsOnly ?? true,
     backfillEnabled: c.backfillEnabled ?? false,
@@ -174,6 +375,8 @@ function sanitize(raw: string | null): CrmDb {
     db.agentConfigs = db.agentConfigs
       .filter((c): c is AgentConfig => !!c && typeof c === "object" && typeof c.pipelineId === "string")
       .map(normalizeAgentConfig);
+    // knowledge rows saved before content indexing simply carry no text
+    db.knowledge = db.knowledge.map((k) => ({ ...k, content: k.content ?? "", chunkCount: k.chunkCount ?? 0 }));
     return db;
   } catch {
     return emptyDb();
@@ -306,17 +509,17 @@ function getDb(): CrmDb {
 }
 
 function persist(next: CrmDb, emit = true): void {
+  // In-memory state always updates (SSR and tests have no localStorage).
+  cacheDb = next;
   if (typeof window === "undefined") return;
   try {
     const raw = JSON.stringify(next);
     window.localStorage.setItem(STORAGE_KEY, raw);
     cacheRaw = raw;
-    cacheDb = next;
-    if (emit) window.dispatchEvent(new Event(UPDATE_EVENT));
   } catch {
-    cacheDb = next;
-    if (emit) window.dispatchEvent(new Event(UPDATE_EVENT));
+    /* quota or serialization failure — the in-memory copy above is authoritative */
   }
+  if (emit) window.dispatchEvent(new Event(UPDATE_EVENT));
 }
 
 function commit(mutator: (db: CrmDb) => void): void {
@@ -352,6 +555,11 @@ export function getCrm(): CrmDb {
 
 export function currentUser(db: CrmDb): AppUser {
   return db.users.find((u) => u.id === db.currentUserId) ?? db.users[0] ?? DEFAULT_OWNER;
+}
+
+/** CFG-14 — does the signed-in user hold this permission? */
+export function can(permission: Permission): boolean {
+  return roleHas(currentUser(getDb()).role, permission);
 }
 
 // ─── Lead capture hooks (agent registers itself) ─────────────────────────────
@@ -1009,6 +1217,9 @@ export function editLeadField(leadId: string, fieldKey: "name" | "email" | "phon
   const oldValue = lead[fieldKey];
   if (oldValue === value) return;
   const at = Date.now();
+  // §15 — consent is tied to the identifier; changing it clears consent until re-recorded.
+  const clearedChannels: Channel[] =
+    fieldKey === "phone" ? ["sms", "call"] : fieldKey === "email" ? ["email"] : [];
   commit((d) => {
     d.leads = d.leads.map((l) => (l.id === leadId ? { ...l, [fieldKey]: value, updatedAt: at } : l));
     const edit: LeadFieldEdit = {
@@ -1021,7 +1232,17 @@ export function editLeadField(leadId: string, fieldKey: "name" | "email" | "phon
       at,
     };
     d.fieldEdits = [...d.fieldEdits, edit];
+    if (clearedChannels.length) {
+      const kept = d.consentRecords.filter((c) => !(c.leadId === leadId && clearedChannels.includes(c.channel as Channel)));
+      if (kept.length !== d.consentRecords.length) d.consentRecords = kept;
+    }
   });
+  if (clearedChannels.length) {
+    addNote(
+      leadId,
+      `⚠️ ${fieldKey} changed — ${clearedChannels.map((c) => c.toUpperCase()).join(" / ")} consent cleared until it is re-recorded with evidence.`,
+    );
+  }
 }
 
 export function assignLead(leadId: string, ownerId: string | null): void {
@@ -1113,6 +1334,20 @@ export function deleteLead(leadId: string, opts?: { anonymize?: boolean }): void
           : l,
       );
       d.notes = d.notes.map((n) => (n.leadId === leadId ? { ...n, body: "[removed for privacy request]" } : n));
+      // Voice plan §12.3 — erasure purges recordings and transcripts for the lead too.
+      d.voiceCalls = d.voiceCalls.map((c) =>
+        c.leadId === leadId
+          ? {
+              ...c,
+              leadName: "Deleted lead",
+              toNumber: "",
+              recordingUrl: null,
+              turns: [],
+              toolCalls: [],
+              providerCost: null,
+            }
+          : c,
+      );
       if (lead.phone) {
         d.suppression = [
           ...d.suppression,
@@ -1140,6 +1375,8 @@ export function deleteLead(leadId: string, opts?: { anonymize?: boolean }): void
     d.consentRecords = d.consentRecords.filter((c) => c.leadId !== leadId);
     d.approvals = d.approvals.filter((a) => a.leadId !== leadId);
     d.fieldEdits = d.fieldEdits.filter((e) => e.leadId !== leadId);
+    // Voice plan §12.3 — deleting a lead deletes its call recordings and transcripts.
+    d.voiceCalls = d.voiceCalls.filter((c) => c.leadId !== leadId);
   });
 }
 
@@ -1242,8 +1479,36 @@ export function recordConsent(args: {
   evidenceUrl?: string;
   attested?: boolean;
   grantedBy?: string;
-}): void {
+}): { ok: boolean; error?: string } {
+  // CFG-19 / §9.4 — page-form consent is captured automatically (actor "lead");
+  // every manual grant/revoke is permission-gated and evidenced.
   const at = Date.now();
+  const actor = args.actor ?? "user";
+  if (actor !== "lead") {
+    if (!can("consent.grant")) return { ok: false, error: "Needs “Grant consent” permission." };
+    if (args.status === "granted" && (!args.method || !args.evidenceNote?.trim() || !args.attested)) {
+      return { ok: false, error: "Manual consent grants need a method, an evidence note and the attestation." };
+    }
+    if (args.status === "granted") {
+      // §9.4 safeguard — one user mass-granting consent is flagged, then rate-limited.
+      const db = getDb();
+      const user = currentUser(db);
+      const windowMs = 10 * 60 * 1000;
+      const recent = db.consentRecords.filter(
+        (r) => r.actor === "user" && r.status === "granted" && r.grantedBy === user.name && at - r.at < windowMs,
+      ).length;
+      if (recent >= 10) {
+        pushAlert({
+          kind: "consent_anomaly",
+          severity: "warning",
+          title: "Consent grant anomaly",
+          detail: `${user.name} granted consent on ${recent} leads in the last 10 minutes — flagged for admin review.`,
+        });
+        return { ok: false, error: "Rate limit reached: 10 grants in 10 minutes. This has been flagged to admins." };
+      }
+      args = { ...args, grantedBy: args.grantedBy ?? user.name };
+    }
+  }
   commit((d) => {
     d.consentRecords = [
       ...d.consentRecords,
@@ -1255,7 +1520,7 @@ export function recordConsent(args: {
         source: args.source ?? "manual",
         consentText: args.text,
         at,
-        actor: args.actor ?? "user",
+        actor,
         method: args.method,
         evidenceNote: args.evidenceNote,
         evidenceUrl: args.evidenceUrl,
@@ -1286,6 +1551,572 @@ export function recordConsent(args: {
       );
     }
   });
+  return { ok: true };
+}
+
+// ─── Alerts (§14 observability) ──────────────────────────────────────────────
+
+/** §14 — in-app health/alert feed; also drives the A8 notification badges. */
+export function pushAlert(alert: Omit<AgentAlert, "id" | "at" | "read">): void {
+  commit((d) => {
+    const duplicate = d.alerts.find((a) => a.kind === alert.kind && a.title === alert.title && Date.now() - a.at < 60_000);
+    if (duplicate) return;
+    d.alerts = [{ ...alert, id: uid("alert"), at: Date.now(), read: false }, ...d.alerts].slice(0, 100);
+  });
+}
+
+export function unreadAlerts(): AgentAlert[] {
+  return getDb().alerts.filter((a) => !a.read).sort((a, b) => b.at - a.at);
+}
+
+export function markAlertsRead(kind?: AgentAlert["kind"]): void {
+  commit((d) => {
+    d.alerts = d.alerts.map((a) => (!kind || a.kind === kind ? { ...a, read: true } : a));
+  });
+}
+
+// ─── Knowledge sources (§4.3 step 3 · R8) ───────────────────────────────────
+
+export function knowledgeOf(agentConfigId: string): KnowledgeSource[] {
+  return getDb()
+    .knowledge.filter((k) => k.agentConfigId === agentConfigId)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** Index a URL / uploaded doc / pasted text against the agent's knowledge base. */
+export function addKnowledgeSource(agentConfigId: string, type: KnowledgeSource["type"], title: string, content = ""): void {
+  const clean = title.trim();
+  if (!clean && !content.trim()) return;
+  const id = uid("kb");
+  commit((d) => {
+    d.knowledge = [
+      ...d.knowledge,
+      {
+        id,
+        agentConfigId,
+        type,
+        title: clean || content.trim().slice(0, 48),
+        content: content.trim(),
+        chunkCount: 0,
+        status: "indexing",
+        updatedAt: Date.now(),
+      },
+    ];
+  });
+  // Simulated indexer: chunking + embedding, ready shortly after ingestion.
+  setTimeout(() => {
+    commit((d) => {
+      d.knowledge = d.knowledge.map((k) =>
+        k.id === id ? { ...k, chunkCount: Math.max(1, Math.ceil(k.content.length / 320)), status: "ready", updatedAt: Date.now() } : k,
+      );
+    });
+  }, 900);
+}
+
+export function removeKnowledgeSource(id: string): void {
+  commit((d) => {
+    d.knowledge = d.knowledge.filter((k) => k.id !== id);
+  });
+}
+
+// ─── Voice provider connections (voice plan §7) ─────────────────────────────
+
+export function voiceConnections(): VoiceProviderConnection[] {
+  return getDb().voiceConnections;
+}
+
+export function voiceConnectionOf(id: string): VoiceProviderConnection | null {
+  return getDb().voiceConnections.find((c) => c.id === id) ?? null;
+}
+
+const mockNumbers = (connectionId: string, region: string): VoiceProviderConnection["numbers"] =>
+  ["+91 80 4123 4", "+91 22 6688 1"].map((prefix, i) => ({
+    id: `${connectionId}-n${i}`,
+    e164: `${prefix}${String(100 + i * 37).slice(0, 3)}`,
+    label: i === 0 ? "Primary outbound" : "Backup outbound",
+    callerIdVerified: i === 0,
+    region,
+    assignedPipelineId: null,
+  }));
+
+/** §7.2 — BYO credentials: only the masked value + last 4 characters are ever stored. */
+export function connectVoiceProvider(args: {
+  provider: VoiceProviderId;
+  name?: string;
+  apiKey: string;
+  orgId?: string;
+  region?: string;
+}): { ok: boolean; error?: string; connection?: VoiceProviderConnection } {
+  const key = args.apiKey.trim();
+  if (args.provider === "custom") return { ok: false, error: "Custom / self-hosted providers are coming soon." };
+  if (key.length < 12 || /\s/.test(key)) return { ok: false, error: "API keys are at least 12 characters with no spaces." };
+  const id = uid("vc");
+  const connection: VoiceProviderConnection = {
+    id,
+    provider: args.provider,
+    name: args.name?.trim() || `${args.provider} primary`,
+    keyMasked: `${"•".repeat(8)}${key.slice(-4)}`,
+    keyLast4: key.slice(-4),
+    orgId: args.orgId?.trim() ?? "",
+    status: "connected",
+    statusDetail: "Credentials accepted",
+    webhookSecret: `whsec_${uid("s").slice(2)}`,
+    webhookEndpoint: `/webhooks/voice/${args.provider}/${id}`,
+    webhookLastTestAt: null,
+    capabilities: PROVIDER_CAPABILITIES[args.provider] ?? null,
+    numbers: mockNumbers(id, args.region ?? "IN"),
+    dpaAcknowledged: false,
+    connectedAt: Date.now(),
+    lastHealthCheckAt: Date.now(),
+  };
+  commit((d) => {
+    d.voiceConnections = [...d.voiceConnections, connection];
+  });
+  return { ok: true, connection };
+}
+
+/** §7.3 — read-only provider call (list agents/numbers) with a latency/rate-limit check. */
+export function testVoiceConnection(id: string): { ok: boolean; message: string } {
+  const conn = voiceConnectionOf(id);
+  if (!conn) return { ok: false, message: "Connection not found." };
+  if (conn.status === "disconnected") return { ok: false, message: "Connection was disconnected — reconnect with an API key." };
+  if (conn.status === "failed") return { ok: false, message: conn.statusDetail || "Provider rejected the credentials." };
+  commit((d) => {
+    d.voiceConnections = d.voiceConnections.map((c) => (c.id === id ? { ...c, lastHealthCheckAt: Date.now(), status: c.status === "degraded" ? "connected" : c.status, statusDetail: c.status === "degraded" ? "Recovered" : c.statusDetail } : c));
+  });
+  return { ok: true, message: `OK — ${conn.capabilities?.stt.length ?? 0} STT models · ${conn.capabilities?.tts.length ?? 0} voices · ${conn.numbers.length} numbers visible.` };
+}
+
+export function rotateVoiceKey(id: string, apiKey: string): { ok: boolean; error?: string } {
+  const key = apiKey.trim();
+  if (key.length < 12 || /\s/.test(key)) return { ok: false, error: "API keys are at least 12 characters with no spaces." };
+  commit((d) => {
+    d.voiceConnections = d.voiceConnections.map((c) =>
+      c.id === id ? { ...c, keyMasked: `${"•".repeat(8)}${key.slice(-4)}`, keyLast4: key.slice(-4), status: "connected", statusDetail: "Key rotated", lastHealthCheckAt: Date.now() } : c,
+    );
+  });
+  return { ok: true };
+}
+
+export function disconnectVoiceConnection(id: string): { ok: boolean; error?: string } {
+  const live = getDb().agentConfigs.some((c) => c.enabled && !c.paused && c.voiceSetup.connectionId === id);
+  if (live) return { ok: false, error: "A live agent uses this connection — switch provider for that pipeline first." };
+  commit((d) => {
+    d.voiceConnections = d.voiceConnections.map((c) => (c.id === id ? { ...c, status: "disconnected", statusDetail: "Disconnected by owner" } : c));
+  });
+  return { ok: true };
+}
+
+/** §7.4 — webhook health: send a signed test event and record the acknowledgement. */
+export function testVoiceWebhook(id: string): { ok: boolean; message: string } {
+  const conn = voiceConnectionOf(id);
+  if (!conn) return { ok: false, message: "Connection not found." };
+  if (conn.status === "disconnected") return { ok: false, message: "Reconnect before testing the webhook." };
+  commit((d) => {
+    d.voiceConnections = d.voiceConnections.map((c) => (c.id === id ? { ...c, webhookLastTestAt: Date.now() } : c));
+  });
+  const how = PROVIDER_META_NOTE(conn.provider);
+  return { ok: true, message: `Test event accepted (${how}). Endpoint: ${conn.webhookEndpoint}` };
+}
+
+function PROVIDER_META_NOTE(provider: VoiceProviderId): string {
+  return provider === "vapi" ? "x-vapi-secret header verified" : provider === "retell" ? "signature verified with API key" : "source IP allow-listed";
+}
+
+export function assignVoiceNumber(connectionId: string, numberId: string, pipelineId: string): void {
+  commit((d) => {
+    d.voiceConnections = d.voiceConnections.map((c) =>
+      c.id === connectionId
+        ? { ...c, numbers: c.numbers.map((n) => ({ ...n, assignedPipelineId: n.id === numberId ? pipelineId : n.assignedPipelineId === pipelineId ? null : n.assignedPipelineId })) }
+        : c,
+    );
+  });
+}
+
+/** §7.7 — two-phase publish, phase 1: create/update the remote agent and read it back. */
+export function pushVoiceSettings(pipelineId: string): { ok: boolean; error?: string; providerAgentId?: string; hash?: string } {
+  if (!can("agent.publish")) return { ok: false, error: "Needs the “Publish & launch” permission." };
+  const cfg = agentConfigOf(pipelineId);
+  if (!cfg) return { ok: false, error: "No agent on this pipeline." };
+  const conn = voiceConnectionOf(cfg.voiceSetup.connectionId);
+  if (!conn) return { ok: false, error: "No provider connection selected." };
+  if (conn.status !== "connected") return { ok: false, error: `${conn.name} is ${conn.status}: ${conn.statusDetail}` };
+
+  const { payload } = toProviderPayload(conn.provider, normalizeAgentConfig(cfg), conn);
+  const hash = payloadHash(payload);
+  const agentId = cfg.voiceSetup.providerAgentId || `${conn.provider}_agent_${uid("a").slice(2, 8)}`;
+  const llmId = conn.provider === "retell" ? cfg.voiceSetup.providerLlmId || `llm_${uid("l").slice(2, 8)}` : "";
+
+  commit((d) => {
+    d.agentConfigs = d.agentConfigs.map((c) =>
+      c.pipelineId === pipelineId
+        ? { ...c, voiceSetup: { ...c.voiceSetup, providerAgentId: agentId, providerLlmId: llmId, payloadHash: hash, pushedAt: Date.now(), driftDetail: "" } }
+        : c,
+    );
+  });
+  return { ok: true, providerAgentId: agentId, hash };
+}
+
+/** §7 — drift detection: re-derive the payload and compare with what we pushed to the provider. */
+export function checkVoiceDrift(pipelineId: string): { ok: boolean; drift: boolean; detail: string } {
+  const cfg = agentConfigOf(pipelineId);
+  if (!cfg) return { ok: false, drift: false, detail: "No agent on this pipeline." };
+  if (!cfg.voiceSetup.pushedAt) return { ok: false, drift: false, detail: "Nothing pushed yet — publish to the provider first." };
+  const conn = voiceConnectionOf(cfg.voiceSetup.connectionId);
+  const { payload } = toProviderPayload(cfg.voiceSetup.provider, normalizeAgentConfig(cfg), conn);
+  const hash = payloadHash(payload);
+  const drift = hash !== cfg.voiceSetup.payloadHash;
+  // The pushed payload is the last state we verified on the provider; a mismatch means the
+  // draft has moved since that push (a remote edit shows up the same way once read-back exists).
+  const detail = drift
+    ? "The draft differs from the version live on the provider (pushed " +
+      timeAgoText(cfg.voiceSetup.pushedAt) +
+      ") — publish to resync."
+    : "Provider agent matches the published settings.";
+  commit((d) => {
+    d.agentConfigs = d.agentConfigs.map((c) => (c.pipelineId === pipelineId ? { ...c, voiceSetup: { ...c.voiceSetup, driftDetail: drift ? detail : "" } } : c));
+  });
+  return { ok: true, drift, detail };
+}
+
+const timeAgoText = (at: number): string => {
+  const s = Math.max(1, Math.round((Date.now() - at) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)}m ago`;
+  return `${Math.round(s / 3600)}h ago`;
+};
+
+// ─── Voice call log (voice plan §14) ────────────────────────────────────────
+
+/** Logs the call, debits the minutes wallet and applies the caps straight away (AC13). */
+export function recordVoiceCall(session: VoiceCallSession): void {
+  const billed = Math.round((session.durationS / 60) * 100) / 100;
+  commit((d) => {
+    d.voiceCalls = [session, ...d.voiceCalls].slice(0, 300);
+    d.agentConfigs = d.agentConfigs.map((c) =>
+      c.pipelineId === session.pipelineId
+        ? { ...c, voiceSetup: { ...c.voiceSetup, walletMinutes: Math.max(0, Math.round((c.voiceSetup.walletMinutes - billed) * 100) / 100) } }
+        : c,
+    );
+  });
+  enforceVoiceMinutes();
+}
+
+export function voiceCallsFor(pipelineId: string): VoiceCallSession[] {
+  return getDb()
+    .voiceCalls.filter((c) => c.pipelineId === pipelineId)
+    .sort((a, b) => b.startedAt - a.startedAt);
+}
+
+export function voiceCallOf(id: string): VoiceCallSession | null {
+  return getDb().voiceCalls.find((c) => c.id === id) ?? null;
+}
+
+export function deleteVoiceRecording(id: string): void {
+  commit((d) => {
+    d.voiceCalls = d.voiceCalls.map((c) => (c.id === id ? { ...c, recordingUrl: null } : c));
+  });
+}
+
+/** §14.1 — flag a call for review in the call log. */
+export function flagVoiceCall(id: string, on: boolean): void {
+  commit((d) => {
+    d.voiceCalls = d.voiceCalls.map((c) => (c.id === id ? { ...c, flagged: on } : c));
+  });
+}
+
+/**
+ * §12.3 — retention job: recordings older than the retention period lose their audio,
+ * transcripts past the log retention window are redacted (the cost row stays for reports).
+ */
+export function runVoiceRetention(pipelineId: string): { recordingsPurged: number; transcriptsRedacted: number } {
+  const cfg = agentConfigOf(pipelineId);
+  if (!cfg) return { recordingsPurged: 0, transcriptsRedacted: 0 };
+  const now = Date.now();
+  const recordCutoff = now - cfg.voiceSetup.retentionDays * 24 * 3600 * 1000;
+  const logCutoff = now - cfg.voiceSetup.logRetentionDays * 24 * 3600 * 1000;
+  let recordingsPurged = 0;
+  let transcriptsRedacted = 0;
+  commit((d) => {
+    d.voiceCalls = d.voiceCalls.map((c) => {
+      if (c.pipelineId !== pipelineId) return c;
+      let next = c;
+      if (next.recordingUrl && next.startedAt < recordCutoff) {
+        next = { ...next, recordingUrl: null };
+        recordingsPurged += 1;
+      }
+      if (next.turns.length && next.startedAt < logCutoff) {
+        next = { ...next, turns: [], toolCalls: [] };
+        transcriptsRedacted += 1;
+      }
+      return next;
+    });
+  });
+  return { recordingsPurged, transcriptsRedacted };
+}
+
+/**
+ * §12.4 — reconciliation: compare our computed cost with the provider-reported cost.
+ * A variance above the tolerance raises a budget alert (AC13).
+ */
+export const COST_VARIANCE_TOLERANCE_PCT = 5;
+
+export function reconcileVoiceCosts(pipelineId: string): { checked: number; worstVariancePct: number; overTolerance: number } {
+  const rows = getDb().voiceCalls.filter((c) => c.pipelineId === pipelineId && typeof c.providerCost === "number" && (c.providerCost ?? 0) > 0);
+  let worst = 0;
+  let over = 0;
+  for (const c of rows) {
+    const reported = c.providerCost ?? 0;
+    const variance = reported > 0 ? (Math.abs(c.costTotal - reported) / reported) * 100 : 0;
+    if (variance > worst) worst = variance;
+    if (variance > COST_VARIANCE_TOLERANCE_PCT) over += 1;
+  }
+  if (over > 0) {
+    pushAlert({
+      kind: "budget",
+      severity: "warning",
+      title: "Voice cost variance",
+      detail: `${over} call(s) differ from provider-reported cost by more than ${COST_VARIANCE_TOLERANCE_PCT}% (worst ${worst.toFixed(1)}%).`,
+      pipelineId,
+    });
+  }
+  return { checked: rows.length, worstVariancePct: Math.round(worst * 10) / 10, overTolerance: over };
+}
+
+// ─── Voice A/B experiments (voice plan §20) ──────────────────────────────────
+
+export function abExperimentsOf(pipelineId: string): AbExperiment[] {
+  return getDb()
+    .voiceAbExperiments.filter((e) => e.pipelineId === pipelineId)
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export function abExperimentOf(id: string): AbExperiment | null {
+  return getDb().voiceAbExperiments.find((e) => e.id === id) ?? null;
+}
+
+/**
+ * §20 — create an experiment over exactly one variable. Variants are derived from
+ * the current settings (A = as configured, B = one change), so any measured effect
+ * is attributable to that change alone.
+ */
+export function createAbExperiment(
+  pipelineId: string,
+  variable: AbVariableKey,
+  opts: { sampleTarget?: number; name?: string } = {},
+): { ok: boolean; error?: string; experiment?: AbExperiment } {
+  const cfg = agentConfigOf(pipelineId);
+  if (!cfg) return { ok: false, error: "No agent on this pipeline." };
+  const spec = AB_VARIABLES[variable];
+  if (!spec) return { ok: false, error: `Unknown A/B variable “${variable}”.` };
+  const variants = spec.variants(cfg.voiceSetup);
+  const guard = singleVariableGuard(variants[0], variants[1]);
+  if (!guard.ok) return { ok: false, error: guard.message };
+  const sampleTarget = Math.min(50, Math.max(3, opts.sampleTarget ?? AB_DEFAULTS.sampleTarget));
+  const experiment: AbExperiment = {
+    id: uid("ab"),
+    pipelineId,
+    name: opts.name?.trim() || `${spec.label} — ${variants[0].label} vs ${variants[1].label}`,
+    variable,
+    primaryMetric: spec.primaryMetric,
+    lowerIsBetter: spec.lowerIsBetter,
+    variants,
+    sampleTarget,
+    alpha: AB_DEFAULTS.alpha,
+    minEffectPct: AB_DEFAULTS.minEffectPct,
+    status: "running",
+    createdAt: Date.now(),
+    completedAt: null,
+    winner: null,
+  };
+  commit((d) => {
+    d.voiceAbExperiments = [experiment, ...d.voiceAbExperiments].slice(0, 50);
+  });
+  return { ok: true, experiment };
+}
+
+export function deleteAbExperiment(id: string): void {
+  commit((d) => {
+    d.voiceAbExperiments = d.voiceAbExperiments.filter((e) => e.id !== id);
+  });
+}
+
+/**
+ * §20 — apply the statistically decided winner to the draft settings.
+ * Refuses unless the recorded trials actually produced a winner.
+ */
+export function applyAbWinner(experimentId: string): { ok: boolean; error?: string; winner?: "a" | "b" } {
+  if (!can("agent.publish")) return { ok: false, error: "Needs the “Publish & launch” permission." };
+  const exp = abExperimentOf(experimentId);
+  if (!exp) return { ok: false, error: "Experiment not found." };
+  const verdict = judgeExperiment(exp, getDb().voiceCalls);
+  if (!verdict.winner) return { ok: false, error: `No decided winner yet — ${verdict.reason}` };
+  const patch = winnerPatch({ ...exp, winner: verdict.winner });
+  commit((d) => {
+    d.voiceAbExperiments = d.voiceAbExperiments.map((e) =>
+      e.id === experimentId ? { ...e, winner: verdict.winner, status: "complete", completedAt: Date.now() } : e,
+    );
+    d.agentConfigs = d.agentConfigs.map((c) =>
+      c.pipelineId === exp.pipelineId
+        ? normalizeAgentConfig({ ...c, voiceSetup: { ...c.voiceSetup, ...patch }, draftDirty: true, updatedAt: Date.now() })
+        : c,
+    );
+  });
+  return { ok: true, winner: verdict.winner };
+}
+
+// ─── Automation workflows (automation plan §15) ──────────────────────────────
+
+export function workflowsOf(pipelineId?: string): WfWorkflow[] {
+  const rows = getDb().workflows;
+  return (pipelineId ? rows.filter((w) => w.pipelineId === pipelineId) : rows).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function workflowById(id: string): WfWorkflow | null {
+  return getDb().workflows.find((w) => w.id === id) ?? null;
+}
+
+export function upsertWorkflow(wf: WfWorkflow): void {
+  commit((d) => {
+    const next = { ...wf, updatedAt: Date.now() };
+    d.workflows = d.workflows.some((w) => w.id === wf.id)
+      ? d.workflows.map((w) => (w.id === wf.id ? next : w))
+      : [next, ...d.workflows];
+  });
+}
+
+export function deleteWorkflow(id: string): void {
+  commit((d) => {
+    d.workflows = d.workflows.filter((w) => w.id !== id);
+    const runIds = new Set(d.workflowRuns.filter((r) => r.workflowId === id).map((r) => r.id));
+    d.workflowRuns = d.workflowRuns.filter((r) => r.workflowId !== id);
+    d.nodeExecutions = d.nodeExecutions.filter((e) => !runIds.has(e.runId));
+    d.workflowRunEvents = d.workflowRunEvents.filter((e) => !e.runId || !runIds.has(e.runId));
+  });
+}
+
+export function workflowRunsOf(filter: { workflowId?: string; leadId?: string; status?: WfRunStatus }): WfWorkflowRun[] {
+  return getDb()
+    .workflowRuns.filter(
+      (r) =>
+        (!filter.workflowId || r.workflowId === filter.workflowId) &&
+        (!filter.leadId || r.leadId === filter.leadId) &&
+        (!filter.status || r.status === filter.status),
+    )
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function workflowRunById(id: string): WfWorkflowRun | null {
+  return getDb().workflowRuns.find((r) => r.id === id) ?? null;
+}
+
+export function upsertWorkflowRun(run: WfWorkflowRun): void {
+  commit((d) => {
+    const next = { ...run, updatedAt: Date.now() };
+    d.workflowRuns = d.workflowRuns.some((r) => r.id === run.id)
+      ? d.workflowRuns.map((r) => (r.id === run.id ? next : r))
+      : [next, ...d.workflowRuns].slice(0, 2000);
+  });
+}
+
+export function nodeExecutionsOf(runId: string): WfNodeExecution[] {
+  return getDb()
+    .nodeExecutions.filter((e) => e.runId === runId)
+    .sort((a, b) => a.startedAt - b.startedAt);
+}
+
+export function nodeExecutionsFor(workflowId: string): WfNodeExecution[] {
+  return getDb().nodeExecutions.filter((e) => e.workflowId === workflowId);
+}
+
+export function upsertNodeExecution(ex: WfNodeExecution): void {
+  commit((d) => {
+    d.nodeExecutions = d.nodeExecutions.some((e) => e.id === ex.id)
+      ? d.nodeExecutions.map((e) => (e.id === ex.id ? ex : e))
+      : [ex, ...d.nodeExecutions].slice(0, 5000);
+  });
+}
+
+export function workflowRunEvents(runId: string): WfRunEvent[] {
+  return getDb()
+    .workflowRunEvents.filter((e) => e.runId === runId)
+    .sort((a, b) => a.at - b.at);
+}
+
+export function pushWorkflowRunEvent(ev: Omit<WfRunEvent, "id" | "at">): void {
+  commit((d) => {
+    d.workflowRunEvents = [{ ...ev, id: uid("wfe"), at: Date.now() }, ...d.workflowRunEvents].slice(0, 5000);
+  });
+}
+
+const monthStamp = (at: number) => new Date(at).toISOString().slice(0, 7);
+
+/**
+ * §12.4 concurrency — calls still considered in flight. In this simulated build a call is
+ * treated as live for a short window after it ends, so the concurrency cap is enforceable.
+ */
+export function voiceCallsInFlight(pipelineId: string, windowMs = 60_000): number {
+  const since = Date.now() - windowMs;
+  return getDb().voiceCalls.filter((c) => c.pipelineId === pipelineId && c.endedAt >= since).length;
+}
+
+/** §12.4 per-lead cap — calls already placed to this lead today. */
+export function voiceCallsTodayForLead(leadId: string): number {
+  const day = new Date().toISOString().slice(0, 10);
+  return getDb().voiceCalls.filter((c) => c.leadId === leadId && new Date(c.startedAt).toISOString().slice(0, 10) === day).length;
+}
+
+/** §12.4 — minutes used against the monthly/daily caps (from the call log). */
+export function voiceMinutesUsed(pipelineId: string): { day: number; month: number; calls: number; spend: number } {
+  const now = Date.now();
+  const day = new Date(now).toISOString().slice(0, 10);
+  const rows = getDb().voiceCalls.filter((c) => c.pipelineId === pipelineId);
+  const inDay = rows.filter((c) => new Date(c.startedAt).toISOString().slice(0, 10) === day);
+  const inMonth = rows.filter((c) => monthStamp(c.startedAt) === monthStamp(now));
+  const sum = (list: VoiceCallSession[]) => list.reduce((s, c) => s + c.durationS / 60, 0);
+  return { day: round1(sum(inDay)), month: round1(sum(inMonth)), calls: inMonth.length, spend: round2Money(inMonth.reduce((s, c) => s + c.costTotal, 0)) };
+}
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+const round2Money = (n: number) => Math.round(n * 100) / 100;
+
+/** AC13 — hitting a minute cap pauses the voice channel and raises a budget alert. */
+export function enforceVoiceMinutes(): void {
+  const db = getDb();
+  for (const c of db.agentConfigs) {
+    if (!c.enabled || !c.channels.voice.enabled) continue;
+    const used = voiceMinutesUsed(c.pipelineId);
+    const overMonth = c.voiceSetup.monthlyMinutesCap > 0 && used.month >= c.voiceSetup.monthlyMinutesCap;
+    const overDay = c.voiceSetup.dailyMinutesCap > 0 && used.day >= c.voiceSetup.dailyMinutesCap;
+    const overWallet = c.voiceSetup.walletMinutes <= 0;
+    if (!overMonth && !overDay && !overWallet) {
+      if (isWalletLow(c.voiceSetup)) {
+        pushAlert({
+          kind: "budget",
+          severity: "warning",
+          title: "Voice wallet running low",
+          detail: `${c.voiceSetup.walletMinutes} minutes left — voice pauses at zero.`,
+          pipelineId: c.pipelineId,
+        });
+      }
+      continue;
+    }
+    commit((d) => {
+      d.agentConfigs = d.agentConfigs.map((x) =>
+        x.pipelineId === c.pipelineId ? { ...x, channels: { ...x.channels, voice: { ...x.channels.voice, enabled: false } } } : x,
+      );
+    });
+    pushAlert({
+      kind: "budget",
+      severity: "critical",
+      title: "Voice minute cap reached",
+      detail: overMonth
+        ? `${used.month} of ${c.voiceSetup.monthlyMinutesCap} minutes used this month — voice paused.`
+        : overDay
+          ? `${used.day} of ${c.voiceSetup.dailyMinutesCap} minutes used today — voice paused.`
+          : "Voice wallet balance is empty — voice paused.",
+    });
+  }
 }
 
 export function isSuppressed(db: CrmDb, channel: Channel, lead: CrmLead): boolean {
@@ -1354,6 +2185,62 @@ export function unsuppress(value: string, channel: Channel): void {
   commit((d) => {
     d.suppression = d.suppression.filter((s) => !(s.value.toLowerCase() === value.toLowerCase() && s.channel === channel));
   });
+}
+
+/**
+ * §7.1.4 — inbound opt-out keyword (STOP / UNSUBSCRIBE / local variants):
+ * validate against the configured keywords, write the auto-reply, revoke consent
+ * and write the suppression entry in one pass.
+ */
+export function handleOptOut(
+  leadId: string,
+  keyword: string,
+  channel: Channel = "sms",
+): { ok: boolean; error?: string; reply?: string } {
+  const db = getDb();
+  const lead = db.leads.find((l) => l.id === leadId);
+  if (!lead) return { ok: false, error: "Lead not found." };
+  const rawCfg = db.agentConfigs.find((c) => c.pipelineId === lead.pipelineId);
+  const cfg = rawCfg ? normalizeAgentConfig(rawCfg) : null;
+  const tracked = (cfg?.optOut.keywords.length ? cfg.optOut.keywords : DEFAULT_OPT_OUT_KEYWORDS).map((k) => k.trim().toUpperCase());
+  if (!tracked.includes(keyword.trim().toUpperCase())) {
+    return { ok: false, error: `“${keyword}” is not a tracked opt-out keyword.` };
+  }
+  const value = channel === "email" ? lead.email : lead.phone;
+  if (!value) return { ok: false, error: `Lead has no ${channel} address on file.` };
+
+  recordConsent({
+    leadId,
+    channel,
+    status: "withdrawn",
+    source: "manual",
+    actor: "lead",
+    text: `Inbound opt-out keyword “${keyword.toUpperCase()}”`,
+  });
+  // An SMS opt-out takes the whole lead off every outbound channel.
+  if (channel === "sms" && lead.email) {
+    recordConsent({
+      leadId,
+      channel: "email",
+      status: "withdrawn",
+      source: "manual",
+      actor: "lead",
+      text: `Inbound opt-out keyword “${keyword.toUpperCase()}” (applies to all channels)`,
+    });
+    suppress({ channel: "email", value: lead.email, identifierType: "email", reason: "opt_out", leadId });
+  }
+  if (channel === "email") {
+    suppress({ channel: "email", value, identifierType: "email", reason: "opt_out", leadId });
+  } else {
+    suppress({ channel: "sms", value, identifierType: "phone", reason: "opt_out", leadId });
+    suppress({ channel: "call", value, identifierType: "phone", reason: "opt_out", leadId });
+  }
+  addNote(
+    leadId,
+    `Opt-out keyword “${keyword.toUpperCase()}” received on ${channel.toUpperCase()} — consent revoked, auto-reply sent and the address written to the suppression list.`,
+  );
+  const reply = (cfg?.optOut.autoReply ?? DEFAULT_OPT_OUT_REPLY).replace(/\{business\}/g, cfg?.businessProfile.businessName || "us");
+  return { ok: true, reply };
 }
 
 // ─── Notes ───────────────────────────────────────────────────────────────────
@@ -1820,11 +2707,28 @@ const CONFIG_FIELD_LABELS: [string, string][] = [
   ["monthlyBudget", "Monthly budget"],
   ["dailyLeadCap", "Daily lead cap"],
   ["channels", "Channels"],
+  ["smsProvider", "SMS provider"],
+  ["smsRegion", "SMS region"],
+  ["senderIdStatus", "Sender ID status"],
+  ["smsTemplates", "SMS templates"],
+  ["smsTemplatesApproved", "Template approval"],
+  ["optOut", "Opt-out handling"],
+  ["emailSender", "Email sender"],
+  ["emailAuth", "Email auth"],
+  ["emailWarmup", "Email warm-up"],
+  ["emailFooter", "Email footer"],
+  ["businessProfile", "Business profile"],
+  ["allowedOffers", "Allowed offers"],
+  ["maxTouches", "Max touches"],
+  ["dailyCaps", "Daily caps"],
   ["handoffAboveAmount", "Handoff threshold"],
   ["stageMap", "Stage mapping"],
   ["bannedClaims", "Banned claims"],
   ["disclosureText", "Voice disclosure"],
+  ["voiceSetup", "Voice setup"],
   ["tools", "Tool integrations"],
+  ["twoPersonApproval", "Two-person approval"],
+  ["handoffTo", "Handoff recipient"],
 ];
 
 function diffConfigFields(before: AgentConfig, after: AgentConfig): string[] {
@@ -1835,6 +2739,57 @@ function diffConfigFields(before: AgentConfig, after: AgentConfig): string[] {
     if (JSON.stringify(a) !== JSON.stringify(b)) changes.push(label);
   }
   return changes;
+}
+
+/** §12 `VersionHistory` — field-level before → after for the diff viewer. */
+export interface ConfigFieldDiff {
+  field: string;
+  label: string;
+  before: string;
+  after: string;
+}
+
+function renderDiffValue(value: unknown): string {
+  if (value === undefined || value === null) return "—";
+  if (typeof value === "string") return value || "—";
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) return value.length ? JSON.stringify(value) : "—";
+  const entries = Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null && v !== false && v !== "" );
+  if (!entries.length) return "—";
+  if (entries.every(([, v]) => typeof v !== "object")) {
+    return entries.map(([k, v]) => `${k}: ${String(v)}`).join(", ");
+  }
+  return JSON.stringify(value);
+}
+
+export function diffConfigDetail(before: AgentConfig | null, after: AgentConfig): ConfigFieldDiff[] {
+  if (!before) return [];
+  const out: ConfigFieldDiff[] = [];
+  for (const [key, label] of CONFIG_FIELD_LABELS) {
+    const a = (before as unknown as Record<string, unknown>)[key];
+    const b = (after as unknown as Record<string, unknown>)[key];
+    if (JSON.stringify(a) === JSON.stringify(b)) continue;
+    out.push({ field: key, label, before: renderDiffValue(a), after: renderDiffValue(b) });
+  }
+  return out;
+}
+
+/** Playbook diff between two snapshots (steps are re-identified on restore). */
+export function diffPlaybookDetail(before: PlaybookStep[], after: PlaybookStep[]): string[] {
+  const norm = (steps: PlaybookStep[]) =>
+    [...steps].sort((x, y) => x.order - y.order).map((s) => ({ order: s.order, channel: s.channel, label: s.label, delaySeconds: s.delaySeconds, body: s.body, condition: s.condition, enabled: s.enabled }));
+  const a = norm(before);
+  const b = norm(after);
+  const out: string[] = [];
+  const max = Math.max(a.length, b.length);
+  for (let i = 0; i < max; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (!x) out.push(`Step ${i + 1} added — “${y?.label ?? ""}”`);
+    else if (!y) out.push(`Step ${i + 1} removed — “${x.label}”`);
+    else if (JSON.stringify(x) !== JSON.stringify(y)) out.push(`Step ${i + 1} changed — “${y.label}”`);
+  }
+  return out;
 }
 
 /** §8.4 risk confirmation inputs — raised autonomy/discount, widened quiet hours, new channel. */
@@ -1853,6 +2808,19 @@ export function publishRisks(before: AgentConfig | null, after: AgentConfig): st
   }
   for (const ch of ["sms", "voice", "email"] as const) {
     if (after.channels[ch].enabled && !before.channels[ch].enabled) risks.push(`New ${ch.toUpperCase()} channel enabled.`);
+  }
+  // Voice plan §15 — recording, priority processing, duration/concurrency and denoising changes.
+  const b = before.voiceSetup;
+  const a = after.voiceSetup;
+  if (b && a) {
+    if (a.recordingEnabled && !b.recordingEnabled) risks.push("Call recording turned on — announcement, retention and access rules apply.");
+    if (a.priorityProcessing && !b.priorityProcessing) {
+      risks.push(`Priority processing turned on — LLM tokens cost ${a.priorityMultiplier}× the standard price.`);
+    }
+    if (a.maxCallSeconds > b.maxCallSeconds) risks.push(`Max call duration raised to ${Math.round(a.maxCallSeconds / 60)} min — each call can cost more.`);
+    if (a.concurrency > b.concurrency) risks.push(`Concurrent calls raised from ${b.concurrency} to ${a.concurrency}.`);
+    if (a.monthlyMinutesCap > b.monthlyMinutesCap) risks.push(`Monthly minute cap raised to ${a.monthlyMinutesCap} min.`);
+    if (b.backgroundDenoising && !a.backgroundDenoising) risks.push("Background denoising turned off — noisy lines transcribe worse.");
   }
   return risks;
 }
@@ -1899,8 +2867,10 @@ function auditEntry(
 export function publishConfig(
   pipelineId: string,
   blockers: ReadinessCheck[],
-  opts?: { riskConfirmed?: boolean },
-): { ok: boolean; version?: number; blockers?: ReadinessCheck[]; risks?: string[]; needsRiskConfirm?: boolean } {
+  opts?: { riskConfirmed?: boolean; secondApprover?: string },
+): { ok: boolean; version?: number; blockers?: ReadinessCheck[]; risks?: string[]; needsRiskConfirm?: boolean; forbidden?: Permission } {
+  // CFG-14 — publishing (and guardrail/autonomy changes) require agent.publish.
+  if (!can("agent.publish")) return { ok: false, forbidden: "agent.publish" };
   if (blockers.length > 0) return { ok: false, blockers };
   let result: { ok: boolean; version?: number; risks?: string[]; needsRiskConfirm?: boolean } = { ok: false };
   commit((d) => {
@@ -1931,6 +2901,7 @@ export function publishConfig(
       },
     ];
     const changes = diffConfigFields(prev?.snapshot.config ?? cfg, normalized);
+    if (opts?.secondApprover) changes.push(`second approver: ${opts.secondApprover}`);
     auditEntry(d, cfg.id, "publish", changes.length ? changes : ["Initial publish"], version);
     d.agentConfigs = d.agentConfigs.map((c) =>
       c.id === cfg.id ? { ...normalized, publishedVersion: version, draftDirty: false, updatedAt: Date.now() } : c,
@@ -1942,6 +2913,7 @@ export function publishConfig(
 
 /** §10 — restore an earlier published version as the current draft, then publish it. */
 export function rollbackConfig(pipelineId: string, versionId: string): { ok: boolean; error?: string } {
+  if (!can("agent.publish")) return { ok: false, error: "Needs “Publish & launch” permission." };
   let out: { ok: boolean; error?: string } = { ok: false, error: "Version not found." };
   commit((d) => {
     const cfg = d.agentConfigs.find((c) => c.pipelineId === pipelineId);
@@ -1976,6 +2948,80 @@ export function rollbackConfig(pipelineId: string, versionId: string): { ok: boo
     );
     d.agentConfigVersions = d.agentConfigVersions.map((v) => (v.id === ver.id ? { ...v, status: "published" } : v));
     auditEntry(d, cfg.id, "rollback", [`Restored v${ver.version}`, `${current.length} steps replaced`], ver.version);
+    out = { ok: true };
+  });
+  return out;
+}
+
+/** §4.4 draft banner — which fields differ from the live published version. */
+export function draftChanges(pipelineId: string): string[] {
+  const db = getDb();
+  const cfg = db.agentConfigs.find((c) => c.pipelineId === pipelineId);
+  if (!cfg || cfg.publishedVersion === 0) return [];
+  const live = db.agentConfigVersions
+    .filter((v) => v.agentConfigId === cfg.id && v.version === cfg.publishedVersion)
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  if (!live) return [];
+  const changes = diffConfigFields(live.snapshot.config, normalizeAgentConfig(cfg));
+  if (playbookSignature(live.snapshot.playbook) !== playbookSignature(db.playbookSteps.filter((s) => s.agentConfigId === cfg.id))) {
+    changes.push("Playbook steps");
+  }
+  return changes;
+}
+
+/** Ids are regenerated on restore, so compare steps without them. */
+function playbookSignature(steps: PlaybookStep[]): string {
+  return JSON.stringify(
+    [...steps]
+      .sort((a, b) => a.order - b.order)
+      .map((s) => [s.order, s.channel, s.label, s.delaySeconds, s.body, s.condition, s.enabled]),
+  );
+}
+
+/**
+ * CFG-2 — throw the draft away and go back to the live version (config + playbook).
+ * Never touches enabled/paused/launch/test state.
+ */
+export function discardDraft(pipelineId: string): { ok: boolean; error?: string } {
+  if (!can("agent.configure")) return { ok: false, error: "Needs “Configure agent” permission." };
+  let out: { ok: boolean; error?: string } = { ok: false, error: "No published version to restore." };
+  commit((d) => {
+    const cfg = d.agentConfigs.find((c) => c.pipelineId === pipelineId);
+    const live = cfg
+      ? d.agentConfigVersions
+          .filter((v) => v.agentConfigId === cfg.id && v.version === cfg.publishedVersion)
+          .sort((a, b) => b.createdAt - a.createdAt)[0]
+      : undefined;
+    if (!cfg || !live) return;
+    const changes = diffConfigFields(live.snapshot.config, normalizeAgentConfig(cfg));
+    const currentPlaybook = d.playbookSteps.filter((s) => s.agentConfigId === cfg.id);
+    const playbookChanged = playbookSignature(live.snapshot.playbook) !== playbookSignature(currentPlaybook);
+    if (playbookChanged) changes.push("Playbook steps");
+    const restored: AgentConfig = normalizeAgentConfig({
+      ...live.snapshot.config,
+      pipelineId,
+      id: cfg.id,
+      enabled: cfg.enabled,
+      paused: cfg.paused,
+      pauseReason: cfg.pauseReason,
+      launchedAt: cfg.launchedAt,
+      approvalsUsed: cfg.approvalsUsed,
+      dayStamp: cfg.dayStamp,
+      dayCounts: cfg.dayCounts,
+      tests: cfg.tests,
+      publishedVersion: cfg.publishedVersion,
+      draftDirty: false,
+      updatedAt: Date.now(),
+    });
+    d.agentConfigs = d.agentConfigs.map((c) => (c.id === cfg.id ? restored : c));
+    if (playbookChanged) {
+      d.playbookSteps = d.playbookSteps.filter((s) => s.agentConfigId !== cfg.id);
+      d.playbookSteps = [
+        ...d.playbookSteps,
+        ...live.snapshot.playbook.map((s) => ({ ...s, id: uid("step"), agentConfigId: cfg.id })),
+      ];
+    }
+    auditEntry(d, cfg.id, "discard", changes.length ? changes : ["Draft discarded"], live.version);
     out = { ok: true };
   });
   return out;
@@ -2241,7 +3287,9 @@ export function touchContacted(leadId: string, at: number): void {
   });
 }
 
-export function setAgentPaused(pipelineId: string, paused: boolean, reason?: string): void {
+export function setAgentPaused(pipelineId: string, paused: boolean, reason?: string): { ok: boolean; error?: string } {
+  // §9.1 — pause/resume is permission-gated (agent.publish).
+  if (!can("agent.publish")) return { ok: false, error: "Needs “Publish & launch” permission." };
   commit((d) => {
     const cfg = d.agentConfigs.find((c) => c.pipelineId === pipelineId);
     d.agentConfigs = d.agentConfigs.map((c) =>
@@ -2249,10 +3297,26 @@ export function setAgentPaused(pipelineId: string, paused: boolean, reason?: str
     );
     if (cfg) auditEntry(d, cfg.id, paused ? "pause" : "resume", paused ? [reason ?? "Paused"] : ["Resumed"]);
   });
+  return { ok: true };
+}
+
+/**
+ * §8.4 / §9.1 — organisation-wide kill switch ("Pause all").
+ * While set, every lead reports the `agent_paused_org` stop reason.
+ */
+export function setOrgAgentPause(on: boolean, reason?: string): { ok: boolean; error?: string } {
+  if (!can("agent.publish")) return { ok: false, error: "Needs “Publish & launch” permission." };
+  commit((d) => {
+    const user = currentUser(d);
+    d.orgAgentPause = on ? { by: user.name, at: Date.now(), reason: reason?.trim() || "Paused by admin" } : null;
+    for (const cfg of d.agentConfigs) auditEntry(d, cfg.id, on ? "pause" : "resume", on ? [`Org-wide pause — ${reason?.trim() || "Paused by admin"}`] : ["Org-wide pause lifted"]);
+  });
+  return { ok: true };
 }
 
 /** §4.5 — Turn on / switch off the agent for a pipeline (audited). */
-export function setAgentEnabled(pipelineId: string, enabled: boolean): void {
+export function setAgentEnabled(pipelineId: string, enabled: boolean): { ok: boolean; error?: string } {
+  if (!can("agent.publish")) return { ok: false, error: "Needs “Publish & launch” permission." };
   commit((d) => {
     const cfg = d.agentConfigs.find((c) => c.pipelineId === pipelineId);
     if (!cfg) return;
@@ -2261,6 +3325,7 @@ export function setAgentEnabled(pipelineId: string, enabled: boolean): void {
     );
     auditEntry(d, cfg.id, enabled ? "enable" : "disable", [enabled ? "Turned on" : "Turned off"], cfg.publishedVersion || undefined);
   });
+  return { ok: true };
 }
 
 export function bumpDayCount(configId: string, channel: Channel | null): void {

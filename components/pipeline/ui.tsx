@@ -87,6 +87,9 @@ export function Modal({
   children,
   footer,
   id,
+  maximizable = false,
+  maximized = false,
+  onToggleMaximize,
 }: {
   title: string;
   subtitle?: string;
@@ -95,6 +98,10 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   id?: string;
+  /** Shows a maximize/restore control next to the close button. */
+  maximizable?: boolean;
+  maximized?: boolean;
+  onToggleMaximize?: () => void;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -127,9 +134,10 @@ export function Modal({
         className="animate-fade-up"
         id={id}
         style={{
-          width: `min(100%, ${width}px)`,
-          maxHeight: "90vh",
-          overflow: "auto",
+          width: maximized ? "calc(100vw - 2rem)" : `min(100%, ${width}px)`,
+          ...(maximized
+            ? { height: "calc(100vh - 2rem)", maxHeight: "none", display: "flex", flexDirection: "column" }
+            : { maxHeight: "90vh", overflow: "auto" }),
           background: "var(--bg-panel)",
           border: "1px solid var(--border)",
           borderRadius: "var(--radius-lg)",
@@ -156,28 +164,65 @@ export function Modal({
               <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginTop: "0.15rem" }}>{subtitle}</div>
             ) : null}
           </div>
-          <button
-            type="button"
-            aria-label="Close"
-            id={`${id ?? "modal"}-close`}
-            onClick={onClose}
-            style={{
-              width: "28px",
-              height: "28px",
-              borderRadius: "50%",
-              border: "1px solid var(--border)",
-              background: "var(--bg-elevated)",
-              color: "var(--text-secondary)",
-              cursor: "pointer",
-              display: "grid",
-              placeItems: "center",
-              flexShrink: 0,
-            }}
-          >
-            ✕
-          </button>
+          <div style={{ display: "flex", gap: "0.5rem", flexShrink: 0 }}>
+            {maximizable ? (
+              <button
+                type="button"
+                aria-label={maximized ? "Restore" : "Maximize"}
+                id={`${id ?? "modal"}-maximize`}
+                onClick={() => onToggleMaximize?.()}
+                style={{
+                  width: "28px",
+                  height: "28px",
+                  borderRadius: "50%",
+                  border: "1px solid var(--border)",
+                  background: "var(--bg-elevated)",
+                  color: "var(--text-secondary)",
+                  cursor: "pointer",
+                  display: "grid",
+                  placeItems: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                  {maximized ? (
+                    <path d="M8 4v4H4M12 4v4h4M8 16v-4H4M12 16v-4h4" />
+                  ) : (
+                    <path d="M4 8V4h4M16 8V4h-4M4 12v4h4M16 12v4h-4" />
+                  )}
+                </svg>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              aria-label="Close"
+              id={`${id ?? "modal"}-close`}
+              onClick={onClose}
+              style={{
+                width: "28px",
+                height: "28px",
+                borderRadius: "50%",
+                border: "1px solid var(--border)",
+                background: "var(--bg-elevated)",
+                color: "var(--text-secondary)",
+                cursor: "pointer",
+                display: "grid",
+                placeItems: "center",
+                flexShrink: 0,
+              }}
+            >
+              ✕
+            </button>
+          </div>
         </div>
-        <div style={{ padding: "1.1rem 1.25rem" }}>{children}</div>
+        <div
+          style={{
+            padding: "1.1rem 1.25rem",
+            ...(maximized ? { flex: 1, minHeight: 0, overflow: "auto" } : {}),
+          }}
+        >
+          {children}
+        </div>
         {footer ? (
           <div
             style={{

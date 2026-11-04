@@ -51,12 +51,12 @@ export type ReadinessStatus = "pass" | "fail" | "pending";
 
 /** §6 readiness check result — `fix` deep-links to the tab that resolves it. */
 export interface ReadinessCheck {
-  id: "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10" | "R11" | "R12" | "R13" | "R14" | "R15" | "R16";
+  id: "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9" | "R10" | "R11" | "R12" | "R13" | "R14" | "R15" | "R16" | "R17";
   severity: ReadinessSeverity;
   status: ReadinessStatus;
   message: string;
   detail?: string;
-  fix?: "setup" | "knowledge" | "channels" | "rules" | "stages" | "autonomy" | "test" | "overview";
+  fix?: "setup" | "knowledge" | "channels" | "rules" | "stages" | "autonomy" | "test" | "overview" | "voice";
 }
 
 /** §10 / CFG-2 — immutable published snapshot of config + playbook. */
@@ -80,10 +80,41 @@ export interface AgentConfigAuditEntry {
   agentConfigId: string;
   userId: string;
   userName: string;
-  action: "create" | "update" | "publish" | "rollback" | "enable" | "disable" | "pause" | "resume";
+  action: "create" | "update" | "publish" | "rollback" | "discard" | "enable" | "disable" | "pause" | "resume";
   version?: number;
   changes: string[];
   at: number;
+}
+
+/** §9.1 / §15 — organisation-wide agent kill switch (surfaces `agent_paused_org`). */
+export interface OrgAgentPause {
+  by: string;
+  at: number;
+  reason: string;
+}
+
+export type AgentAlertKind =
+  | "consent_anomaly"
+  | "channel_degraded"
+  | "budget"
+  | "error_spike"
+  | "opt_out_spike"
+  | "approval_backlog"
+  | "config_published"
+  | "kill_switch"
+  | "guardrail_override"
+  | "test_failed";
+
+/** §14 — in-app health alerts (channel lapsed, budget, spikes, anomalies). */
+export interface AgentAlert {
+  id: string;
+  kind: AgentAlertKind;
+  severity: "info" | "warning" | "critical";
+  title: string;
+  detail: string;
+  pipelineId?: string;
+  at: number;
+  read: boolean;
 }
 
 /** §8.1 — saved simulator conversation replayed on publish. */
@@ -92,7 +123,16 @@ export interface AgentGoldenConversation {
   agentConfigId: string;
   name: string;
   persona: string;
-  transcript: { role: "lead" | "agent"; body: string; decision?: PolicyDecision; reason?: string }[];
+  transcript: {
+    role: "lead" | "agent";
+    body: string;
+    decision?: PolicyDecision;
+    reason?: string;
+    /** replay inputs — without them a publish can't reproduce the same decision */
+    channel?: Channel;
+    simConsent?: "granted" | "withdrawn";
+    discountPct?: number;
+  }[];
   createdAt: number;
 }
 
@@ -470,6 +510,186 @@ export interface BusinessProfile {
   faq: { q: string; a: string }[];
 }
 
+export interface SmsTemplate {
+  id: string;
+  name: string;
+  /** §7.1.3 India — registered DLT template id (empty for global providers). */
+  dltId: string;
+  body: string;
+  status: "pending" | "approved" | "rejected";
+  category: "confirmation" | "reminder" | "follow_up";
+}
+
+// ─── Voice AI (provider connections, canonical settings, call logs) ─────────
+
+export type VoiceProviderId = "vapi" | "retell" | "bolna" | "custom";
+
+/** §6 — canonical settings a provider can execute; unsupported ones are disabled in the UI. */
+export type VoiceCapabilityKey =
+  | "priorityProcessing"
+  | "backchannel"
+  | "denoising"
+  | "recording"
+  | "voicemail"
+  | "endOfTurnWait"
+  | "interruption"
+  | "pronunciationDictionary"
+  | "knowledge"
+  | "perLanguageVoices"
+  | "fallbackModel"
+  | "perCallOverrides"
+  | "webhookSignature";
+
+export interface VoiceCapabilities {
+  provider: VoiceProviderId;
+  supported: Record<VoiceCapabilityKey, boolean>;
+  /** Canonical → provider field, shown read-only next to each control (§12.1). */
+  mapping: Partial<Record<string, string>>;
+  languages: string[];
+  stt: { id: string; label: string; note: string; ttftMs?: number }[];
+  tts: { id: string; label: string; note: string; ttfBMs?: number }[];
+}
+
+export interface VoicePhoneNumber {
+  id: string;
+  e164: string;
+  label: string;
+  callerIdVerified: boolean;
+  region: string;
+  assignedPipelineId: string | null;
+}
+
+/** §12.3 — who may listen to call recordings (every playback is written to the audit log). */
+export type VoiceAccessRole = "owner" | "manager" | "analyst";
+
+/** §7 — BYO provider connection (secrets are masked; only the last 4 chars are stored). */
+export interface VoiceProviderConnection {
+  id: string;
+  provider: VoiceProviderId;
+  name: string;
+  keyMasked: string;
+  keyLast4: string;
+  orgId: string;
+  status: "connected" | "degraded" | "failed" | "disconnected";
+  statusDetail: string;
+  webhookSecret: string;
+  webhookEndpoint: string;
+  webhookLastTestAt: number | null;
+  capabilities: VoiceCapabilities | null;
+  numbers: VoicePhoneNumber[];
+  dpaAcknowledged: boolean;
+  connectedAt: number;
+  lastHealthCheckAt: number;
+}
+
+export interface VoiceCallTurn {
+  idx: number;
+  speaker: "agent" | "user";
+  text: string;
+  atMs: number;
+  confidence: number;
+  sttMs: number;
+  llmTtftMs: number;
+  toolMs: number;
+  ttsTtfbMs: number;
+  totalMs: number;
+  interrupted: boolean;
+}
+
+export interface VoiceCallTool {
+  name: string;
+  input: string;
+  output: string;
+  status: "ok" | "blocked" | "error";
+  durationMs: number;
+  policyDecision: PolicyDecision;
+  reason?: string;
+}
+
+export interface VoiceCallCost {
+  component: "telephony" | "stt" | "llm" | "tts" | "platform";
+  units: number;
+  unitType: string;
+  unitPrice: number;
+  multiplier: number;
+  amount: number;
+}
+
+/** §14.1 — one row per placed call (test calls and live calls share the log). */
+export interface VoiceCallSession {
+  id: string;
+  pipelineId: string;
+  agentConfigId: string;
+  configVersion: number;
+  leadId: string | null;
+  leadName: string;
+  provider: VoiceProviderId;
+  connectionId: string;
+  providerCallId: string;
+  toNumber: string;
+  language: string;
+  startedAt: number;
+  endedAt: number;
+  durationS: number;
+  status: "completed" | "failed";
+  outcome: string;
+  endReason: "completed" | "customer_hung_up" | "silence_timeout" | "max_duration" | "voicemail" | "error" | "transferred";
+  voicemailDetected: boolean;
+  recordingUrl: string | null;
+  turns: VoiceCallTurn[];
+  toolCalls: VoiceCallTool[];
+  costs: VoiceCallCost[];
+  costTotal: number;
+  latency: { waitMs: number; sttMs: number; llmTtftMs: number; toolMs: number; ttsTtfbMs: number; networkMs: number; p50Ms: number; p95Ms: number };
+  fallbackModelUsed: boolean;
+  policyBlocks: string[];
+  disclosurePresent: boolean;
+  isTest: boolean;
+  triggeredBy: string;
+  /** §14.1 — flagged for review in the call log. */
+  flagged?: boolean;
+  /** §12.4 — provider-reported cost used by the reconciliation job (null until reported). */
+  providerCost?: number | null;
+  /** §20 — A/B attribution: which experiment and variant this call measured. */
+  abExperimentId?: string;
+  abVariantId?: string;
+}
+
+// ─── Voice A/B experiments (§5.2, §12.2, §18.1, §20) ─────────────────────────
+
+/** Settings an experiment may vary — one variable per experiment, never more. */
+export type AbVariableKey = "backgroundDenoising" | "endOfTurnWaitMs" | "maxTokens" | "llmModel";
+
+export type AbPrimaryMetric = "turnLatency" | "sttConfidence";
+
+export interface AbVariant {
+  id: "a" | "b";
+  label: string;
+  /** Canonical settings patch — exactly one variable differs between the two variants. */
+  patch: Partial<AgentConfig["voiceSetup"]>;
+}
+
+export interface AbExperiment {
+  id: string;
+  pipelineId: string;
+  name: string;
+  variable: AbVariableKey;
+  /** Metric the verdict is judged on (chosen per variable). */
+  primaryMetric: AbPrimaryMetric;
+  lowerIsBetter: boolean;
+  variants: [AbVariant, AbVariant];
+  /** Trials are judged only once each variant reaches this many measured calls. */
+  sampleTarget: number;
+  /** Significance level for the two-sided Mann-Whitney test. */
+  alpha: number;
+  /** Minimum relative effect worth acting on — smaller winners are reported as ties. */
+  minEffectPct: number;
+  status: "running" | "complete";
+  createdAt: number;
+  completedAt: number | null;
+  winner: "a" | "b" | null;
+}
+
 export interface AgentConfig {
   id: string;
   pipelineId: string;
@@ -496,7 +716,8 @@ export interface AgentConfig {
   dayCounts: { sms: number; call: number; email: number };
   maxDiscountPct: number;
   priceFloor: number;
-  allowedOffers: { name: string; price: number }[];
+  /** CFG-7 — structured offers the agent may quote (name · price · currency · validity). */
+  allowedOffers: { name: string; price: number; currency: string; validUntil: string }[];
   monthlyBudget: number;
   handoffAboveAmount: number;
   stageMap: Partial<Record<StageMapKey, string>>;
@@ -513,12 +734,142 @@ export interface AgentConfig {
   };
   /** R5 — SMS sender/templates approved (simulated DLT A2P registration). */
   smsTemplatesApproved: boolean;
+  /** §7.1.1 provider + region profile (region selects the flow: India DLT vs global). */
+  smsProvider: "none" | "msg91" | "twilio" | "gupshup" | "other";
+  smsRegion: "in" | "global";
+  /** §7.1.2 sender ID (header) registration status: pending / approved / rejected. */
+  senderIdStatus: "pending" | "approved" | "rejected";
+  /** §7.1.3 templates with DLT ids; unapproved ones cannot be used in playbook steps. */
+  smsTemplates: SmsTemplate[];
+  /** §7.1.4 opt-out keywords + auto-reply; a matching inbound message writes suppression. */
+  optOut: { keywords: string[]; autoReply: string };
+  /** §7.3.1 email sender identity + reply routing into the unified Inbox. */
+  emailSender: { name: string; replyTo: string; inboxRouting: boolean };
+  /** §7.3.4 warm-up ramp + bounce/complaint thresholds that auto-pause the channel. */
+  emailWarmup: { enabled: boolean; dailyCap: number; bouncePct: number; complaintPct: number };
   /** R6 — email auth records present (simulated SPF/DKIM/DMARC check). */
   emailAuth: { spf: boolean; dkim: boolean; dmarc: boolean };
   /** §7.3 — locked voice disclosure template (start with variant, not an edit). */
   disclosureText: string;
-  /** R6 — footer address required on every commercial email. */
-  emailFooter: { address: string; unsubscribe: boolean };
+  /** §7.2 — voice number, persona, disclosure/recording and calling window. */
+  voiceSetup: {
+    /** §7.2.1 ownership verification of the calling number. */
+    numberStatus: "pending" | "verified" | "rejected";
+    callerId: string;
+    localPresence: boolean;
+    /** §7.2.2 persona — voice, language, pace, call limits, voicemail behaviour. */
+    voiceId: string;
+    language: string;
+    speed: number;
+    maxCallSeconds: number;
+    silenceSeconds: number;
+    voicemail: "hangup" | "message";
+    voicemailMessage: string;
+    /** §7.2.3 recording off by default; enabling requires notice + retention. */
+    recordingEnabled: boolean;
+    recordingNotice: string;
+    retentionDays: number;
+    /** §7.2.5 calling window (separate from the message quiet hours). */
+    callingWindow: { enabled: boolean; start: string; end: string };
+    /** §7.2.5 DND scrubbing source (India registry / provider / off). */
+    dndScrub: "off" | "provider" | "registry";
+
+    // ── voice-AI configuration plan (canonical settings, §5.1) ──────────────
+    /** §7 — provider selection + the live remote agent produced by a two-phase publish. */
+    provider: VoiceProviderId;
+    connectionId: string;
+    phoneNumberId: string;
+    providerAgentId: string;
+    providerLlmId: string;
+    payloadHash: string;
+    pushedAt: number | null;
+    driftDetail: string;
+    /** §8.1 — owner-editable system prompt (locked safety blocks are appended by the adapter). */
+    systemPrompt: string;
+    promptNote: string;
+    /** §8.2 — first message: mode, text (disclosure-locked) and delay before the first word. */
+    firstMessageMode: "agent_first" | "wait_user" | "model_generated";
+    firstMessage: string;
+    /** §8.2 — per-language openings; every enabled language needs one with the disclosure. */
+    firstMessageByLanguage: Record<string, string>;
+    firstMessageDelayMs: number;
+    /** §8.3 — language selection, per-language voice map and the test-call gate. */
+    autoDetectLanguage: boolean;
+    additionalLanguages: string[];
+    voiceMap: Record<string, string>;
+    testedLanguages: string[];
+    /** §11.1 — transcriber (STT). */
+    transcriberProvider: string;
+    transcriberModel: string;
+    boostKeywords: string[];
+    confidence: number;
+    profanityFilter: boolean;
+    formatNumbers: boolean;
+    /** §10 — LLM parameters incl. priority processing (multiplier is a config value). */
+    llmProvider: string;
+    llmModel: string;
+    temperature: number;
+    maxTokens: number;
+    llmTimeoutS: number;
+    streaming: boolean;
+    priorityProcessing: boolean;
+    priorityMultiplier: number;
+    fallbackModel: string;
+    /** §11.2 — text-to-speech (voice id / language / speed live above with the persona). */
+    ttsProvider: string;
+    stability: number;
+    volume: number;
+    backchannel: boolean;
+    backchannelFreq: number;
+    ambientSound: boolean;
+    pronunciation: { from: string; to: string }[];
+    /** §12.1 — conversation timing. */
+    endOfTurnWaitMs: number;
+    interruptionSensitivity: number;
+    interruptionBackoffMs: number;
+    ringTimeoutS: number;
+    reminderPrompts: number;
+    /** §12.2 — background denoising. */
+    backgroundDenoising: boolean;
+    /** §9 — tools exposed to the provider through the tool gateway. */
+    toolSet: string[];
+    toolTimeoutMs: number;
+    speakWhileWaiting: string;
+    toolSandbox: boolean;
+    /** §13 — knowledge retrieval mode. */
+    kbRetrieval: "tool" | "prompt" | "both";
+    kbTopK: number;
+    kbCitations: boolean;
+    /** §12.3 — recording extras (enabled/notice/retention live above). */
+    recordingStorage: "provider" | "ours" | "both";
+    redactPii: boolean;
+    /** §12.4 — calling-minute caps, concurrency and wallet. */
+    monthlyMinutesCap: number;
+    dailyMinutesCap: number;
+    perLeadCallCap: number;
+    concurrency: number;
+    walletMinutes: number;
+    lowBalancePct: number;
+    /** §5.2 — latency profile preset ("custom" once fine-tuned). */
+    latencyProfile: "fastest" | "balanced" | "quality" | "custom";
+    /** §5.1 voicemail & call end. */
+    voicemailDetect: boolean;
+    endCallMessage: string;
+    /** §5.1 / §9.1 — post-call SMS follow-up; the template must be approved and the send goes through the Policy Gate. */
+    postCallSmsEnabled: boolean;
+    postCallSmsTemplateId: string;
+    /** §12.3 — roles allowed to play recordings; every playback is audited. */
+    recordingAccess: VoiceAccessRole[];
+    /** §5.1 / §14.2 — log detail, retention and the webhook events we subscribe to. */
+    logLevel: "errors" | "standard" | "debug";
+    logRetentionDays: number;
+    webhookEvents: string[];
+    /** §14.3 — alert thresholds (p95 turn latency, tool/call error rate). */
+    alertLatencyMs: number;
+    alertErrorPct: number;
+  };
+  /** R6 — footer identity required on every commercial email. */
+  emailFooter: { businessName: string; address: string; unsubscribe: boolean };
   /** R15 — tool integrations the playbook depends on. */
   tools: { calendar: boolean; payment: boolean };
   /** §10 / CFG-2 — draft vs published version tracking. */
@@ -527,7 +878,7 @@ export interface AgentConfig {
   /** §4.5 launch state. */
   launchedAt: number | null;
   /** R13 — first-launch test checklist (simulator · owner test · dry run). */
-  tests: { simulator: boolean; ownerSend: boolean; dryRun: boolean };
+  tests: { simulator: boolean; ownerSend: boolean; dryRun: boolean; redTeam: boolean; voiceCall: boolean };
   /** §17 banned claims guard (CFG-5). */
   bannedClaims: string[];
   /** R16 — pilot daily lead cap (CFG-12 default 20). */
@@ -538,6 +889,8 @@ export interface AgentConfig {
   backfillEnabled: boolean;
   /** R14 — deal handoff recipient shown in drawer CTAs. */
   handoffTo: string;
+  /** §13 — optional two-person approval: publishing needs a second qualified approver. */
+  twoPersonApproval: boolean;
 }
 
 export type PlaybookChannel = Channel | "wait" | "task";
@@ -591,6 +944,8 @@ export interface AgentAction {
   id: string;
   leadId: string;
   agentConfigId: string;
+  /** AC14 — published config version this action was authored under. */
+  configVersion?: number;
   actionType: AgentActionType;
   channel?: Channel;
   direction: "outbound" | "inbound";
@@ -637,6 +992,8 @@ export interface AgentRun {
   id: string;
   leadId: string;
   agentConfigId: string;
+  /** AC14 — pin the published config version that produced this run. */
+  configVersion?: number;
   triggerEvent: string;
   stateBefore: string;
   stateAfter: string;
@@ -662,11 +1019,22 @@ export interface KnowledgeSource {
   agentConfigId: string;
   type: "file" | "url" | "text" | "faq";
   title: string;
+  /** §13 — extracted text; chunked at query time into short, voice-friendly passages. */
+  content: string;
+  chunkCount: number;
   status: "ready" | "indexing" | "failed";
   updatedAt: number;
 }
 
 // ─── Root store ──────────────────────────────────────────────────────────────
+
+// Automation plan §15 — workflow builder entities (self-contained module).
+import type {
+  NodeExecution as WfNodeExecution,
+  RunEvent as WfRunEvent,
+  Workflow as WfWorkflow,
+  WorkflowRun as WfWorkflowRun,
+} from "../automation/types";
 
 export interface CrmDb {
   version: 1;
@@ -697,6 +1065,21 @@ export interface CrmDb {
   knowledge: KnowledgeSource[];
   users: AppUser[];
   currentUserId: string;
+  /** §9.1 — org-wide pause; when set every pipeline reports `agent_paused_org`. */
+  orgAgentPause: OrgAgentPause | null;
+  /** §14 — health & anomaly alerts. */
+  alerts: AgentAlert[];
+  /** voice plan §7 — BYO provider connections (org-wide). */
+  voiceConnections: VoiceProviderConnection[];
+  /** voice plan §14 — call sessions with transcripts, latency and cost. */
+  voiceCalls: VoiceCallSession[];
+  /** voice plan §20 — A/B experiments over a single voice setting. */
+  voiceAbExperiments: AbExperiment[];
+  /** automation plan §15 — visual workflows (Target: Pipeline CRM). */
+  workflows: WfWorkflow[];
+  workflowRuns: WfWorkflowRun[];
+  nodeExecutions: WfNodeExecution[];
+  workflowRunEvents: WfRunEvent[];
 }
 
 export const DEFAULT_OWNER: AppUser = { id: "u-owner", name: "Tanmoy", role: "owner" };

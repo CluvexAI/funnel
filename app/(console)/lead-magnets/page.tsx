@@ -561,6 +561,7 @@ export default function LeadMagnetsPage() {
     const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || "custom-funnel";
     const newId = `lm${Date.now().toString().slice(-4)}`;
     setMagnetSlug(newId, slug);
+    const customDesign = selectedTemplate === "customize-design";
     const newPage: LeadMagnet = {
       id: newId,
       title,
@@ -576,7 +577,13 @@ export default function LeadMagnetsPage() {
     setPages([newPage, ...pages]);
     setShowNewDialog(false);
     setNewTitle("");
-    router.push(`/lead-magnets/${newId}/editor`);
+    // Customize Design opens the drag-and-drop page builder (plan §6 create flow);
+    // starter designs open the guided editor.
+    if (customDesign) {
+      router.push(`/lead-magnets/${newId}/builder?title=${encodeURIComponent(title)}`);
+    } else {
+      router.push(`/lead-magnets/${newId}/editor`);
+    }
   };
 
   const handleApplyQuota = (additionalSlots: number, packName: string) => {
@@ -793,7 +800,8 @@ export default function LeadMagnetsPage() {
               <h2 style={{ fontSize: "1.15rem", fontWeight: 700 }}>Create New Lead Magnet</h2>
             </div>
             <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginBottom: "1.25rem" }}>
-              Name your campaign and pick a starter design. You can fully customize all copy, styling, and forms in the editor.
+              Name your campaign and pick a starter design. You can fully customize all copy, styling, and forms in the editor —
+              or choose <strong>Customize Design</strong> to build the funnel from scratch with the drag-and-drop page builder.
             </p>
 
             {/* Title Input */}
@@ -818,12 +826,20 @@ export default function LeadMagnetsPage() {
                 Choose Starter Design
               </label>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.75rem" }}>
-                {Object.entries(TEMPLATE_PREVIEW).map(([key, tmpl]) => {
-                  const isSelected = selectedTemplate === key;
+                {[
+                  ...Object.entries(TEMPLATE_PREVIEW).map(([key, tmpl]) => ({ key, ...tmpl, icon: "🧲" })),
+                  {
+                    key: "customize-design",
+                    bg: "linear-gradient(135deg, #241b3f 0%, #4c1d95 55%, #be185d 100%)",
+                    label: "Customize Design",
+                    icon: "🧱",
+                  },
+                ].map((tmpl) => {
+                  const isSelected = selectedTemplate === tmpl.key;
                   return (
                     <div
-                      key={key}
-                      onClick={() => setSelectedTemplate(key)}
+                      key={tmpl.key}
+                      onClick={() => setSelectedTemplate(tmpl.key)}
                       style={{
                         borderRadius: "10px",
                         overflow: "hidden",
@@ -833,7 +849,7 @@ export default function LeadMagnetsPage() {
                         boxShadow: isSelected ? "0 0 16px var(--accent-glow)" : "none",
                       }}
                       className="template-option"
-                      id={`template-${key}`}
+                      id={`template-${tmpl.key}`}
                       aria-label={`Select template: ${tmpl.label}`}
                     >
                       <div
@@ -846,7 +862,25 @@ export default function LeadMagnetsPage() {
                           justifyContent: "center",
                         }}
                       >
-                        <span style={{ fontSize: "1.25rem", opacity: isSelected ? 1 : 0.7 }}>🧲</span>
+                        <span style={{ fontSize: "1.25rem", opacity: isSelected ? 1 : 0.7 }}>{tmpl.icon}</span>
+                        {tmpl.key === "customize-design" && (
+                          <span
+                            style={{
+                              position: "absolute",
+                              top: "6px",
+                              left: "6px",
+                              fontSize: "0.55rem",
+                              fontWeight: 800,
+                              letterSpacing: "0.06em",
+                              padding: "2px 6px",
+                              borderRadius: "999px",
+                              background: "rgba(0,0,0,0.55)",
+                              color: "#fff",
+                            }}
+                          >
+                            PAGE BUILDER
+                          </span>
+                        )}
                         {isSelected && (
                           <div
                             style={{
@@ -908,7 +942,7 @@ export default function LeadMagnetsPage() {
                 id="create-magnet-btn"
                 onClick={handleCreateMagnet}
               >
-                Create → Open Editor
+                {selectedTemplate === "customize-design" ? "Create → Customize Design" : "Create → Open Editor"}
               </button>
             </div>
           </div>

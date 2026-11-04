@@ -46,6 +46,7 @@ import type {
   Lane,
   LeadFilters,
   Pipeline,
+  ReadinessCheck,
   VerificationStatus,
 } from "./types";
 
@@ -185,6 +186,8 @@ export function PipelineBoard({
   const [workspaceLeadIds, setWorkspaceLeadIds] = useState<string[] | null>(null);
   const [stageMgr, setStageMgr] = useState<{ focusLaneId: string | null } | null>(null);
   const [agentPanel, setAgentPanel] = useState<"agent" | "approvals" | "insights" | null>(initialPanel);
+  // §9.3 — stop-reason chips deep-link into the settings tab that fixes them.
+  const [agentTab, setAgentTab] = useState<NonNullable<ReadinessCheck["fix"]> | undefined>(undefined);
   const [addLeadLaneId, setAddLeadLaneId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [saveViewOpen, setSaveViewOpen] = useState(false);
@@ -718,7 +721,10 @@ export function PipelineBoard({
           pipeline={pipeline}
           onClose={() => setOpenLeadId(null)}
           onOpenWorkspace={(id: string) => setWorkspaceLeadIds([id])}
-          onConfigureAgent={() => setAgentPanel("agent")}
+          onConfigureAgent={(tab) => {
+            setAgentTab(tab);
+            setAgentPanel("agent");
+          }}
         />
       ) : null}
       {workspaceLeadIds ? (
@@ -737,9 +743,13 @@ export function PipelineBoard({
       ) : null}
       {agentPanel ? (
         <AgentSettings
+          key={`${agentPanel}:${agentTab ?? ""}`}
           pipeline={pipeline}
-          initialTab={agentPanel === "agent" ? "setup" : agentPanel}
-          onClose={() => setAgentPanel(null)}
+          initialTab={agentPanel === "agent" ? (agentTab ?? "setup") : agentPanel}
+          onClose={() => {
+            setAgentPanel(null);
+            setAgentTab(undefined);
+          }}
         />
       ) : null}
       {addLeadLaneId !== null ? (

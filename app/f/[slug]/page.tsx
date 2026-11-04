@@ -1,16 +1,21 @@
 "use client";
 
-import { Suspense, useMemo } from "react";
+import { Suspense, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { FunnelLanding } from "@/components/funnel/landing";
 import { magnetStateForSlug } from "@/components/funnel/presets";
 import { useFunnel } from "@/components/funnel/storage";
+import { useBuilderDoc } from "@/components/builder/storage";
+import { injectTrackingCode } from "@/components/builder/tracking";
+import { DocRenderer } from "@/components/builder/renderer";
+import { PopupHost } from "@/components/builder/popup-runtime";
 import { AgentTicker } from "@/components/pipeline/agent";
 import type { PageState } from "@/components/funnel/state";
 
 function PublicFunnelContent() {
   const params = useParams();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const isPreview = searchParams.get("preview") === "true";
 
@@ -62,6 +67,46 @@ function PublicFunnelContent() {
       </Link>
     </div>
   ) : undefined;
+
+  // Builder documents take precedence: pages built in the visual builder render
+  // through the shared renderer (plan §7.2 editor/runtime parity).
+  const builderDoc = useBuilderDoc(slug);
+  const requestedPage = searchParams.get("page");
+  const builderPage =
+    builderDoc?.pages.find((p) => p.slug === requestedPage || p.id === requestedPage) ??
+    builderDoc?.pages.find((p) => p.id === builderDoc.startPageId) ??
+    builderDoc?.pages[0] ??
+    null;
+
+  // Tracking snippets (plan §5.11) run on live views only — Preview is sandboxed
+  // so owner test visits never fire real pixels.
+  const tracking = builderDoc?.tracking;
+  useEffect(() => {
+    if (!tracking || isPreview) return;
+    return injectTrackingCode(tracking);
+  }, [tracking, isPreview]);
+
+  if (builderDoc && builderPage) {
+    return (
+      <>
+        {banner}
+        <DocRenderer
+          tree={builderPage.tree}
+          global={builderDoc.global}
+          mode="live"
+          pipelineId={builderDoc.pipelineId}
+          onNavigate={(pageId) => {
+            const target = builderDoc.pages.find((p) => p.id === pageId);
+            if (target) router.push(`/f/${slug}?page=${target.slug}`);
+          }}
+        />
+        {/* Page popups — fired per their triggers, stacked by priority order. */}
+        <PopupHost popups={builderPage.popups} global={builderDoc.global} mode="live" pipelineId={builderDoc.pipelineId} />
+        {footer}
+        <AgentTicker />
+      </>
+    );
+  }
 
   return (
     <>

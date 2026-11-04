@@ -64,7 +64,7 @@ const TOOLS: Tool[] = [
   {
     id: "t7", key: "ai-ads", name: "AI Ads Portal", category: "growth",
     icon: "🤖", locked: false,
-    description: "Generate and launch Facebook & Google Ads creative with AI.",
+    description: "Connect Facebook & Google Ads, launch campaigns in a few clicks, and optimize with AI.",
     href: "/ai-ads",
   },
   {
@@ -98,9 +98,9 @@ const TOOLS: Tool[] = [
   },
   {
     id: "a5", key: "client-portal", name: "Client Portals", category: "agency", stepOrder: 5,
-    icon: "🏛️", locked: true, unlockReason: "Record at least 1 sale",
+    icon: "🏛️", locked: false, // Unlocked (was gated on "Record at least 1 sale")
     description: "Branded client dashboards with their own analytics, funnels, and communication tools.",
-    href: "/reselling",
+    href: "/client-portals",
   },
 ];
 

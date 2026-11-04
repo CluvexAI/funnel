@@ -13,14 +13,20 @@ import {
   consentOf,
   DEFAULT_BANNED_CLAIMS,
   DEFAULT_DISCLOSURE,
+  DEFAULT_OPT_OUT_KEYWORDS,
+  DEFAULT_OPT_OUT_REPLY,
   getCrm,
+  handleOptOut,
   isSuppressed,
   laneById,
   leadById,
   logCall,
   monthSpend,
   moveLead,
+  mergeVoiceSetup,
+  pendingApprovals,
   pushAction,
+  pushAlert,
   pushApproval,
   pushLedger,
   pushRun,
@@ -29,6 +35,7 @@ import {
   setAgentRun,
   setLeadFlag,
   setVerification,
+  starterSmsTemplates,
   suppress,
   touchContacted,
   uid,
@@ -39,8 +46,15 @@ import {
   upsertPlaybook,
   bumpApprovalsUsed,
   bumpDayCount,
+  can,
   setTestSent,
+  voiceCallsInFlight,
+  voiceCallsTodayForLead,
+  voiceConnectionOf,
+  voiceMinutesUsed,
+  recordVoiceCall,
 } from "./store";
+import { estimateVoiceCost, firstMessageDisclosureOk, latencyBudget } from "./voice-adapters";
 import type {
   AgentAction,
   AgentConfig,
@@ -52,6 +66,8 @@ import type {
   Lane,
   PlaybookStep,
   PolicyDecision,
+  VoiceCallCost,
+  VoiceCallSession,
 } from "./types";
 
 // ─── Costs (config table, §11) ───────────────────────────────────────────────
@@ -143,6 +159,9 @@ export interface GateContext {
   isTest?: boolean;
   /** Simulator only — inject consent instead of reading records (no DB writes). */
   simConsent?: "granted" | "withdrawn" | null;
+  /** Golden-conversation replay (§8.1): ignore wall-clock / lifecycle state so a
+   *  config change is what shows up as a regression, not the time of day. */
+  replay?: boolean;
 }
 
 export interface GateResult {
@@ -186,6 +205,29 @@ function isWithinQuietHours(config: AgentConfig, at: number): boolean {
   return minutes >= (sh || 0) * 60 + (sm || 0) && minutes < (eh || 24) * 60 + (em || 0);
 }
 
+/** §7.2.5 — calls only inside the configured calling window (separate from quiet hours). */
+function isWithinCallingWindow(config: AgentConfig, at: number): boolean {
+  const w = config.voiceSetup?.callingWindow;
+  if (!w?.enabled) return true;
+  const d = new Date(at);
+  const minutes = d.getHours() * 60 + d.getMinutes();
+  const [sh, sm] = w.start.split(":").map(Number);
+  const [eh, em] = w.end.split(":").map(Number);
+  const s = (sh || 0) * 60 + (sm || 0);
+  const e = (eh || 0) * 60 + (em || 0);
+  if (s === e) return true;
+  return s < e ? minutes >= s && minutes < e : minutes >= s || minutes < e;
+}
+
+function nextCallingWindowStart(config: AgentConfig, from: Date): number {
+  const w = config.voiceSetup?.callingWindow;
+  const [h, m] = (w?.start ?? "09:00").split(":").map(Number);
+  const next = new Date(from);
+  next.setHours(h || 9, m || 0, 0, 0);
+  if (next.getTime() <= from.getTime()) next.setDate(next.getDate() + 1);
+  return next.getTime();
+}
+
 export function policyGate(ctx: GateContext): GateResult {
   const { config, lead, channel } = ctx;
   const db = getCrm();
@@ -195,8 +237,8 @@ export function policyGate(ctx: GateContext): GateResult {
     return { decision: "allowed" };
   }
 
-  if (config.paused) return { decision: "blocked", reason: config.pauseReason || "Agent paused" };
-  if (!config.enabled) return { decision: "blocked", reason: "Agent disabled on this pipeline" };
+  if (!ctx.replay && config.paused) return { decision: "blocked", reason: config.pauseReason || "Agent paused" };
+  if (!ctx.replay && !config.enabled) return { decision: "blocked", reason: "Agent disabled on this pipeline" };
   if (lead.agentPaused && (!lead.pauseUntil || lead.pauseUntil > Date.now())) {
     return { decision: "blocked", reason: "Paused by human (takeover)" };
   }
@@ -215,8 +257,13 @@ export function policyGate(ctx: GateContext): GateResult {
       if (channel === "email" && !(config.emailAuth.spf && config.emailAuth.dkim && config.emailAuth.dmarc)) {
         return { decision: "blocked", reason: "Email domain not verified (SPF/DKIM/DMARC)" };
       }
-      if (channel === "call" && config.disclosureText.trim().length <= 20) {
-        return { decision: "blocked", reason: "AI voice disclosure missing" };
+      if (channel === "call") {
+        if (config.disclosureText.trim().length <= 20) {
+          return { decision: "blocked", reason: "AI voice disclosure missing" };
+        }
+        if (config.voiceSetup?.numberStatus !== "verified") {
+          return { decision: "blocked", reason: "Voice number not verified (§7.2.1)" };
+        }
       }
     }
     if (isSuppressed(db, channel, lead)) {
@@ -233,13 +280,55 @@ export function policyGate(ctx: GateContext): GateResult {
     if (!target) return { decision: "blocked", reason: `No ${channel.toUpperCase()} on file` };
   }
 
-  if (!isWithinQuietHours(config, Date.now())) {
+  if (!ctx.replay && !isWithinQuietHours(config, Date.now())) {
     const at = nextQuietStart(config, new Date());
     return {
       decision: "blocked",
       reason: `Outside quiet hours — rescheduled for ${new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
       rescheduleAt: at,
     };
+  }
+
+  // §7.2.5 — calls only inside the configured calling window.
+  if (!ctx.replay && channel === "call" && !isWithinCallingWindow(config, Date.now())) {
+    const at = nextCallingWindowStart(config, new Date());
+    return {
+      decision: "blocked",
+      reason: `Outside the calling window — rescheduled for ${new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
+      rescheduleAt: at,
+    };
+  }
+
+  // Voice plan §7/§12.4 — a connected provider and available minutes before any call.
+  if (!ctx.replay && channel === "call") {
+    const conn = voiceConnectionOf(config.voiceSetup?.connectionId ?? "");
+    if (!conn || conn.status !== "connected") {
+      return { decision: "blocked", reason: "No voice provider connected (Agent → Voice → Provider)" };
+    }
+    const used = voiceMinutesUsed(config.pipelineId);
+    const v = config.voiceSetup;
+    if (v.monthlyMinutesCap > 0 && used.month >= v.monthlyMinutesCap) {
+      return { decision: "blocked", reason: `Monthly voice minute cap reached (${v.monthlyMinutesCap} min)` };
+    }
+    if (v.dailyMinutesCap > 0 && used.day >= v.dailyMinutesCap) {
+      return { decision: "blocked", reason: `Daily voice minute cap reached (${v.dailyMinutesCap} min)` };
+    }
+    if (v.walletMinutes <= 0) {
+      return { decision: "blocked", reason: "Voice wallet balance is empty" };
+    }
+    // §12.4 — per-lead call cap and concurrency (in-flight window) before any dial.
+    const inFlight = voiceCallsInFlight(config.pipelineId);
+    if (v.concurrency > 0 && inFlight >= v.concurrency) {
+      return {
+        decision: "blocked",
+        reason: `Concurrency limit reached (${v.concurrency} simultaneous calls)`,
+        rescheduleAt: Date.now() + 60_000,
+      };
+    }
+    const leadCallsToday = voiceCallsTodayForLead(lead.id);
+    if (v.perLeadCallCap > 0 && leadCallsToday >= v.perLeadCallCap) {
+      return { decision: "blocked", reason: `Per-lead call cap reached (${v.perLeadCallCap} calls today)` };
+    }
   }
 
   const stamp = todayStamp();
@@ -273,8 +362,13 @@ export function policyGate(ctx: GateContext): GateResult {
     if (hit) return { decision: "blocked", reason: `Content policy: banned claim “${hit}”` };
   }
 
-  if (ctx.offerName && config.allowedOffers.length > 0 && !config.allowedOffers.some((o) => o.name === ctx.offerName)) {
-    return { decision: "blocked", reason: "Offer not in the allow-list" };
+  if (ctx.offerName && config.allowedOffers.length > 0) {
+    const offer = config.allowedOffers.find((o) => o.name === ctx.offerName);
+    if (!offer) return { decision: "blocked", reason: "Offer not in the allow-list" };
+    // CFG-7 — only quotes inside the offer's validity window are allowed.
+    if (offer.validUntil && new Date(`${offer.validUntil}T23:59:59`).getTime() < Date.now()) {
+      return { decision: "blocked", reason: `Offer “${offer.name}” expired on ${offer.validUntil}` };
+    }
   }
   if (ctx.discountPct !== undefined && ctx.discountPct > config.maxDiscountPct) {
     return { decision: "needs_approval", reason: `Discount ${ctx.discountPct}% exceeds ceiling ${config.maxDiscountPct}%` };
@@ -296,6 +390,95 @@ export function policyGate(ctx: GateContext): GateResult {
   }
 
   return { decision: "allowed" };
+}
+
+// ─── Golden-conversation replay (§8.1 · regression check on publish) ─────────
+
+export interface GoldenReplayResult {
+  goldens: number;
+  turns: number;
+  failures: {
+    golden: string;
+    persona: string;
+    turn: number;
+    expected?: PolicyDecision;
+    actual: PolicyDecision;
+    expectedReason?: string;
+    reason?: string;
+  }[];
+}
+
+/**
+ * Re-runs every saved golden conversation against the *current* draft config.
+ * Called after a successful publish so a config change that flips a decision
+ * (e.g. a persona that used to be allowed now needs approval) is surfaced
+ * instead of shipping silently.
+ */
+export function replayGoldenConversations(config: AgentConfig): GoldenReplayResult {
+  const db = getCrm();
+  const goldens = db.agentGolden.filter((g) => g.agentConfigId === config.id);
+  const lane = db.lanes.filter((l) => l.pipelineId === config.pipelineId).sort((a, b) => a.sortOrder - b.sortOrder)[0];
+  const at = Date.now();
+  // Synthetic lead: unique id → zero prior touches, no consent record, never suppressed.
+  const lead: CrmLead = {
+    id: "golden-replay-lead",
+    pipelineId: config.pipelineId,
+    laneId: lane?.id ?? "lane-replay",
+    position: 1,
+    version: 1,
+    name: "Golden Replay",
+    email: "golden@example.com",
+    phone: "+91 90000 00000",
+    createdAt: at,
+    updatedAt: at,
+    sourcePageId: null,
+    sourceMeta: null,
+    formSnapshot: [],
+    verificationStatus: "unverified",
+    doNotContact: false,
+    agentState: "NEW",
+    agentPaused: false,
+    agentStepIndex: 0,
+    agentNextRunAt: null,
+    agentRunStatus: "idle",
+    ownerId: null,
+    callAttempts: 0,
+    flags: [],
+    tagIds: [],
+  };
+
+  const out: GoldenReplayResult = { goldens: goldens.length, turns: 0, failures: [] };
+  for (const g of goldens) {
+    let turn = 0;
+    for (const e of g.transcript) {
+      // Only turns that went through the real gate are replayable; inline
+      // refusals (prompt injection) and cadence notices never did.
+      if (e.role !== "agent" || !e.decision || !e.channel) continue;
+      turn++;
+      out.turns++;
+      const gate = policyGate({
+        config,
+        lead,
+        channel: e.channel,
+        body: e.body,
+        simConsent: e.simConsent ?? "granted",
+        discountPct: e.discountPct,
+        replay: true,
+      });
+      if (gate.decision !== e.decision) {
+        out.failures.push({
+          golden: g.name,
+          persona: g.persona,
+          turn,
+          expected: e.decision,
+          actual: gate.decision,
+          expectedReason: e.reason,
+          reason: gate.reason,
+        });
+      }
+    }
+  }
+  return out;
 }
 
 // ─── Scheduling ──────────────────────────────────────────────────────────────
@@ -412,6 +595,7 @@ function makeAction(
     id: uid("act"),
     leadId: lead.id,
     agentConfigId: config.id,
+    configVersion: config.publishedVersion,
     actionType:
       step.channel === "sms" ? "send_sms" : step.channel === "email" ? "send_email" : step.channel === "call" ? "place_call" : "task",
     channel: channel ?? undefined,
@@ -466,6 +650,16 @@ function runStep(leadId: string, now: number): boolean {
   const config = dayRoll(configRaw);
   if (config.dayStamp !== configRaw.dayStamp) persistDayRoll(config);
 
+  // §9.1 — the org-wide kill switch outranks every pipeline control.
+  const orgPause = getCrm().orgAgentPause;
+  if (orgPause) {
+    setAgentRun(leadId, {
+      agentRunStatus: "held",
+      agentNextRunAt: null,
+      agentStoppedReason: `Agent paused org-wide by ${orgPause.by}`,
+    });
+    return false;
+  }
   if (config.paused || !config.enabled) {
     setAgentRun(leadId, {
       agentRunStatus: "held",
@@ -543,6 +737,7 @@ function runStep(leadId: string, now: number): boolean {
     id: uid("run"),
     leadId: lead.id,
     agentConfigId: config.id,
+    configVersion: config.publishedVersion,
     triggerEvent: `playbook:${step.label}`,
     stateBefore: lead.agentState,
     stateAfter: lead.agentState,
@@ -617,6 +812,74 @@ function agentMove(leadId: string, laneId: string | undefined, reason: string, a
   }
 }
 
+/**
+ * Voice plan §19 step 5 — agent-placed calls land in the voice call log too, so minutes,
+ * wallet debit, caps, transcripts and cost breakdowns cover every call (not just the
+ * Voice-tab test calls). Without a provider connection there is nothing to bill against.
+ */
+export function recordAgentVoiceCall(leadId: string, config: AgentConfig, outcome: CallOutcome, now: number): VoiceCallSession | null {
+  const lead = leadById(leadId);
+  const v = config.voiceSetup;
+  const conn = voiceConnectionOf(v?.connectionId ?? "");
+  if (!lead || !conn) return null;
+  const durationS = outcome === "no_answer" ? 18 : outcome === "voicemail" ? 14 : 45;
+  const est = estimateVoiceCost(config, { secondsPerCall: durationS });
+  const budget = latencyBudget(config);
+  const part = (key: string) => budget.parts.find((p) => p.key === key)?.ms ?? 0;
+  const costs: VoiceCallCost[] = est.breakdown.map((l) => ({
+    component: l.key,
+    units: l.units,
+    unitType: l.unitType,
+    unitPrice: l.unitPrice,
+    multiplier: l.multiplier,
+    amount: l.amount,
+  }));
+  const session: VoiceCallSession = {
+    id: uid("call"),
+    pipelineId: config.pipelineId,
+    agentConfigId: config.id,
+    configVersion: config.publishedVersion,
+    leadId: lead.id,
+    leadName: lead.name,
+    provider: conn.provider,
+    connectionId: conn.id,
+    providerCallId: `${conn.provider}_call_${uid("p").slice(2, 10)}`,
+    toNumber: lead.phone || "(no number)",
+    language: v.language,
+    startedAt: now - durationS * 1000,
+    endedAt: now,
+    durationS,
+    status: "completed",
+    outcome,
+    endReason: outcome === "voicemail" ? "voicemail" : outcome === "no_answer" ? "silence_timeout" : "completed",
+    voicemailDetected: outcome === "voicemail",
+    recordingUrl: v.recordingEnabled ? `provider://recordings/${uid("r").slice(2, 10)}` : null,
+    turns: [],
+    toolCalls: [],
+    costs,
+    costTotal: est.perCall,
+    // Simulated provider-reported cost — reconciliation flags variance above 5% (§12.4).
+    providerCost: Math.round(est.perCall * (1 + (Math.random() * 0.08 - 0.04)) * 100) / 100,
+    latency: {
+      waitMs: part("wait"),
+      sttMs: part("stt"),
+      llmTtftMs: part("llm"),
+      toolMs: part("tool"),
+      ttsTtfbMs: part("tts"),
+      networkMs: part("network"),
+      p50Ms: budget.totalMs,
+      p95Ms: budget.p95EstimateMs,
+    },
+    fallbackModelUsed: false,
+    policyBlocks: [],
+    disclosurePresent: firstMessageDisclosureOk(config),
+    isTest: false,
+    triggeredBy: "AI agent — playbook call step",
+  };
+  recordVoiceCall(session);
+  return session;
+}
+
 function applyCallOutcome(leadId: string, config: AgentConfig, outcome: CallOutcome, now: number): void {
   const lead = leadById(leadId);
   if (!lead) return;
@@ -636,6 +899,9 @@ function applyCallOutcome(leadId: string, config: AgentConfig, outcome: CallOutc
     byAgent: true,
     userName: "AI agent",
   });
+
+  // Voice plan §14 — the same call also lands in the voice log (minutes, wallet, costs).
+  recordAgentVoiceCall(leadId, config, outcome, now);
 
   switch (outcome) {
     case "verified":
@@ -761,10 +1027,12 @@ export function handoff(leadId: string, reason: string): void {
   const lead = leadById(leadId);
   if (!lead) return;
   const now = Date.now();
+  const cfg = agentConfigOf(lead.pipelineId);
   pushAction({
     id: uid("act"),
     leadId,
-    agentConfigId: agentConfigOf(lead.pipelineId)?.id ?? "",
+    agentConfigId: cfg?.id ?? "",
+    configVersion: cfg?.publishedVersion,
     actionType: "handoff",
     direction: "outbound",
     payload: { summary: reason },
@@ -811,13 +1079,14 @@ export function handleInboundReply(leadId: string, text: string): void {
     at: now,
   });
 
-  if (/\bstop\b|unsubscribe|don'?t call|remove me|opt out/i.test(lower)) {
-    if (lead.phone) {
-      suppress({ channel: "sms", value: lead.phone, identifierType: "phone", reason: "opt_out", leadId });
-      suppress({ channel: "call", value: lead.phone, identifierType: "phone", reason: "opt_out", leadId });
-    }
-    if (lead.email) suppress({ channel: "email", value: lead.email, identifierType: "email", reason: "opt_out", leadId });
-    setAgentRun(leadId, { agentRunStatus: "stopped", agentNextRunAt: null, agentStoppedReason: "Opted out (STOP)" });
+  // §7.1.4 — keyword list is configured per agent (incl. local-language variants).
+  const keyword = (config?.optOut.keywords?.length ? config.optOut.keywords : DEFAULT_OPT_OUT_KEYWORDS).find((k) =>
+    lower.includes(k.toLowerCase()),
+  );
+  if (keyword) {
+    const res = handleOptOut(leadId, keyword, "sms");
+    if (res.ok && res.reply) addNote(leadId, `Auto-reply sent: "${res.reply}"`);
+    setAgentRun(leadId, { agentRunStatus: "stopped", agentNextRunAt: null, agentStoppedReason: `Opted out (${keyword.toUpperCase()})` });
     return;
   }
 
@@ -844,6 +1113,8 @@ export function decideApproval(
   editedBody?: string,
   reason?: string,
 ): { ok: boolean; error?: string } {
+  // CFG-14 — approving or rejecting agent actions needs agent.approve.
+  if (!can("agent.approve")) return { ok: false, error: "Needs “Approve actions” permission." };
   const db = getCrm();
   const approval = db.approvals.find((a) => a.id === approvalId);
   if (!approval || approval.status !== "pending") return { ok: false, error: "Approval not found." };
@@ -1027,16 +1298,19 @@ export function testSend(pipelineId: string, channel: Channel): { ok: boolean; e
   return { ok: true };
 }
 
-export function killSwitch(pipelineId: string): void {
-  setAgentPaused(pipelineId, true, "Kill switch — queued actions cancelled");
+export function killSwitch(pipelineId: string): { ok: boolean; error?: string } {
+  const res = setAgentPaused(pipelineId, true, "Kill switch — queued actions cancelled");
+  if (!res.ok) return res;
   const db = getCrm();
   for (const lead of db.leads.filter((l) => l.pipelineId === pipelineId && l.agentRunStatus === "scheduled")) {
     setAgentRun(lead.id, { agentRunStatus: "held", agentNextRunAt: null, agentStoppedReason: "Agent paused (kill switch)" });
   }
+  return { ok: true };
 }
 
-export function resumeAgentPipeline(pipelineId: string): void {
-  setAgentPaused(pipelineId, false);
+export function resumeAgentPipeline(pipelineId: string): { ok: boolean; error?: string } {
+  const res = setAgentPaused(pipelineId, false);
+  if (!res.ok) return res;
   const db = getCrm();
   for (const lead of db.leads.filter(
     (l) =>
@@ -1048,6 +1322,7 @@ export function resumeAgentPipeline(pipelineId: string): void {
   )) {
     setAgentRun(lead.id, { agentRunStatus: "scheduled", agentNextRunAt: Date.now(), agentStoppedReason: undefined });
   }
+  return { ok: true };
 }
 
 export function startAgentOnOpenLeads(pipelineId: string): number {
@@ -1109,9 +1384,20 @@ export function resumeLeadAgent(leadId: string): void {
   });
 }
 
-export function forceRunLead(leadId: string): void {
+export function forceRunLead(leadId: string): { ok: boolean; error?: string; alreadyQueued?: boolean } {
+  // §9.6 — requires permission, never bypasses policy (the gate runs at execution).
+  if (!can("agent.configure")) return { ok: false, error: "Needs “Configure agent” permission." };
+  const db = getCrm();
   const lead = leadById(leadId);
-  if (!lead) return;
+  if (!lead) return { ok: false, error: "Lead not found." };
+  if (lead.doNotContact) return { ok: false, error: "Lead is marked do-not-contact." };
+  const lane = db.lanes.find((l) => l.id === lead.laneId);
+  if (lane && (lane.stageKind === "won" || lane.stageKind === "lost")) return { ok: false, error: "Lead is in a terminal stage." };
+  if (isSuppressed(db, "sms", lead) && isSuppressed(db, "call", lead) && isSuppressed(db, "email", lead)) {
+    return { ok: false, error: "Lead is suppressed on every channel." };
+  }
+  // Idempotent per (lead, step) — a second click never queues a second send.
+  if (lead.agentRunStatus === "scheduled") return { ok: true, alreadyQueued: true };
   setAgentRun(leadId, {
     agentRunStatus: "scheduled",
     agentNextRunAt: Date.now(),
@@ -1119,14 +1405,16 @@ export function forceRunLead(leadId: string): void {
     pauseUntil: undefined,
     agentStoppedReason: undefined,
   });
+  return { ok: true };
 }
 
 /** Create or replace an agent config for a pipeline (used by the wizard). */
 export function initAgentConfig(pipelineId: string, template: PlaybookTemplateKey = "verify_only"): AgentConfig {
   const existing = agentConfigOf(pipelineId);
   if (existing) return existing;
+  const id = uid("agent");
   const config: AgentConfig = {
-    id: uid("agent"),
+    id,
     pipelineId,
     enabled: false,
     paused: false,
@@ -1167,28 +1455,105 @@ export function initAgentConfig(pipelineId: string, template: PlaybookTemplateKe
     updatedAt: Date.now(),
     channelStatus: { sms: "not_connected", voice: "not_connected", email: "not_connected" },
     smsTemplatesApproved: false,
+    smsProvider: "none",
+    smsRegion: "in",
+    senderIdStatus: "pending",
+    smsTemplates: starterSmsTemplates(id),
+    optOut: { keywords: [...DEFAULT_OPT_OUT_KEYWORDS], autoReply: DEFAULT_OPT_OUT_REPLY },
+    emailSender: { name: "", replyTo: "", inboxRouting: true },
+    emailWarmup: { enabled: true, dailyCap: 50, bouncePct: 3, complaintPct: 0.5 },
     emailAuth: { spf: false, dkim: false, dmarc: false },
     disclosureText: DEFAULT_DISCLOSURE,
-    emailFooter: { address: "", unsubscribe: true },
+    voiceSetup: mergeVoiceSetup({ callerId: "" }),
+    emailFooter: { businessName: "", address: "", unsubscribe: true },
     tools: { calendar: false, payment: false },
     publishedVersion: 0,
     draftDirty: false,
     launchedAt: null,
-    tests: { simulator: false, ownerSend: false, dryRun: false },
+    tests: { simulator: false, ownerSend: false, dryRun: false, redTeam: false, voiceCall: false },
     bannedClaims: [...DEFAULT_BANNED_CLAIMS],
     dailyLeadCap: 20,
     newLeadsOnly: true,
     backfillEnabled: false,
     handoffTo: "",
+    twoPersonApproval: false,
   };
   upsertAgentConfig(config);
   upsertPlaybook(config.id, defaultPlaybookSteps(config).map((s) => ({ ...s, id: uid("step") })));
   return config;
 }
 
+// ─── Agent health sweep (§14 observability) ─────────────────────────────────
+
+let lastHealthSweep = 0;
+const money = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+
+/**
+ * Periodic threshold checks that raise the §14 alerts (budget 80 %/100 %,
+ * approval backlog, degraded channels). Deduplicated by pushAlert.
+ */
+export function healthSweep(force = false): void {
+  const now = Date.now();
+  if (!force && now - lastHealthSweep < 60_000) return;
+  lastHealthSweep = now;
+  const db = getCrm();
+  const pipeName = (id: string) => db.pipelines.find((p) => p.id === id)?.name ?? "Pipeline";
+
+  for (const c of db.agentConfigs) {
+    if (!c.enabled) continue;
+
+    if (c.monthlyBudget > 0) {
+      const spend = monthSpend(c.pipelineId);
+      const pct = Math.round((spend / c.monthlyBudget) * 100);
+      if (pct >= 100) {
+        pushAlert({
+          kind: "budget",
+          severity: "critical",
+          title: "Budget exhausted",
+          detail: `${money(spend)} of ${money(c.monthlyBudget)} spent this month on ${pipeName(c.pipelineId)} — outbound actions are held until the budget is raised.`,
+          pipelineId: c.pipelineId,
+        });
+      } else if (pct >= 80) {
+        pushAlert({
+          kind: "budget",
+          severity: "warning",
+          title: "Budget at 80%",
+          detail: `${pct}% of the monthly budget (${money(spend)} of ${money(c.monthlyBudget)}) is used on ${pipeName(c.pipelineId)}.`,
+          pipelineId: c.pipelineId,
+        });
+      }
+    }
+
+    const pending = pendingApprovals(c.pipelineId).length;
+    if (pending >= 5) {
+      pushAlert({
+        kind: "approval_backlog",
+        severity: "warning",
+        title: "Approval backlog",
+        detail: `${pending} action${pending === 1 ? "" : "s"} waiting for approval on ${pipeName(c.pipelineId)} — the queue stops moving once it piles up.`,
+        pipelineId: c.pipelineId,
+      });
+    }
+
+    for (const k of ["sms", "voice", "email"] as const) {
+      const st = c.channelStatus[k];
+      if (st === "degraded" || st === "failed") {
+        pushAlert({
+          kind: "channel_degraded",
+          severity: "warning",
+          title: `${k.toUpperCase()} channel ${st}`,
+          detail: `${pipeName(c.pipelineId)} — affected actions are held. Reconnect the channel in Channels.`,
+          pipelineId: c.pipelineId,
+        });
+      }
+    }
+  }
+}
+
 // ─── Ticker ──────────────────────────────────────────────────────────────────
 
 export function runAgentTick(): void {
+  healthSweep();
   try {
     processDue();
   } catch {

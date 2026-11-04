@@ -1,16 +1,23 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { toast } from "@/components/pipeline/ui";
+import { can, markAlertsRead, setOrgAgentPause, useCrm } from "@/components/pipeline/store";
+import { deniedReason, roleOf } from "@/components/pipeline/permissions";
+import { timeAgo, toast } from "@/components/pipeline/ui";
 
 const LOGO_KEY = "cluvex:branding-logo";
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState("branding");
-  const tabs = ["Branding", "Integrations", "Lead Scoring", "Payments", "Calendar"];
+  const tabs = ["Branding", "Integrations", "AI Agents", "Lead Scoring", "Payments", "Calendar"];
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const db = useCrm();
+  const orgPause = db.orgAgentPause;
+  const canPublish = can("agent.publish");
+  const role = roleOf(db);
+  const unread = db.alerts.filter((a) => !a.read);
 
   useEffect(() => {
     try {
@@ -209,6 +216,125 @@ export default function SettingsPage() {
                 </button>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {activeTab === "ai agents" && (
+        <div className="card animate-fade-up" style={{ maxWidth: "560px" }}>
+          <h2 style={{ fontSize: "0.9375rem", fontWeight: 700, marginBottom: "0.75rem" }}>AI agent master switch</h2>
+          <div
+            style={{
+              border: `1px solid ${orgPause ? "rgba(244,63,94,0.4)" : "rgba(16,185,129,0.35)"}`,
+              background: orgPause ? "rgba(244,63,94,0.08)" : "rgba(16,185,129,0.07)",
+              borderRadius: "var(--radius-md, 12px)",
+              padding: "0.875rem",
+              marginBottom: "1.25rem",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.35rem" }}>
+              <span
+                className={`badge ${orgPause ? "badge-danger" : "badge-success"}`}
+                style={{ fontSize: "0.625rem" }}
+                data-testid="org-agent-status"
+              >
+                {orgPause ? "Paused org-wide" : "Running"}
+              </span>
+              <span style={{ fontSize: "0.8rem", fontWeight: 700 }}>
+                {orgPause ? "Every AI agent is paused" : "AI agents are allowed to run"}
+              </span>
+            </div>
+            <p style={{ fontSize: "0.72rem", color: "var(--text-muted)", lineHeight: 1.55, margin: 0 }}>
+              {orgPause
+                ? `Paused by ${orgPause.by} on ${new Date(orgPause.at).toLocaleString()} — ${orgPause.reason}. Every lead reports the stop reason “agent_paused_org” until it is lifted.`
+                : "While this switch is on, no AI agent in any pipeline sends a message, places a call or moves a lead. Individual pipelines can still be paused from their own kill switch."}
+            </p>
+          </div>
+
+          <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className={orgPause ? "btn-primary" : "btn-danger"}
+              id="org-agent-toggle"
+              disabled={!canPublish}
+              title={canPublish ? "Pause or resume every AI agent in this workspace" : deniedReason("agent.publish", role)}
+              style={{ fontSize: "0.875rem", opacity: canPublish ? 1 : 0.5, cursor: canPublish ? "pointer" : "not-allowed" }}
+              onClick={() => {
+                const res = setOrgAgentPause(!orgPause, orgPause ? "Resumed from settings" : "Paused from settings");
+                toast(res.ok ? (orgPause ? "AI agents resumed" : "All AI agents paused") : res.error ?? "Action denied", res.ok ? "success" : "error");
+              }}
+            >
+              {orgPause ? "Resume all AI agents" : "Pause all AI agents"}
+            </button>
+          </div>
+          {!canPublish ? (
+            <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "0.75rem" }}>{deniedReason("agent.publish", role)}</p>
+          ) : null}
+
+          <div style={{ borderTop: "1px solid var(--border)", marginTop: "1.25rem", paddingTop: "1rem" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem" }}>
+              <span style={{ fontSize: "0.8rem", fontWeight: 700 }}>Alerts</span>
+              {unread.length ? (
+                <span className="badge badge-danger" id="alerts-unread-count" style={{ fontSize: "0.6rem" }}>
+                  {unread.length} unread
+                </span>
+              ) : (
+                <span className="badge badge-success" id="alerts-unread-count" style={{ fontSize: "0.6rem" }}>
+                  all clear
+                </span>
+              )}
+              <div style={{ flex: 1 }} />
+              {unread.length ? (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  id="alerts-mark-read"
+                  style={{ fontSize: "0.7rem", padding: "0.25rem 0.6rem" }}
+                  onClick={() => {
+                    markAlertsRead();
+                    toast("Alerts marked as read", "success");
+                  }}
+                >
+                  Mark all read
+                </button>
+              ) : null}
+            </div>
+            {db.alerts.length === 0 ? (
+              <p style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+                Nothing yet — consent anomalies, channel failures and budget pauses land here.
+              </p>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+                {db.alerts.slice(0, 12).map((a) => (
+                  <div
+                    key={a.id}
+                    data-testid={`alert-${a.kind}`}
+                    style={{
+                      display: "flex",
+                      gap: "0.5rem",
+                      alignItems: "baseline",
+                      border: `1px solid ${a.read ? "var(--border)" : a.severity === "critical" ? "rgba(244,63,94,0.4)" : "rgba(245,158,11,0.4)"}`,
+                      background: a.read ? "transparent" : a.severity === "critical" ? "rgba(244,63,94,0.07)" : "rgba(245,158,11,0.07)",
+                      borderRadius: "var(--radius-md)",
+                      padding: "0.5rem 0.6rem",
+                      opacity: a.read ? 0.65 : 1,
+                    }}
+                  >
+                    <span
+                      className={`badge ${a.severity === "critical" ? "badge-danger" : a.severity === "warning" ? "badge-warning" : "badge-neutral"}`}
+                      style={{ fontSize: "0.55rem" }}
+                    >
+                      {a.kind.replace(/_/g, " ")}
+                    </span>
+                    <span style={{ flex: 1, fontSize: "0.72rem", color: "var(--text-primary)" }}>
+                      <strong>{a.title}</strong>
+                      <span style={{ color: "var(--text-muted)" }}> — {a.detail}</span>
+                    </span>
+                    <span style={{ fontSize: "0.62rem", color: "var(--text-muted)", whiteSpace: "nowrap" }}>{timeAgo(a.at)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

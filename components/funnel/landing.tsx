@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   accentOf,
+  bandBgOf,
+  cardBgOf,
   mix,
   templateBg,
   templateIsLight,
+  type BandKey,
   type PageState,
 } from "./state";
 import { recordLead, useRecentLeads } from "./storage";
@@ -153,7 +156,7 @@ function OptInForm({
         marginBottom: "1.25rem",
         padding: mode === "live" ? "1.1rem 1rem" : "0.75rem 0.65rem",
         borderRadius: "var(--radius-md)",
-        background: isLight ? "rgba(255,255,255,0.85)" : "color-mix(in srgb, var(--bg-panel) 55%, transparent)",
+        background: cardBgOf(state, "eventCard"),
         border: `1px solid ${isLight ? "rgba(15,23,42,0.1)" : "var(--border)"}`,
         textAlign: "center",
       }}
@@ -481,7 +484,7 @@ function OptInForm({
 
   if (submitted) {
     return (
-      <div id="opt-in-form" className={cardClass} style={{ padding: s.cardPad, boxShadow: cardShadow }}>
+      <div id="opt-in-form" className={cardClass} style={{ padding: s.cardPad, boxShadow: cardShadow, background: cardBgOf(state, "formCard") }}>
         <div style={{ textAlign: "center", padding: mode === "live" ? "1.5rem 0" : "0.75rem 0" }}>
           <div
             style={{
@@ -592,7 +595,7 @@ function OptInForm({
   );
 
   return (
-    <div id="opt-in-form" className={cardClass} style={{ padding: s.cardPad, boxShadow: cardShadow }}>
+    <div id="opt-in-form" className={cardClass} style={{ padding: s.cardPad, boxShadow: cardShadow, background: cardBgOf(state, "formCard") }}>
       <div style={{ marginBottom: "1.25rem" }}>
         <h3
           style={{
@@ -938,6 +941,113 @@ function VideoPlayer({ url, interactive, accent }: { url: string; interactive: b
   );
 }
 
+/** Splits a headline into exactly two lines, breaking at the word boundary nearest the middle. */
+function splitTwoLines(text: string): [string, string] {
+  const clean = text.trim() || "Your headline here";
+  const words = clean.split(/\s+/);
+  if (words.length === 1) {
+    const mid = Math.ceil(clean.length / 2);
+    return [clean.slice(0, mid), clean.slice(mid)];
+  }
+  let bestBreak = 1;
+  let bestDiff = Infinity;
+  let pos = 0;
+  words.forEach((word, i) => {
+    pos += word.length + (i > 0 ? 1 : 0);
+    if (i < words.length - 1) {
+      const diff = Math.abs(pos - clean.length / 2);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestBreak = i + 1;
+      }
+    }
+  });
+  return [words.slice(0, bestBreak).join(" "), words.slice(bestBreak).join(" ")];
+}
+
+/** Headline that always stays on its given line count: font-size shrinks until every line fits its container. */
+function FitLines({
+  lines,
+  size,
+  color,
+  weight = 800,
+  leading = 1.15,
+}: {
+  lines: string[];
+  size: string;
+  color: string;
+  weight?: number;
+  leading?: number;
+}) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const probeRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const [fontSize, setFontSize] = useState(size);
+  const lineKey = lines.join("\n");
+
+  useLayoutEffect(() => {
+    const fit = () => {
+      const wrap = wrapRef.current;
+      const probes = probeRefs.current.filter((p): p is HTMLSpanElement => Boolean(p));
+      if (!wrap || !probes.length) return;
+      const avail = wrap.clientWidth;
+      const natural = Math.max(...probes.map((p) => p.getBoundingClientRect().width));
+      const base = parseFloat(getComputedStyle(probes[0]).fontSize);
+      if (avail > 0 && natural > 0 && base > 0) {
+        setFontSize(natural > avail ? `${(base * avail) / natural}px` : size);
+      }
+    };
+
+    fit();
+    const observer = new ResizeObserver(fit);
+    if (wrapRef.current) observer.observe(wrapRef.current);
+    // A web font loading after mount changes the measured width — re-fit once ready.
+    if (typeof document !== "undefined" && document.fonts) void document.fonts.ready.then(fit);
+    return () => observer.disconnect();
+  }, [lineKey, size, weight]);
+
+  return (
+    <div ref={wrapRef} style={{ width: "100%", overflow: "hidden" }}>
+      {/* Hidden probes: measure each line's natural width at the base font size. */}
+      {lines.map((line, i) => (
+        <span
+          key={i}
+          ref={(el) => {
+            probeRefs.current[i] = el;
+          }}
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            visibility: "hidden",
+            whiteSpace: "nowrap",
+            fontSize: size,
+            fontWeight: weight,
+            letterSpacing: "-0.02em",
+          }}
+        >
+          {line}
+        </span>
+      ))}
+      <h1
+        style={{
+          fontSize,
+          fontWeight: weight,
+          lineHeight: leading,
+          letterSpacing: "-0.02em",
+          color,
+          textAlign: "center",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {lines.map((line, i) => (
+          <span key={i} style={{ display: "block" }}>
+            {line}
+          </span>
+        ))}
+      </h1>
+    </div>
+  );
+}
+
 export function FunnelLanding({ state, mode, banner, header, footer }: FunnelLandingProps) {
   const s = SCALE[mode];
   const accent = accentOf(state);
@@ -950,6 +1060,26 @@ export function FunnelLanding({ state, mode, banner, header, footer }: FunnelLan
       ? LIGHT_TONE
       : TOKEN_TONE;
   const isLightPage = !onAccent && templateIsLight(state);
+
+  // Full-bleed section bands: pull the band out of the content padding so its background reaches page edges.
+  const padTokens = (mode === "preview" && state.announcementBar ? "2.5rem 1rem 1.5rem" : s.pad).split(" ");
+  const padTop = padTokens[0];
+  const padH = padTokens[1] ?? padTokens[0];
+  const bandWrap = (key: BandKey, node: ReactNode, topBleed = false): ReactNode => {
+    const bandBg = bandBgOf(state, key);
+    if (!node || !bandBg) return node;
+    return (
+      <div
+        style={{
+          background: bandBg,
+          margin: topBleed ? `-${padTop} -${padH} 0` : `0 -${padH}`,
+          padding: topBleed ? `${padTop} ${padH} 0` : `0 ${padH}`,
+        }}
+      >
+        {node}
+      </div>
+    );
+  };
 
   const [exitPopupOpen, setExitPopupOpen] = useState(false);
   const [toastIdx, setToastIdx] = useState(0);
@@ -1543,7 +1673,7 @@ export function FunnelLanding({ state, mode, banner, header, footer }: FunnelLan
           >
             {mediaNode(mode === "preview")}
             {badgeNode}
-            <div style={{ maxWidth: "22ch" }}>{h1Node()}</div>
+            <FitLines lines={[state.headline || "Your headline here"]} size={s.h1} color={tone.text} />
             {subNode()}
             <div style={{ width: "100%", textAlign: "left" }}>{benefitsNode("grid")}</div>
             <div style={{ width: "100%", maxWidth: s.formMax }}>{formNode()}</div>
@@ -1615,9 +1745,11 @@ export function FunnelLanding({ state, mode, banner, header, footer }: FunnelLan
               }}
             >
               {badgeNode}
-              <div style={{ maxWidth: "24ch" }}>
-                {h1Node(mode === "live" ? "clamp(2rem, 4.5vw, 3rem)" : "1.2rem")}
-              </div>
+              <FitLines
+                lines={splitTwoLines(state.headline)}
+                size={mode === "live" ? "clamp(2rem, 4.5vw, 3rem)" : "1.2rem"}
+                color={tone.text}
+              />
               {subNode()}
               <div style={{ width: "100%", maxWidth: mode === "live" ? "720px" : "360px" }}>{mediaNode()}</div>
               <div style={{ display: "flex", justifyContent: "center" }}>{socialProofNode}</div>
@@ -1692,9 +1824,11 @@ export function FunnelLanding({ state, mode, banner, header, footer }: FunnelLan
               }}
             >
               {badgeNode}
-              <div style={{ maxWidth: "26ch" }}>
-                {h1Node(mode === "live" ? "clamp(1.9rem, 4vw, 2.9rem)" : "1.15rem")}
-              </div>
+              <FitLines
+                lines={splitTwoLines(state.headline)}
+                size={mode === "live" ? "clamp(1.9rem, 4vw, 2.9rem)" : "1.15rem"}
+                color={tone.text}
+              />
               {subNode()}
               <div style={{ width: "100%", maxWidth: mode === "live" ? "640px" : "320px" }}>{mediaNode()}</div>
               <div style={{ width: "100%", maxWidth: "560px", textAlign: "left" }}>
@@ -1741,7 +1875,7 @@ export function FunnelLanding({ state, mode, banner, header, footer }: FunnelLan
           ? {
               position: "relative",
               zIndex: 2,
-              background: accent,
+              background: cardBgOf(state, "announcement"),
               color: "#fff",
               fontSize: "0.75rem",
               fontWeight: 700,
@@ -1755,7 +1889,7 @@ export function FunnelLanding({ state, mode, banner, header, footer }: FunnelLan
               left: 0,
               right: 0,
               zIndex: 3,
-              background: accent,
+              background: cardBgOf(state, "announcement"),
               color: "#fff",
               fontSize: "0.7rem",
               fontWeight: 700,
@@ -1793,7 +1927,7 @@ export function FunnelLanding({ state, mode, banner, header, footer }: FunnelLan
               margin: 0,
               padding: mode === "live" ? "1.35rem" : "1rem",
               borderRadius: "var(--radius-card)",
-              background: isLightPage ? "rgba(255,255,255,0.85)" : "rgba(0,0,0,0.4)",
+              background: cardBgOf(state, "testimonialCard"),
               border: isLightPage
                 ? "1px solid rgba(15,23,42,0.08)"
                 : "1px solid rgba(255,255,255,0.08)",
@@ -1863,9 +1997,7 @@ export function FunnelLanding({ state, mode, banner, header, footer }: FunnelLan
             style={{
               border: "1px solid var(--border)",
               borderRadius: "var(--radius-md)",
-              background: isLightPage
-                ? "rgba(255,255,255,0.75)"
-                : "color-mix(in srgb, var(--bg-panel) 70%, transparent)",
+              background: cardBgOf(state, "faqRow"),
               marginBottom: "0.5rem",
               overflow: "hidden",
             }}
@@ -1956,9 +2088,9 @@ export function FunnelLanding({ state, mode, banner, header, footer }: FunnelLan
             height: "100%",
           }}
         >
-          {renderBody()}
-          {testimonialsNode}
-          {faqNode}
+          {bandWrap("hero", renderBody(), true)}
+          {bandWrap("testimonials", testimonialsNode)}
+          {bandWrap("faq", faqNode)}
         </div>
       </div>
     );
@@ -1980,9 +2112,13 @@ export function FunnelLanding({ state, mode, banner, header, footer }: FunnelLan
       {announcementNode}
       {header}
       <main style={{ flex: 1, position: "relative", zIndex: 1, padding: s.pad }}>
-        <div style={{ width: "100%", maxWidth: layout === "bold" ? "1180px" : s.container, margin: "0 auto" }}>{renderBody()}</div>
-        {testimonialsNode}
-        {faqNode}
+        {bandWrap(
+          "hero",
+          <div style={{ width: "100%", maxWidth: layout === "bold" ? "1180px" : s.container, margin: "0 auto" }}>{renderBody()}</div>,
+          true,
+        )}
+        {bandWrap("testimonials", testimonialsNode)}
+        {bandWrap("faq", faqNode)}
       </main>
       {footer}
       {stickyCtaNode}
