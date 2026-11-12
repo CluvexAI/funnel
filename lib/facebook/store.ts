@@ -2,8 +2,7 @@
 // exact record shape of migrations/001_facebook_auth.sql so it can be swapped for a DB
 // repository without touching the routes.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { docIO } from "@/lib/insforge/doc-store";
 import { decrypt, encrypt } from "./crypto";
 
 export interface FacebookTokenRecord {
@@ -28,16 +27,13 @@ export interface PublicTokenRecord {
   scopes: string[];
 }
 
-function storePath(): string {
-  return process.env.FB_STORE_PATH || path.join(process.cwd(), ".data", "facebook-store.json");
-}
+const io = docIO("facebook", "FB_STORE_PATH", "facebook-store.json");
 
 type StoreShape = Record<string, FacebookTokenRecord>;
 
 function readAll(): StoreShape {
   try {
-    const raw = readFileSync(storePath(), "utf8");
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: unknown = io.read();
     return parsed && typeof parsed === "object" ? (parsed as StoreShape) : {};
   } catch {
     return {};
@@ -45,9 +41,7 @@ function readAll(): StoreShape {
 }
 
 function writeAll(store: StoreShape): void {
-  const file = storePath();
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(store, null, 2), "utf8");
+  io.write(store);
 }
 
 export function toPublic(record: FacebookTokenRecord): PublicTokenRecord {
@@ -95,6 +89,17 @@ export function deleteToken(userId: string): boolean {
   const store = readAll();
   if (!(userId in store)) return false;
   delete store[userId];
+  writeAll(store);
+  return true;
+}
+
+/** Hands a connection to another user id (used once, to give the pre-sign-in "u_admin" grant to the primary admin). */
+export function moveRecord(from: string, to: string): boolean {
+  if (from === to) return false;
+  const store = readAll();
+  if (!(from in store) || to in store) return false;
+  store[to] = { ...store[from], userId: to };
+  delete store[from];
   writeAll(store);
   return true;
 }

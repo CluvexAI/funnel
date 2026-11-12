@@ -19,7 +19,7 @@ export async function GET(): Promise<Response> {
       { status: 501 },
     );
   }
-  const record = storedRecord();
+  const record = await storedRecord();
   if (!record) {
     return NextResponse.json({ error: "Google sign-in required.", code: "disconnected" }, { status: 401 });
   }

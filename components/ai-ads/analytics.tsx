@@ -42,7 +42,7 @@ export function AnalyticsView() {
     if (!prev) return { text: "—", color: "var(--text-muted)" };
     const pct = ((cur - prev) / prev) * 100;
     const good = invert ? pct < 0 : pct > 0;
-    return { text: `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`, color: good ? "#4ADE80" : "#F87171" };
+    return { text: `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`, color: good ? "var(--green-400)" : "var(--red-400)" };
   };
 
   const byPlatform = (p: Platform): Totals =>
@@ -82,8 +82,8 @@ export function AnalyticsView() {
         <MetricCard label="Leads (platform)" value={String(totals.leads)} sub={`${delta(totals.leads, prevTotals.leads).text}`} />
         <MetricCard label="Cost per lead" value={totals.leads ? fmtMoney(m.cpl) : "—"} sub={`${delta(m.cpl, pm.cpl, true).text}`} />
         <MetricCard label="CRM qualified" value={String(totals.qualified)} sub={`₹${m.cpql ? Math.round(m.cpql) : 0} / qualified`} />
-        <MetricCard label="Won revenue" value={fmtMoney(totals.revenue)} sub={`${totals.won} deals won`} tone="#4ADE80" />
-        <MetricCard label="ROAS (CRM)" value={totals.spend ? `${m.roas.toFixed(2)}x` : "—"} sub="revenue ÷ spend" tone="#4ADE80" />
+        <MetricCard label="Won revenue" value={fmtMoney(totals.revenue)} sub={`${totals.won} deals won`} tone="var(--green-400)" />
+        <MetricCard label="ROAS (CRM)" value={totals.spend ? `${m.roas.toFixed(2)}x` : "—"} sub="revenue ÷ spend" tone="var(--green-400)" />
       </div>
 
       {/* trend + platform comparison */}
@@ -106,7 +106,7 @@ export function AnalyticsView() {
                 />
                 <div style={{ display: "flex", gap: 1, justifyContent: "center", minHeight: 8 }}>
                   {Array.from({ length: Math.min(s.leads, 4) }).map((_, i) => (
-                    <span key={i} style={{ width: 3, height: 3, borderRadius: "50%", background: "#4ADE80", alignSelf: "flex-end" }} />
+                    <span key={i} style={{ width: 3, height: 3, borderRadius: "50%", background: "var(--green-400)", alignSelf: "flex-end" }} />
                   ))}
                 </div>
               </div>
@@ -184,8 +184,8 @@ export function AnalyticsView() {
                     <td style={{ padding: "0.55rem 0.65rem", color: "var(--text-secondary)" }}>{t.qualified}</td>
                     <td style={{ padding: "0.55rem 0.65rem", color: "var(--text-secondary)" }}>{t.qualified ? fmtMoney(cm.cpql) : "—"}</td>
                     <td style={{ padding: "0.55rem 0.65rem", color: "var(--text-secondary)" }}>{t.won}</td>
-                    <td style={{ padding: "0.55rem 0.65rem", color: "#4ADE80" }}>{fmtMoney(t.revenue)}</td>
-                    <td style={{ padding: "0.55rem 0.65rem", color: "#4ADE80", fontWeight: 700 }}>{t.spend ? `${cm.roas.toFixed(2)}x` : "—"}</td>
+                    <td style={{ padding: "0.55rem 0.65rem", color: "var(--green-400)" }}>{fmtMoney(t.revenue)}</td>
+                    <td style={{ padding: "0.55rem 0.65rem", color: "var(--green-400)", fontWeight: 700 }}>{t.spend ? `${cm.roas.toFixed(2)}x` : "—"}</td>
                   </tr>
                 );
               })}
@@ -219,7 +219,7 @@ export function AnalyticsView() {
               </div>
             ))}
           {!state.campaigns.some((c) => c.healthIssues.length) ? (
-            <div style={{ fontSize: "0.76rem", color: "#4ADE80" }}>✔ All campaigns healthy — no disapprovals, billing or tracking issues.</div>
+            <div style={{ fontSize: "0.76rem", color: "var(--green-400)" }}>✔ All campaigns healthy — no disapprovals, billing or tracking issues.</div>
           ) : null}
         </div>
       </div>

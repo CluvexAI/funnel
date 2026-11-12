@@ -20,7 +20,7 @@ interface IdeaBody {
   scheduledAt?: unknown;
 }
 
-const PLATFORMS: Platform[] = ["facebook", "instagram", "gbp"];
+const PLATFORMS: Platform[] = ["facebook", "instagram", "gbp", "linkedin"];
 
 export async function POST(
   request: NextRequest,

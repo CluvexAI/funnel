@@ -297,6 +297,15 @@ export interface SyncRun {
   stats: Record<string, number>;
 }
 
+/** The AI Employee's goal (set on the AI Employee tab). Today the only goal is Sales / ROAS. */
+export interface EmployeeGoal {
+  goal: "sales";
+  /** Return on ad spend the employee works towards, e.g. 3 = ₹3 revenue per ₹1 spent. */
+  targetRoas: number;
+  /** Monthly ad budget the employee must stay within when it proposes scaling. */
+  monthlyBudget: number;
+}
+
 export interface AdsState {
   version: 1;
   connections: AdConnection[];
@@ -321,4 +330,6 @@ export interface AdsState {
   /** Goal type chosen per dataset id in the Datasets & Pixel section (portal metadata —
    *  Meta's dataset has no goal field; it is shown as the "Goal type" badge column). */
   datasetGoals?: Record<string, DatasetGoal>;
+  /** AI Employee goal (optional on old saves — defaults apply). */
+  employee?: EmployeeGoal;
 }

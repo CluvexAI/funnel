@@ -23,7 +23,7 @@ function variant(overrides: Partial<PostVariant> = {}): Pick<PostVariant, "capti
     caption: "A friendly post about dental care with a soft ask.",
     hashtags: ["#dental", "#tips"],
     platform: "facebook",
-    format: "image",
+    format: "reel",
     cta: "Book a checkup",
     extra: {},
     ...overrides,

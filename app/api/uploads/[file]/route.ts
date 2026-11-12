@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { NextRequest } from "next/server";
+import { signedUploadUrl, storageEnabled } from "@/lib/uploads/storage";
 
 const CONTENT_TYPES: Record<string, string> = {
   jpg: "image/jpeg",
@@ -16,7 +17,19 @@ const CONTENT_TYPES: Record<string, string> = {
   mov: "video/quicktime",
   m4v: "video/x-m4v",
   ogv: "video/ogg",
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  txt: "text/plain; charset=utf-8",
+  csv: "text/csv; charset=utf-8",
+  zip: "application/zip",
 };
+/** Documents are served as downloads (PDF may open in the browser) and are never sniffed as HTML. */
+const DOWNLOAD_EXTS = new Set(["doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "zip"]);
 
 function notFound(): Response {
   return new Response("Not found", { status: 404 });
@@ -36,7 +49,15 @@ export async function GET(
   try {
     info = await stat(filePath);
   } catch {
-    return notFound();
+    // Not on this server's disk: files live in the private storage bucket. Redirect to a short-lived signed URL
+    // (the storage host handles Range requests, so video seeking keeps working).
+    if (!storageEnabled()) return notFound();
+    const signed = await signedUploadUrl(file, 3600).catch(() => null);
+    if (!signed) return notFound();
+    return new Response(null, {
+      status: 302,
+      headers: { Location: signed, "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff" },
+    });
   }
   if (!info.isFile()) return notFound();
 
@@ -45,7 +66,9 @@ export async function GET(
     "Content-Type": contentType,
     "Accept-Ranges": "bytes",
     "Cache-Control": "public, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
   };
+  if (DOWNLOAD_EXTS.has(path.extname(file).slice(1).toLowerCase())) baseHeaders["Content-Disposition"] = "attachment";
 
   const range = request.headers.get("range");
   const match = range ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null;

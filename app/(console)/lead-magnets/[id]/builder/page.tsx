@@ -63,7 +63,8 @@ import {
 } from "@/components/builder/dnd";
 import { QUICK_ADD_GROUPS, widgetOf } from "@/components/builder/registry";
 import { PREBUILT_SECTIONS, buildPrebuilt } from "@/components/builder/prebuilt";
-import { loadInstalls, MARKETPLACE_APPS, MARKETPLACE_AUTHOR, saveInstalls, toggleInstall } from "@/components/builder/marketplace";
+import { buildStarterTree, starterByKey } from "@/components/builder/starters";
+import { loadInstalls, MARKETPLACE_APPS, MARKETPLACE_AUTHOR, saveInstalls, subscribeInstalls, toggleInstall } from "@/components/builder/marketplace";
 import { installStore, isStoreInstalled, uninstallStore } from "@/components/builder/store";
 import { buildButtonPreset, BUTTON_PRESETS } from "@/components/builder/buttons";
 import { buildFormPreset, FORM_PRESETS } from "@/components/builder/form-presets";
@@ -398,18 +399,18 @@ function GlobalStylesPanel({ global, onChange }: { global: GlobalStyles; onChang
             type="button"
             onClick={() => onChange(design.global)}
             title={design.name}
-            style={{ height: 38, borderRadius: 8, cursor: "pointer", background: design.swatch, border: "1px solid var(--border)", color: "#fff", fontSize: "0.62rem", fontWeight: 700, textShadow: "0 1px 4px rgba(0,0,0,0.6)" }}
+            style={{ height: 38, borderRadius: 8, cursor: "pointer", background: design.swatch, border: "1px solid var(--border)", color: "var(--white)", fontSize: "0.62rem", fontWeight: 700, textShadow: "0 1px 4px color-mix(in srgb, var(--black) 60%, transparent)" }}
           >
             {design.name}
           </button>
         ))}
       </div>
-      {field("Accent color", "accent", "#EC4899")}
-      {field("Page background", "pageBg", "linear-gradient(160deg, #0f172a, #311042)")}
-      {field("Text color", "text", "#FFFFFF")}
-      {field("Muted text", "muted", "#B9AECB")}
-      {field("Button background", "buttonBg", "linear-gradient(135deg, #EC4899, #F472B6)")}
-      {field("Button text", "buttonText", "#FFFFFF")}
+      {field("Accent color", "accent", "var(--accent)")}
+      {field("Page background", "pageBg", "linear-gradient(160deg, var(--slate-900), var(--c-311042))")}
+      {field("Text color", "text", "var(--white)")}
+      {field("Muted text", "muted", "var(--c-b9aecb)")}
+      {field("Button background", "buttonBg", "linear-gradient(135deg, var(--accent), var(--accent-light))")}
+      {field("Button text", "buttonText", "var(--white)")}
       {field("Radius", "radius", "14px")}
       {field("Font stack", "font", "'Inter', system-ui, sans-serif")}
     </div>
@@ -498,7 +499,7 @@ function TrackingEditor({ value, onChange }: { value: string; onChange: (next: s
   const gutterRef = useRef<HTMLDivElement | null>(null);
   const lines = value.split("\n").length;
   return (
-    <div style={{ display: "flex", border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden", background: "#1E1E24" }}>
+    <div style={{ display: "flex", border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden", background: "var(--c-1e1e24)" }}>
       <div
         ref={gutterRef}
         aria-hidden="true"
@@ -506,8 +507,8 @@ function TrackingEditor({ value, onChange }: { value: string; onChange: (next: s
           width: 38,
           flexShrink: 0,
           padding: "8px 4px",
-          background: "#16161B",
-          color: "#6b7280",
+          background: "var(--c-16161b)",
+          color: "var(--gray-500)",
           fontSize: "0.68rem",
           lineHeight: 1.5,
           textAlign: "right",
@@ -533,7 +534,7 @@ function TrackingEditor({ value, onChange }: { value: string; onChange: (next: s
           minHeight: 320,
           resize: "vertical",
           background: "transparent",
-          color: "#e5e7eb",
+          color: "var(--gray-200)",
           fontFamily: "monospace",
           fontSize: "0.75rem",
           lineHeight: 1.5,
@@ -564,7 +565,20 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
   const [urlMode] = useState(() => searchParams.get("mode"));
   const [urlPreviewExited, setUrlPreviewExited] = useState(false);
   const seedTitle = searchParams.get("title") || guidedState?.headline || "New customer offer";
-  const seeded = useMemo(() => createFunnelDoc(magnetId, seedTitle, "navy-violet"), [magnetId, seedTitle]);
+  const starterKey = searchParams.get("starter");
+  // Guided starters (Discount / coupon, Free consult / call) belong in the guided editor, not the drag-and-drop builder.
+  const guidedStarter = !!starterByKey(starterKey)?.guided;
+  useEffect(() => {
+    if (!guidedStarter) return;
+    window.location.replace(`/lead-magnets/${magnetId}/editor?title=${encodeURIComponent(seedTitle)}&starter=${starterKey}`);
+  }, [guidedStarter, magnetId, seedTitle, starterKey]);
+  const seeded = useMemo(() => {
+    const base = createFunnelDoc(magnetId, seedTitle, "navy-violet");
+    const starter = starterByKey(starterKey);
+    if (!starter || starter.blank) return base;
+    // Pre-build the opt-in page from the chosen starter.
+    return { ...base, pages: base.pages.map((p) => (p.pageType === "optin" ? { ...p, tree: buildStarterTree(starter) } : p)) };
+  }, [magnetId, seedTitle, starterKey]);
 
   const [docOverride, setDocOverride] = useState<FunnelDoc | null>(null);
   const [pageIdOverride, setPageIdOverride] = useState<string | null>(null);
@@ -594,6 +608,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
   const [marketplaceSearch, setMarketplaceSearch] = useState("");
   const [socialWidgetSearch, setSocialWidgetSearch] = useState("");
   const [installs, setInstalls] = useState<string[]>(() => loadInstalls());
+  useEffect(() => subscribeInstalls(() => setInstalls(loadInstalls())), []);
   const [search, setSearch] = useState("");
   const [dragView, setDragView] = useState<{ x: number; y: number; label: string; copy: boolean; line: Rect | null; targetLabel: string | null } | null>(null);
   const [kbdDrag, setKbdDrag] = useState<{ payload: DragPayload; label: string; spots: KbdSpot[]; idx: number } | null>(null);
@@ -1287,7 +1302,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
   // ── Preview mode (§4.3 / §8): chrome hidden, page interactive, sandboxed forms ──
   if (activeMode === "preview") {
     return (
-      <div style={{ display: "flex", flexDirection: "column", height: "100vh", background: "#0b0b10" }}>
+      <div style={{ display: "flex", flexDirection: "column", height: "100vh", background: "var(--c-0b0b10)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", background: "var(--bg-panel)", borderBottom: "1px solid var(--border)" }}>
           <strong style={{ fontSize: "0.8rem" }}>👁 Preview</strong>
           <span style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>Forms are sandboxed — no leads are created.</span>
@@ -1304,14 +1319,14 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
                 </option>
               ))}
             </select>
-            <button type="button" onClick={() => { setUiState({ mode: "design" }); setUrlPreviewExited(true); }} style={{ padding: "6px 14px", borderRadius: 8, border: "none", background: "var(--accent)", color: "#fff", fontWeight: 700, fontSize: "0.75rem", cursor: "pointer" }}>
+            <button type="button" onClick={() => { setUiState({ mode: "design" }); setUrlPreviewExited(true); }} style={{ padding: "6px 14px", borderRadius: 8, border: "none", background: "var(--accent)", color: "var(--white)", fontWeight: 700, fontSize: "0.75rem", cursor: "pointer" }}>
               ← Back to editing
             </button>
           </div>
         </div>
         <div style={{ flex: 1, overflow: "hidden", position: "relative", display: "flex", flexDirection: "column" }}>
           <div style={{ flex: 1, overflow: "auto", padding: 24 }}>
-            <div style={{ width: logicalWidth * scale, height: frameHeight * scale, margin: "0 auto", boxShadow: "0 22px 60px rgba(0,0,0,0.5)", borderRadius: 10, overflow: "hidden" }}>
+            <div style={{ width: logicalWidth * scale, height: frameHeight * scale, margin: "0 auto", boxShadow: "0 22px 60px color-mix(in srgb, var(--black) 50%, transparent)", borderRadius: 10, overflow: "hidden" }}>
               <div ref={frameRef} style={{ width: logicalWidth, transform: `scale(${scale})`, transformOrigin: "top left" }}>
                 <DocRenderer
                   tree={page.tree}
@@ -1342,7 +1357,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
           ← Back
         </Link>
         <strong style={{ fontSize: "0.86rem" }}>{doc.title}</strong>
-        <span style={{ fontSize: "0.66rem", padding: "3px 9px", borderRadius: 999, border: "1px solid var(--border)", color: saveState === "saved" ? "#34D399" : "var(--text-muted)" }}>
+        <span style={{ fontSize: "0.66rem", padding: "3px 9px", borderRadius: 999, border: "1px solid var(--border)", color: saveState === "saved" ? "var(--emerald-400)" : "var(--text-muted)" }}>
           {saveState === "saved" ? "Saved ✓" : "Unsaved ●"}
         </span>
 
@@ -1447,7 +1462,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
           <Link href={previewUrl} target="_blank" style={{ padding: "5px 12px", borderRadius: 8, border: "1px solid var(--border)", color: "var(--text-secondary)", textDecoration: "none", fontSize: "0.75rem" }}>
             Open ↗
           </Link>
-          <button type="button" onClick={publish} style={{ padding: "6px 16px", borderRadius: 8, border: "none", background: "var(--accent)", color: "#fff", fontWeight: 800, fontSize: "0.78rem", cursor: "pointer" }}>
+          <button type="button" onClick={publish} style={{ padding: "6px 16px", borderRadius: 8, border: "none", background: "var(--accent)", color: "var(--white)", fontWeight: 800, fontSize: "0.78rem", cursor: "pointer" }}>
             Publish
           </button>
         </div>
@@ -1516,8 +1531,8 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
                         <span
                           style={{
                             marginLeft: 6,
-                            background: "#FBBF24",
-                            color: "#111114",
+                            background: "var(--amber-400)",
+                            color: "var(--bg-panel)",
                             fontSize: "0.52rem",
                             fontWeight: 800,
                             padding: "1px 6px",
@@ -1585,8 +1600,8 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
                                       width: 22,
                                       height: 22,
                                       borderRadius: "50%",
-                                      background: "linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #2a1230))",
-                                      color: "#fff",
+                                      background: "linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, var(--c-2a1230)))",
+                                      color: "var(--white)",
                                       fontSize: "0.62rem",
                                       fontWeight: 800,
                                       display: "flex",
@@ -1611,7 +1626,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
                                         <div style={{ fontSize: "0.48rem", color: "var(--text-muted)" }}>{label}</div>
                                       </div>
                                     ))}
-                                    <span style={{ padding: "3px 8px", borderRadius: 999, background: "var(--accent)", color: "#fff", fontSize: "0.55rem", fontWeight: 800 }}>
+                                    <span style={{ padding: "3px 8px", borderRadius: 999, background: "var(--accent)", color: "var(--white)", fontSize: "0.55rem", fontWeight: 800 }}>
                                       + Follow
                                     </span>
                                   </div>
@@ -1968,8 +1983,8 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
                                 gap: 10,
                                 padding: "10px 12px",
                                 borderRadius: 8,
-                                border: "1px solid rgba(52, 211, 153, 0.4)",
-                                background: "rgba(52, 211, 153, 0.08)",
+                                border: "1px solid color-mix(in srgb, var(--emerald-400) 40%, transparent)",
+                                background: "color-mix(in srgb, var(--emerald-400) 8%, transparent)",
                                 cursor: "pointer",
                               }}
                             >
@@ -2089,14 +2104,14 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
                           <button
                             type="button"
                             onClick={installStorePages}
-                            style={{ width: "100%", padding: "10px 14px", borderRadius: 8, border: "none", background: "var(--accent)", color: "#fff", fontWeight: 800, fontSize: "0.78rem", cursor: "pointer" }}
+                            style={{ width: "100%", padding: "10px 14px", borderRadius: 8, border: "none", background: "var(--accent)", color: "var(--white)", fontWeight: 800, fontSize: "0.78rem", cursor: "pointer" }}
                           >
                             Install Store
                           </button>
                         </div>
                       ) : (
-                        <div style={{ padding: 14, borderRadius: 10, border: "1px solid rgba(52, 211, 153, 0.4)", background: "rgba(52, 211, 153, 0.08)" }}>
-                          <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "#34D399" }}>✓ Store installed</div>
+                        <div style={{ padding: 14, borderRadius: 10, border: "1px solid color-mix(in srgb, var(--emerald-400) 40%, transparent)", background: "color-mix(in srgb, var(--emerald-400) 8%, transparent)" }}>
+                          <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "var(--emerald-400)" }}>✓ Store installed</div>
                           <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", margin: "6px 0 12px", lineHeight: 1.7 }}>
                             Products List · Product details · Cart · Checkout · Thank you!
                           </div>
@@ -2111,7 +2126,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
                             <button
                               type="button"
                               onClick={removeStorePages}
-                              style={{ flex: 1, padding: "9px 10px", borderRadius: 8, border: "1px solid #F87171", background: "transparent", color: "#F87171", fontWeight: 700, fontSize: "0.72rem", cursor: "pointer" }}
+                              style={{ flex: 1, padding: "9px 10px", borderRadius: 8, border: "1px solid var(--red-400)", background: "transparent", color: "var(--red-400)", fontWeight: 700, fontSize: "0.72rem", cursor: "pointer" }}
                             >
                               Uninstall store
                             </button>
@@ -2170,8 +2185,8 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
                                       fontWeight: 800,
                                       padding: "3px 9px",
                                       borderRadius: 999,
-                                      border: app.price === "Paid" ? "1px solid #F87171" : "1px solid #34D399",
-                                      color: app.price === "Paid" ? "#F87171" : "#34D399",
+                                      border: app.price === "Paid" ? "1px solid var(--red-400)" : "1px solid var(--emerald-400)",
+                                      color: app.price === "Paid" ? "var(--red-400)" : "var(--emerald-400)",
                                     }}
                                   >
                                     {app.price}
@@ -2189,8 +2204,8 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
                                       padding: "7px 14px",
                                       borderRadius: 8,
                                       border: "none",
-                                      background: installed ? "rgba(52, 211, 153, 0.15)" : "var(--accent)",
-                                      color: installed ? "#34D399" : "#fff",
+                                      background: installed ? "color-mix(in srgb, var(--emerald-400) 15%, transparent)" : "var(--accent)",
+                                      color: installed ? "var(--emerald-400)" : "var(--white)",
                                       fontWeight: 800,
                                       fontSize: "0.72rem",
                                       cursor: "pointer",
@@ -2332,8 +2347,8 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
                                       position: "absolute",
                                       top: -7,
                                       right: -5,
-                                      background: "#FBBF24",
-                                      color: "#111114",
+                                      background: "var(--amber-400)",
+                                      color: "var(--bg-panel)",
                                       fontSize: "0.55rem",
                                       fontWeight: 800,
                                       padding: "2px 7px",
@@ -2421,7 +2436,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
                           if (page.id === p.id) setPageIdOverride(next.startPageId);
                         }
                       }}
-                      style={{ border: "none", background: "none", cursor: "pointer", color: "#F87171", fontSize: "0.72rem", padding: 0 }}
+                      style={{ border: "none", background: "none", cursor: "pointer", color: "var(--red-400)", fontSize: "0.72rem", padding: 0 }}
                     >
                       🗑
                     </button>
@@ -2469,7 +2484,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
           </div>
 
           <div ref={viewportRef} style={{ flex: 1, overflow: "auto", padding: 24, position: "relative" }}>
-            <div style={{ width: logicalWidth * scale, height: frameHeight * scale, margin: "0 auto", boxShadow: "0 22px 60px rgba(0,0,0,0.35)", borderRadius: 10, overflow: "hidden", transition: "width 180ms ease-out", position: "relative" }}>
+            <div style={{ width: logicalWidth * scale, height: frameHeight * scale, margin: "0 auto", boxShadow: "0 22px 60px color-mix(in srgb, var(--black) 35%, transparent)", borderRadius: 10, overflow: "hidden", transition: "width 180ms ease-out", position: "relative" }}>
               <div ref={frameRef} style={{ width: logicalWidth, transform: `scale(${scale})`, transformOrigin: "top left", position: "relative" }}>
                 {editingPopup ? (
                   <>
@@ -2485,7 +2500,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
                         <button
                           type="button"
                           onClick={() => setPopupDrawer("settings")}
-                          style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "9px 18px", borderRadius: 8, border: "none", background: "#2563EB", color: "#fff", fontWeight: 800, fontSize: "0.82rem", cursor: "pointer", boxShadow: "0 10px 26px rgba(37,99,235,0.45)" }}
+                          style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "9px 18px", borderRadius: 8, border: "none", background: "var(--blue-600)", color: "var(--white)", fontWeight: 800, fontSize: "0.82rem", cursor: "pointer", boxShadow: "0 10px 26px color-mix(in srgb, var(--blue-600) 45%, transparent)" }}
                         >
                           <span aria-hidden="true">⚙</span> Popup Settings
                         </button>
@@ -2556,14 +2571,14 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
       {dragView && (
         <div aria-hidden="true" style={{ position: "fixed", inset: 0, zIndex: 80, pointerEvents: "none" }}>
           {dragView.line && (
-            <div style={{ position: "fixed", left: dragView.line.left, top: dragView.line.top, width: dragView.line.width, height: dragView.line.height, background: "#EC4899", borderRadius: 2, boxShadow: "0 0 10px rgba(236,57,142,0.9)" }} />
+            <div style={{ position: "fixed", left: dragView.line.left, top: dragView.line.top, width: dragView.line.width, height: dragView.line.height, background: "var(--accent)", borderRadius: 2, boxShadow: "0 0 10px color-mix(in srgb, var(--c-ec398e) 90%, transparent)" }} />
           )}
           {dragView.line && dragView.targetLabel && (
-            <div style={{ position: "fixed", left: dragView.line.left + 6, top: dragView.line.top - 22, background: "#EC4899", color: "#fff", fontSize: "0.62rem", fontWeight: 700, padding: "3px 8px", borderRadius: 999, whiteSpace: "nowrap" }}>
+            <div style={{ position: "fixed", left: dragView.line.left + 6, top: dragView.line.top - 22, background: "var(--accent)", color: "var(--white)", fontSize: "0.62rem", fontWeight: 700, padding: "3px 8px", borderRadius: 999, whiteSpace: "nowrap" }}>
               Insert {dragView.targetLabel}
             </div>
           )}
-          <div style={{ position: "fixed", left: dragView.x + 14, top: dragView.y + 14, background: "#171226", color: "#fff", border: "1px solid rgba(255,255,255,0.25)", borderRadius: 8, padding: "5px 10px", fontSize: "0.72rem", fontWeight: 700, opacity: 0.92, whiteSpace: "nowrap" }}>
+          <div style={{ position: "fixed", left: dragView.x + 14, top: dragView.y + 14, background: "var(--c-171226)", color: "var(--white)", border: "1px solid color-mix(in srgb, var(--white) 25%, transparent)", borderRadius: 8, padding: "5px 10px", fontSize: "0.72rem", fontWeight: 700, opacity: 0.92, whiteSpace: "nowrap" }}>
             {dragView.copy ? "➕ copy " : "✥ "}
             {dragView.label}
           </div>
@@ -2577,8 +2592,8 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
             const line = lineFor(activeTree, plan);
             return line ? (
               <>
-                <div style={{ position: "fixed", left: line.left, top: line.top, width: line.width, height: line.height, background: "#EC4899", borderRadius: 2, boxShadow: "0 0 10px rgba(236,57,142,0.9)" }} />
-                <div style={{ position: "fixed", left: line.left + 6, top: line.top - 22, background: "#EC4899", color: "#fff", fontSize: "0.62rem", fontWeight: 700, padding: "3px 8px", borderRadius: 999, whiteSpace: "nowrap" }}>
+                <div style={{ position: "fixed", left: line.left, top: line.top, width: line.width, height: line.height, background: "var(--accent)", borderRadius: 2, boxShadow: "0 0 10px color-mix(in srgb, var(--c-ec398e) 90%, transparent)" }} />
+                <div style={{ position: "fixed", left: line.left + 6, top: line.top - 22, background: "var(--accent)", color: "var(--white)", fontSize: "0.62rem", fontWeight: 700, padding: "3px 8px", borderRadius: 999, whiteSpace: "nowrap" }}>
                   {kbdDrag.label} — position {kbdDrag.idx + 1} of {kbdDrag.spots.length}
                 </div>
               </>
@@ -2602,7 +2617,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
             zIndex: 96,
             background: "var(--bg-panel)",
             borderLeft: "1px solid var(--border)",
-            boxShadow: "-24px 0 60px rgba(0,0,0,0.45)",
+            boxShadow: "-24px 0 60px color-mix(in srgb, var(--black) 45%, transparent)",
             display: "flex",
             flexDirection: "column",
           }}
@@ -2646,7 +2661,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
             position: "fixed",
             inset: 0,
             zIndex: 95,
-            background: "rgba(0,0,0,0.55)",
+            background: "color-mix(in srgb, var(--black) 55%, transparent)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -2661,7 +2676,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
               border: "1px solid var(--border)",
               borderRadius: 14,
               padding: 18,
-              boxShadow: "0 30px 80px rgba(0,0,0,0.5)",
+              boxShadow: "0 30px 80px color-mix(in srgb, var(--black) 50%, transparent)",
             }}
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
@@ -2736,7 +2751,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
               <button
                 type="button"
                 onClick={saveTracking}
-                style={{ padding: "8px 18px", borderRadius: 8, border: "none", background: "var(--accent)", color: "#fff", fontWeight: 800, fontSize: "0.78rem", cursor: "pointer" }}
+                style={{ padding: "8px 18px", borderRadius: 8, border: "none", background: "var(--accent)", color: "var(--white)", fontWeight: 800, fontSize: "0.78rem", cursor: "pointer" }}
               >
                 Save
               </button>
@@ -2756,7 +2771,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
             position: "fixed",
             inset: 0,
             zIndex: 95,
-            background: "rgba(0,0,0,0.55)",
+            background: "color-mix(in srgb, var(--black) 55%, transparent)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -2771,7 +2786,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
               border: "1px solid var(--border)",
               borderRadius: 14,
               padding: 18,
-              boxShadow: "0 30px 80px rgba(0,0,0,0.5)",
+              boxShadow: "0 30px 80px color-mix(in srgb, var(--black) 50%, transparent)",
             }}
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
@@ -2804,7 +2819,7 @@ function BuilderContent({ magnetId }: { magnetId: string }) {
       )}
 
       {toast && (
-        <div role="status" style={{ position: "fixed", bottom: 18, left: "50%", transform: "translateX(-50%)", background: "var(--bg-elevated)", border: "1px solid var(--border-accent)", color: "var(--text-primary)", padding: "10px 18px", borderRadius: 10, fontSize: "0.8rem", zIndex: 90, boxShadow: "0 18px 40px rgba(0,0,0,0.4)", display: "flex", gap: 12, alignItems: "center" }}>
+        <div role="status" style={{ position: "fixed", bottom: 18, left: "50%", transform: "translateX(-50%)", background: "var(--bg-elevated)", border: "1px solid var(--border-accent)", color: "var(--text-primary)", padding: "10px 18px", borderRadius: 10, fontSize: "0.8rem", zIndex: 90, boxShadow: "0 18px 40px color-mix(in srgb, var(--black) 40%, transparent)", display: "flex", gap: 12, alignItems: "center" }}>
           <span>{toast.message}</span>
           {toast.undo && (
             <button type="button" onClick={() => { toast.undo?.(); setToast(null); }} style={{ border: "none", background: "none", color: "var(--accent-light)", fontWeight: 700, cursor: "pointer", fontSize: "0.8rem" }}>

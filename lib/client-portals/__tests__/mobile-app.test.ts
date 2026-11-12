@@ -278,12 +278,21 @@ describe("serviceWorkerSource — offline fallback (plan §3)", () => {
     const sw = serviceWorkerSource("kaltivater");
     expect(sw).toContain("NAV_TIMEOUT_MS");
     expect(sw).toContain('req.mode === "navigate"');
-    expect(sw).toContain("redirect: \"follow\"");
+  });
+
+  it("passes page loads through unchanged, so the installed app's /shop/<slug>/ launch (a redirect) doesn't ERR_FAILED", () => {
+    const sw = serviceWorkerSource("kaltivater");
+    const nav = sw.slice(sw.indexOf('req.mode === "navigate"'), sw.indexOf("// Assets and API GETs"));
+    // A navigation's redirect mode is "manual": answering it with a followed (redirected) response is rejected by Chrome.
+    expect(nav).toContain("fetch(req)");
+    expect(nav).not.toContain("redirect:");
+    // Assets and API calls are plain fetches, where following a redirect is fine.
+    expect(sw.slice(sw.indexOf("// Assets and API GETs"))).toContain('redirect: "follow"');
   });
 
   it("bumps the cache version so old broken workers are replaced", () => {
     const sw = serviceWorkerSource("kaltivater");
-    expect(sw).toContain("portal-shop-kaltivater-v2");
+    expect(sw).toContain("portal-shop-kaltivater-v3");
     expect(sw).toContain("self.skipWaiting()");
     expect(sw).toContain("self.clients.claim()");
   });

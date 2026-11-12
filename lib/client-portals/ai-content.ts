@@ -11,8 +11,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { saveUploadBytes } from "@/lib/uploads/storage";
 import {
   classifyIndustry,
   describeProduct,
@@ -437,8 +436,7 @@ async function generateWithOpenAI(
 
     // Same naming convention as app/api/upload/route.ts.
     const name = `${Date.now()}-${randomUUID().replace(/-/g, "").slice(0, 12)}.png`;
-    await mkdir(path.join(process.cwd(), "uploads"), { recursive: true });
-    await writeFile(path.join(process.cwd(), "uploads", name), png);
+    await saveUploadBytes(name, png, "image/png");
     return `/api/uploads/${name}`;
   } catch {
     return null;
@@ -720,8 +718,7 @@ export async function generateBrandVideo(opts: {
 
     // Same naming convention as app/api/upload/route.ts (mp4 keeps range support).
     const name = `${Date.now()}-${randomUUID().replace(/-/g, "").slice(0, 12)}.mp4`;
-    await mkdir(path.join(process.cwd(), "uploads"), { recursive: true });
-    await writeFile(path.join(process.cwd(), "uploads", name), video);
+    await saveUploadBytes(name, video, "video/mp4");
     return { url: `/api/uploads/${name}` };
   } catch {
     // Timeout, provider error or disk failure — the flow continues without video.

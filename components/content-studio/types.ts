@@ -1,7 +1,7 @@
 // Content Studio — client-side view types (mirror of the server store projection
 // returned by /api/content-studio/[portalId]).
 
-export type Platform = "facebook" | "instagram" | "gbp";
+export type Platform = "facebook" | "instagram" | "gbp" | "linkedin";
 export type ItemStatus =
   | "idea"
   | "drafted"
@@ -120,6 +120,8 @@ export interface PostVariant {
     igFormat?: "single" | "carousel" | "reel";
     topicTag?: string;
     hookType?: string;
+    /** Auto-made flyer image + viral reel for this draft. */
+    creative?: { status: "working" | "ready" | "failed"; note?: string; at: number };
   };
   updatedAt: number;
 }

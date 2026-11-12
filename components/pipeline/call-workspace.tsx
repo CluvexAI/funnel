@@ -4,6 +4,7 @@
 // Dispositions suggested from the pipeline's disposition→stage map; required
 // stage fields (reason/date/amount) are collected inline before saving.
 
+import { readDraft, subscribeDrafts, writeDraft } from "./call-drafts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   callScriptOf,
@@ -19,7 +20,7 @@ import { render } from "./agent";
 import { DISPOSITIONS, type Disposition, type Lane, type Pipeline } from "./types";
 import { fmtClock, StageDot, StatusDot, timeAgo, toast } from "./ui";
 
-const DRAFT_KEY = (leadId: string) => `cluvex:call-draft:${leadId}`;
+// Unsaved call notes live in InsForge, per signed-in user (see call-drafts.ts).
 
 export function CallWorkspace({
   pipeline,
@@ -92,7 +93,7 @@ export function CallWorkspace({
     setDisposition("");
     setExtra({});
     setStartedAt(null);
-    setNotes(localStorage.getItem(DRAFT_KEY(lead.id)) ?? "");
+    setNotes(readDraft(lead.id));
     /* eslint-enable react-hooks/set-state-in-effect */
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lead?.id]);
@@ -100,11 +101,18 @@ export function CallWorkspace({
   useEffect(() => {
     if (!lead) return;
     const t = setTimeout(() => {
-      if (notes) localStorage.setItem(DRAFT_KEY(lead.id), notes);
-      else localStorage.removeItem(DRAFT_KEY(lead.id));
+      writeDraft(lead.id, notes);
     }, 400);
     return () => clearTimeout(t);
   }, [notes, lead]);
+
+  // The saved draft can arrive from the server after the panel opens, or be written on another device:
+  // fill the box then, but never overwrite what is being typed.
+  useEffect(() => {
+    if (!lead) return;
+    return subscribeDrafts(() => setNotes((cur) => (cur ? cur : readDraft(lead.id))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lead?.id]);
 
   // keyboard shortcuts (C call · N notes · D disposition · [ ] navigate · Esc close)
   useEffect(() => {
@@ -180,7 +188,7 @@ export function CallWorkspace({
     }
 
     // clean up + advance
-    localStorage.removeItem(DRAFT_KEY(lead.id));
+    writeDraft(lead.id, "");
     setNotes("");
     setDisposition("");
     setExtra({});
@@ -271,7 +279,7 @@ export function CallWorkspace({
                   }}
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: "0.3rem" }}>
-                    <StageDot color={lanes.find((x) => x.id === l.laneId)?.color ?? "#666"} size={6} />
+                    <StageDot color={lanes.find((x) => x.id === l.laneId)?.color ?? "var(--c-666666)"} size={6} />
                     <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {l.name || "Unnamed"}
                     </span>
@@ -391,7 +399,7 @@ export function CallWorkspace({
                   </button>
                 ) : (
                   <>
-                    <span style={{ fontFamily: "var(--font-mono)", fontSize: "1.1rem", color: "#4ADE80", fontWeight: 800 }}>
+                    <span style={{ fontFamily: "var(--font-mono)", fontSize: "1.1rem", color: "var(--green-400)", fontWeight: 800 }}>
                       {fmtClock((now - startedAt) / 1000)}
                     </span>
                     <button type="button" className="btn-secondary" id="call-end" style={{ flex: 1 }} onClick={endCall}>
@@ -542,7 +550,7 @@ function PrecheckCard({ leadId }: { leadId: string }) {
         <StatusDot
           key={it.label}
           label={it.label}
-          color={it.ok ? (it.warn ? "#F59E0B" : "#10B981") : "#F43F5E"}
+          color={it.ok ? (it.warn ? "var(--amber-500)" : "var(--emerald-500)") : "var(--rose-500)"}
         />
       ))}
     </div>
@@ -563,7 +571,7 @@ function RequiredFields({
   if (!lane.requireReason && !lane.requireDatetime && !lane.requireAmount) return null;
   return (
     <div style={{ marginTop: "0.45rem", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-      <span style={{ fontSize: "0.64rem", color: "#F59E0B", fontWeight: 700 }}>
+      <span style={{ fontSize: "0.64rem", color: "var(--amber-500)", fontWeight: 700 }}>
         “{lane.name}” requires: {lane.requireReason ? "reason " : ""}
         {lane.requireDatetime ? "date/time " : ""}
         {lane.requireAmount ? "amount" : ""}

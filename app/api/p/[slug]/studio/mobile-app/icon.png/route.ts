@@ -4,6 +4,7 @@
 
 import { connection } from "next/server";
 import type { NextRequest } from "next/server";
+import { ensureLocalUpload } from "@/lib/uploads/storage";
 import { loadLogoPng, renderAppIconPng, type IconLayer, type IconMask } from "@/lib/client-portals/app-icon";
 import { guardOwner } from "@/lib/client-portals/guard";
 import { normalizeIconConfig } from "@/lib/client-portals/mobile-app";
@@ -27,6 +28,7 @@ export async function GET(
   const layer = (sp.get("layer") as IconLayer) || "composite";
   const mask = (sp.get("mask") as IconMask) || "none";
 
+  await ensureLocalUpload(app.icon.logoUrl);
   const png = renderAppIconPng(app.icon, { size, layer, mask, logo: loadLogoPng(app.icon.logoUrl) });
   return new Response(new Uint8Array(png), {
     headers: {

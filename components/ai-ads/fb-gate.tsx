@@ -136,10 +136,10 @@ export function FbGateNoticeBanner({ notice, onRetry }: { notice: GateNotice | n
     <div
       style={{
         marginTop: "1rem", padding: "0.95rem 1.15rem", borderRadius: 12,
-        background: "rgba(234,179,8,0.08)", border: "1px solid rgba(234,179,8,0.3)",
+        background: "color-mix(in srgb, var(--yellow-500) 8%, transparent)", border: "1px solid color-mix(in srgb, var(--yellow-500) 30%, transparent)",
       }}
     >
-      <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#FACC15" }}>
+      <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--yellow-400)" }}>
         {notice.kind === "blocked"
           ? "Popup blocked"
           : notice.kind === "no-accounts"

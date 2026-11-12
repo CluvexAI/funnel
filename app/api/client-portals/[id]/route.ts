@@ -1,6 +1,7 @@
 // GET/PATCH/DELETE /api/client-portals/:id — portal details, edits (including the
 // custom link name with its 90-day redirect) and soft delete.
 
+import { sameBusinessName } from "@/lib/client-portals/slugs";
 import { NextResponse, connection } from "next/server";
 import type { NextRequest } from "next/server";
 import { jsonError, readJsonBody } from "@/lib/client-portals/api-helpers";
@@ -66,11 +67,11 @@ export async function DELETE(
 
   // Delete confirms by typing the business name (§5.3).
   const confirmName = body.ok ? body.body.confirmName : undefined;
-  if (confirmName !== portal.businessName) {
+  if (!sameBusinessName(confirmName ?? "", portal.businessName)) {
     return jsonError("Type the business name exactly to confirm deletion.", "confirm_required", 400);
   }
 
-  const result = runLifecycleAction("delete", id, currentUserId(), Date.now());
+  const result = runLifecycleAction("delete", id, (await currentUserId()), Date.now());
   if (!result.ok) return jsonError(result.error, "delete_failed", 400);
   return NextResponse.json({ ok: true, message: result.message });
 }

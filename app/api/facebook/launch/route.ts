@@ -11,7 +11,7 @@ import { getRecord, toPublic, deleteToken, revealToken } from "@/lib/facebook/st
 import { currentUserId } from "@/lib/facebook/user";
 import { getConfig, isRealOAuth } from "@/lib/facebook/config";
 import { buildSpecs, createMetaLaunch, sanitizeLaunchRequest, type MetaCreatedObject } from "@/lib/facebook/ads";
-import { FacebookApiError } from "@/lib/facebook/graph";
+import { FacebookApiError, fetchPages } from "@/lib/facebook/graph";
 
 export async function POST(request: NextRequest): Promise<Response> {
   await connection();
@@ -29,7 +29,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   // 2. Re-auth gate — server-enforced (valid token + recent re-authentication).
-  const record = getRecord(currentUserId());
+  const record = getRecord((await currentUserId()));
   const gate = deriveGateStatus(record ? toPublic(record) : null, Date.now(), cfg.reauthWindowMinutes);
   if (gate.state !== "ready") {
     return NextResponse.json(
@@ -65,16 +65,26 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   // 5. Create on the Marketing API.
   try {
-    const specs = buildSpecs(parsed.request, accountIds);
+    const token = revealToken(record!);
+    // The creative posts as a Facebook Page; prefer one the person can ADVERTISE on.
+    const pages = await fetchPages(token);
+    const page = pages.find((p) => p.tasks.includes("ADVERTISE")) ?? pages[0];
+    if (!page) {
+      return NextResponse.json(
+        { error: "No Facebook Page found on this login — Meta needs a Page to publish the ad creative.", code: "no_page" },
+        { status: 400 },
+      );
+    }
+    const specs = buildSpecs(parsed.request, accountIds).map((s) => ({ ...s, pageId: page.id }));
     const created: MetaCreatedObject[] = [];
-    for (const spec of specs) created.push(await createMetaLaunch(revealToken(record!), spec));
+    for (const spec of specs) created.push(await createMetaLaunch(token, spec));
     return NextResponse.json({ ok: true, created });
   } catch (e) {
     const info = e instanceof FacebookApiError ? e.info : null;
     if (info?.tokenDead) {
       // Marketing API 190/102 — expired or revoked: clear the stored token so the client
       // can reopen the re-auth popup and automatically resume the launch.
-      deleteToken(currentUserId());
+      deleteToken((await currentUserId()));
       return NextResponse.json({ error: info.message, code: "token_expired" }, { status: 401 });
     }
     return NextResponse.json(

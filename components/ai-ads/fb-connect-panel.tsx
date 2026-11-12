@@ -202,7 +202,7 @@ export function FbConnectPanel({
         </div>
       ) : loadError ? (
         <div style={{ padding: "1.25rem" }}>
-          <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#F87171" }}>Could not load Facebook data</div>
+          <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--red-400)" }}>Could not load Facebook data</div>
           <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", margin: "0.4rem 0 0.9rem", lineHeight: 1.6 }}>{loadError}</div>
           <button className="btn-secondary" id="ads-fb-connect-retry" onClick={() => window.location.reload()}>
             Try again
@@ -244,7 +244,7 @@ export function FbConnectPanel({
                 href={CREATE_ACCOUNT_HELP}
                 target="_blank"
                 rel="noopener noreferrer"
-                style={{ fontSize: "0.74rem", fontWeight: 700, color: "#2563EB" }}
+                style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--blue-600)" }}
               >
                 How to create a Meta ads account?
               </a>
@@ -350,11 +350,11 @@ export function FbConnectPanel({
                 onClick={() => setSyncOn((v) => !v)}
                 style={{
                   width: 40, height: 22, borderRadius: 999, border: "none", cursor: "pointer", padding: 2,
-                  background: syncOn ? "#2563EB" : "var(--border)", display: "flex",
+                  background: syncOn ? "var(--blue-600)" : "var(--border)", display: "flex",
                   justifyContent: syncOn ? "flex-end" : "flex-start", transition: "background .15s",
                 }}
               >
-                <span style={{ width: 18, height: 18, borderRadius: "50%", background: "#fff" }} />
+                <span style={{ width: 18, height: 18, borderRadius: "50%", background: "var(--white)" }} />
               </button>
             </div>
 
@@ -387,8 +387,8 @@ export function FbConnectPanel({
                         <span
                           style={{
                             fontSize: "0.66rem", fontWeight: 700, padding: "0.15rem 0.5rem", borderRadius: 999,
-                            color: c.effectiveStatus.toUpperCase() === "ACTIVE" ? "#22C55E" : "var(--text-muted)",
-                            border: `1px solid ${c.effectiveStatus.toUpperCase() === "ACTIVE" ? "rgba(34,197,94,0.4)" : "var(--border)"}`,
+                            color: c.effectiveStatus.toUpperCase() === "ACTIVE" ? "var(--green-500)" : "var(--text-muted)",
+                            border: `1px solid ${c.effectiveStatus.toUpperCase() === "ACTIVE" ? "color-mix(in srgb, var(--green-500) 40%, transparent)" : "var(--border)"}`,
                           }}
                         >
                           {c.effectiveStatus || c.status}
@@ -408,9 +408,9 @@ export function FbConnectPanel({
           <div style={{ padding: "1.05rem 1.15rem", borderRadius: 14, border: "1px solid var(--border)", background: "var(--bg-elevated)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", marginBottom: "0.85rem" }}>
               <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="12" fill="#1877F2" />
+                <circle cx="12" cy="12" r="12" fill="var(--brand-facebook)" />
                 <path
-                  fill="#fff"
+                  fill="var(--white)"
                   d="M15.1 8.4h-1.6c-.3 0-.6.3-.6.8v1.3h2.2l-.3 2.2h-1.9v5.7h-2.3v-5.7H9.1v-2.2h1.5V8.9c0-1.7 1-2.9 2.8-2.9h1.7v2.4z"
                 />
               </svg>
@@ -441,7 +441,7 @@ export function FbConnectPanel({
                   href="https://www.facebook.com/pages/create"
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{ color: "#2563EB", fontWeight: 700 }}
+                  style={{ color: "var(--blue-600)", fontWeight: 700 }}
                 >
                   Create a Page →
                 </a>
@@ -458,7 +458,7 @@ export function FbConnectPanel({
                       style={{
                         display: "flex", alignItems: "center", gap: "0.75rem", padding: "0.65rem 0.85rem",
                         borderRadius: 10, background: "var(--bg-panel)",
-                        border: `1px solid ${on ? "rgba(37,99,235,0.5)" : "transparent"}`,
+                        border: `1px solid ${on ? "color-mix(in srgb, var(--blue-600) 50%, transparent)" : "transparent"}`,
                       }}
                     >
                       {p.pictureUrl ? (
@@ -489,9 +489,9 @@ export function FbConnectPanel({
                         onClick={() => setPageId(on ? null : p.id)}
                         style={{
                           fontSize: "0.72rem", fontWeight: 700, padding: "0.4rem 0.95rem", borderRadius: 8,
-                          border: on ? "1px solid var(--border-accent)" : "1px solid rgba(37,99,235,0.35)",
-                          background: on ? "var(--accent-glow)" : "rgba(37,99,235,0.08)",
-                          color: "#2563EB", cursor: "pointer",
+                          border: on ? "1px solid var(--border-accent)" : "1px solid color-mix(in srgb, var(--blue-600) 35%, transparent)",
+                          background: on ? "var(--accent-glow)" : "color-mix(in srgb, var(--blue-600) 8%, transparent)",
+                          color: "var(--blue-600)", cursor: "pointer",
                         }}
                       >
                         {on ? "Connected" : "Connect"}

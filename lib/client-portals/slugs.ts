@@ -112,3 +112,9 @@ export function retireSlug(
 export function pruneSlugs(previous: PreviousSlug[], now: number): PreviousSlug[] {
   return previous.filter((p) => p.until > now);
 }
+
+/** Confirm-by-name check that ignores case, extra/odd spaces and invisible characters (e.g. a pasted non-breaking space). */
+export function sameBusinessName(a: string, b: string): boolean {
+  const norm = (s: string) => s.normalize("NFKC").replace(/[​-‍﻿]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  return norm(a) !== "" && norm(a) === norm(b);
+}

@@ -13,6 +13,7 @@ export type AuditAction =
   | "portal.archived"
   | "portal.restored"
   | "portal.deleted"
+  | "portal.purged"
   | "code.changed"
   | "code.reset"
   | "code.revealed"
@@ -39,7 +40,10 @@ export type AuditAction =
   | "domain.removed"
   | "owner.login"
   | "owner.logout"
-  | "owner.first_login";
+  | "owner.first_login"
+  | "portal.setup_incomplete"
+  | "portal.repaired"
+  | "parity.probe";
 
 export interface AuditInput {
   portalId: string | null;

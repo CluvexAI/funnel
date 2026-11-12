@@ -139,12 +139,12 @@ const TRIGGER_ROW_GAP = 64;
 
 /** §4.1 polarity colours — always paired with line style + icon, never colour alone. */
 const TONE_COLOR: Record<WfPortTone, string> = {
-  positive: "#10B981",
-  negative: "#F43F5E",
-  neutral: "#94A3B8",
-  timeout: "#F59E0B",
-  blocked: "#FB7185",
-  error: "#EF4444",
+  positive: "var(--emerald-500)",
+  negative: "var(--rose-500)",
+  neutral: "var(--slate-400)",
+  timeout: "var(--amber-500)",
+  blocked: "var(--rose-400)",
+  error: "var(--red-500)",
 };
 
 /** §4.1 non-colour cues: dash pattern and icon chip per polarity. */
@@ -373,7 +373,7 @@ function portLabelOf(kind: WfNodeKind, portId: string): string {
 
 const inputStyle: CSSProperties = {
   width: "100%",
-  background: "var(--bg-input, #0D0D14)",
+  background: "var(--bg-input, var(--c-0d0d14))",
   border: "1px solid var(--border)",
   borderRadius: 8,
   color: "var(--text-primary)",
@@ -404,7 +404,7 @@ function Fld({ label, hint, htmlFor, children }: { label: string; hint?: string;
 }
 
 function Note({ children, tone = "muted" }: { children: ReactNode; tone?: "muted" | "warn" | "ok" | "err" }) {
-  const color = tone === "warn" ? "#F59E0B" : tone === "ok" ? "#10B981" : tone === "err" ? "#F43F5E" : "var(--text-muted)";
+  const color = tone === "warn" ? "var(--amber-500)" : tone === "ok" ? "var(--emerald-500)" : tone === "err" ? "var(--rose-500)" : "var(--text-muted)";
   return <div style={{ fontSize: "0.66rem", color, lineHeight: 1.5 }}>{children}</div>;
 }
 
@@ -435,9 +435,9 @@ function Toggle({ id, checked, onChange, label, disabled, title }: { id: string;
     >
       <span
         aria-hidden="true"
-        style={{ width: 34, height: 18, borderRadius: 999, background: checked ? "#6366F1" : "#33333F", position: "relative", display: "inline-block", transition: "background .15s" }}
+        style={{ width: 34, height: 18, borderRadius: 999, background: checked ? "var(--indigo-500)" : "var(--c-33333f)", position: "relative", display: "inline-block", transition: "background .15s" }}
       >
-        <span style={{ position: "absolute", top: 2, left: checked ? 18 : 2, width: 14, height: 14, borderRadius: 999, background: "#fff", transition: "left .15s" }} />
+        <span style={{ position: "absolute", top: 2, left: checked ? 18 : 2, width: 14, height: 14, borderRadius: 999, background: "var(--white)", transition: "left .15s" }} />
       </span>
       {label}
     </button>
@@ -1526,13 +1526,13 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
             borderRadius: 12,
             borderWidth: isSel ? 2 : 1,
             borderStyle: "solid",
-            borderColor: isSel ? "#6366F1" : "var(--border)",
+            borderColor: isSel ? "var(--indigo-500)" : "var(--border)",
             background: "var(--bg-elevated)",
             boxShadow: simNodeIds.has(node.key)
-              ? "0 0 0 3px rgba(99,102,241,0.45), 0 10px 26px rgba(0,0,0,0.35)"
+              ? "0 0 0 3px color-mix(in srgb, var(--indigo-500) 45%, transparent), 0 10px 26px color-mix(in srgb, var(--black) 35%, transparent)"
               : isSel
-                ? "0 0 0 3px rgba(99,102,241,0.3)"
-                : "0 10px 26px rgba(0,0,0,0.35)",
+                ? "0 0 0 3px color-mix(in srgb, var(--indigo-500) 30%, transparent)"
+                : "0 10px 26px color-mix(in srgb, var(--black) 35%, transparent)",
             display: "flex",
             alignItems: "center",
             gap: 10,
@@ -1551,10 +1551,10 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
               display: "grid",
               placeItems: "center",
               fontSize: "0.95rem",
-              background: `${def.accent}22`,
+              background: `color-mix(in srgb, ${def.accent} 13.3333%, transparent)`,
               borderWidth: 1,
               borderStyle: "solid",
-              borderColor: `${def.accent}55`,
+              borderColor: `color-mix(in srgb, ${def.accent} 33.3333%, transparent)`,
             }}
           >
             {def.icon}
@@ -1584,9 +1584,9 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
             ) : null}
             {showCounts && channel ? (
               <div style={{ marginTop: 2 }} id={`wf-ratio-${node.key}`}>
-                <div style={{ display: "flex", height: 4, borderRadius: 4, overflow: "hidden", background: "#171722" }}>
-                  <div style={{ width: `${ratioPct ?? 0}%`, background: "#10B981" }} title={`✓ ${ratio?.connected ?? 0}`} />
-                  <div style={{ width: `${100 - (ratioPct ?? 0)}%`, background: "#F43F5E" }} title={`✗ ${ratio?.notConnected ?? 0}`} />
+                <div style={{ display: "flex", height: 4, borderRadius: 4, overflow: "hidden", background: "var(--c-171722)" }}>
+                  <div style={{ width: `${ratioPct ?? 0}%`, background: "var(--emerald-500)" }} title={`✓ ${ratio?.connected ?? 0}`} />
+                  <div style={{ width: `${100 - (ratioPct ?? 0)}%`, background: "var(--rose-500)" }} title={`✗ ${ratio?.notConnected ?? 0}`} />
                 </div>
               </div>
             ) : null}
@@ -1662,10 +1662,10 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
               width: 14,
               height: 14,
               borderRadius: 999,
-              background: "#0D0D14",
+              background: "var(--c-0d0d14)",
               borderWidth: 2,
               borderStyle: "solid",
-              borderColor: "#94A3B8",
+              borderColor: "var(--slate-400)",
             }}
           />
         ) : null}
@@ -1725,7 +1725,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {needs ? <span style={{ color: "#F43F5E" }} title="Mandatory branch — no next step attached">!</span> : null}
+                  {needs ? <span style={{ color: "var(--rose-500)" }} title="Mandatory branch — no next step attached">!</span> : null}
                   {port.kind === "group" ? (
                     <span aria-hidden="true">{port.id === GROUP_CONNECTED ? TONE_ICON.positive : TONE_ICON.negative}</span>
                   ) : sentiment ? (
@@ -1770,21 +1770,21 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                     padding: 0,
                     display: "grid",
                     placeItems: "center",
-                    background: needs ? "rgba(244,63,94,0.12)" : "var(--bg-panel)",
-                    color: needs ? "#F43F5E" : color,
+                    background: needs ? "color-mix(in srgb, var(--rose-500) 12%, transparent)" : "var(--bg-panel)",
+                    color: needs ? "var(--rose-500)" : color,
                     borderWidth: 2,
                     borderStyle: needs ? "solid" : "dashed",
-                    borderColor: needs ? "#F43F5E" : color,
+                    borderColor: needs ? "var(--rose-500)" : color,
                     fontSize: "0.95rem",
                     lineHeight: 1,
                     fontWeight: 800,
                     cursor: "pointer",
-                    boxShadow: needs ? "0 0 0 3px rgba(244,63,94,0.22)" : "0 2px 6px rgba(0,0,0,0.35)",
+                    boxShadow: needs ? "0 0 0 3px color-mix(in srgb, var(--rose-500) 22%, transparent)" : "0 2px 6px color-mix(in srgb, var(--black) 35%, transparent)",
                   }}
                 >
                   {/* PS-2 — a mandatory unattached branch adds a warning marker */}
                   {needs ? (
-                    <span aria-hidden="true" style={{ position: "absolute", top: -8, right: -5, fontSize: "0.62rem", fontWeight: 900, color: "#F43F5E", lineHeight: 1 }}>
+                    <span aria-hidden="true" style={{ position: "absolute", top: -8, right: -5, fontSize: "0.62rem", fontWeight: 900, color: "var(--rose-500)", lineHeight: 1 }}>
                       !
                     </span>
                   ) : null}
@@ -2071,9 +2071,9 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                 {target ? (
                   <span style={{ color: "var(--text-primary)", fontWeight: 600 }}>{target.label}</span>
                 ) : stopped ? (
-                  <span style={{ color: "#F59E0B" }}>⏹ Stop here</span>
+                  <span style={{ color: "var(--amber-500)" }}>⏹ Stop here</span>
                 ) : must && !isCovered ? (
-                  <span style={{ color: "#F43F5E" }}>⚠ not connected</span>
+                  <span style={{ color: "var(--rose-500)" }}>⚠ not connected</span>
                 ) : isCovered ? (
                   <span style={{ color: "var(--text-muted)" }}>covered by group/Otherwise</span>
                 ) : (
@@ -2419,7 +2419,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
 
       <SubHead>Coverage (§9.3)</SubHead>
       <div id="wf-coverage-card" style={{ border: "1px solid var(--border)", borderRadius: 10, padding: "0.65rem 0.75rem" }}>
-        <div style={{ fontSize: "1.3rem", fontWeight: 800, color: cov.reliable ? (cov.coveragePct >= 100 ? "#10B981" : cov.coveragePct >= 70 ? "#F59E0B" : "#F43F5E") : "#F43F5E" }} id="wf-coverage-pct">
+        <div style={{ fontSize: "1.3rem", fontWeight: 800, color: cov.reliable ? (cov.coveragePct >= 100 ? "var(--emerald-500)" : cov.coveragePct >= 70 ? "var(--amber-500)" : "var(--rose-500)") : "var(--rose-500)" }} id="wf-coverage-pct">
           {cov.reliable ? `${cov.coveragePct} %` : "not reliable"}
         </div>
         <Note>
@@ -2460,7 +2460,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                   key={`${issue.nodeKey ?? "g"}-${i}`}
                   id={`wf-issue-${i}`}
                   style={{
-                    borderLeft: `3px solid ${issue.severity === "error" ? "#F43F5E" : issue.severity === "warning" ? "#F59E0B" : "#64748B"}`,
+                    borderLeft: `3px solid ${issue.severity === "error" ? "var(--rose-500)" : issue.severity === "warning" ? "var(--amber-500)" : "var(--slate-500)"}`,
                     padding: "0.25rem 0.55rem",
                     display: "flex",
                     alignItems: "center",
@@ -2478,7 +2478,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                       padding: 0,
                       cursor: issue.nodeKey ? "pointer" : "default",
                       fontSize: "0.68rem",
-                      color: issue.severity === "error" ? "#F43F5E" : issue.severity === "warning" ? "#F59E0B" : "var(--text-muted)",
+                      color: issue.severity === "error" ? "var(--rose-500)" : issue.severity === "warning" ? "var(--amber-500)" : "var(--text-muted)",
                     }}
                   >
                     {issue.severity === "error" ? "✕ " : issue.severity === "warning" ? "▲ " : "ℹ "}
@@ -2540,7 +2540,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
         <div>
           <SubHead
             right={
-              <span style={{ fontSize: "0.85rem", fontWeight: 800, color: cov.reliable ? (cov.coveragePct >= 100 ? "#10B981" : "#F59E0B") : "#F43F5E" }} id="wf-coverage-big">
+              <span style={{ fontSize: "0.85rem", fontWeight: 800, color: cov.reliable ? (cov.coveragePct >= 100 ? "var(--emerald-500)" : "var(--amber-500)") : "var(--rose-500)" }} id="wf-coverage-big">
                 {cov.reliable ? `${cov.coveragePct} %` : "not reliable"}
               </span>
             }
@@ -2551,11 +2551,11 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
             <Note tone="warn">Coverage: not reliable — fix {cov.errors} error(s) before this number can be trusted.</Note>
           ) : null}
           <div style={{ fontSize: "0.64rem", color: "var(--text-muted)", margin: "0.35rem 0" }} id="wf-coverage-breakdown">
-            <span style={{ color: "#10B981" }}>✓ Positive {cov.breakdown.positiveHandled}/{cov.breakdown.positiveTotal}</span>
+            <span style={{ color: "var(--emerald-500)" }}>✓ Positive {cov.breakdown.positiveHandled}/{cov.breakdown.positiveTotal}</span>
             {" · "}
-            <span style={{ color: "#F43F5E" }}>✗ Negative {cov.breakdown.negativeHandled}/{cov.breakdown.negativeTotal}</span>
+            <span style={{ color: "var(--rose-500)" }}>✗ Negative {cov.breakdown.negativeHandled}/{cov.breakdown.negativeTotal}</span>
             {" · "}
-            <span style={{ color: "#F59E0B" }}>⛔⏱⚠ System {cov.breakdown.systemHandled}/{cov.breakdown.systemTotal}</span>
+            <span style={{ color: "var(--amber-500)" }}>⛔⏱⚠ System {cov.breakdown.systemHandled}/{cov.breakdown.systemTotal}</span>
           </div>
           <div style={{ display: "grid", gap: "0.35rem", maxHeight: 175, overflow: "auto" }}>
             {cov.gaps.length === 0 ? <Note tone="ok">Every scenario has a handler.</Note> : null}
@@ -2684,13 +2684,13 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
               const port = node && step.port ? outputsOf(node).find((p) => p.id === step.port) : undefined;
               return (
                 <div key={`${step.nodeKey}-${i}`} id={`wf-sim-step-${i}`} style={{ display: "flex", alignItems: "baseline", gap: "0.55rem", fontSize: "0.68rem", borderLeft: "2px solid var(--border)", paddingLeft: "0.55rem" }}>
-                  <span style={{ color: "#6366F1", fontWeight: 800, minWidth: 54 }}>{fmtOffset(step.atMs)}</span>
+                  <span style={{ color: "var(--indigo-500)", fontWeight: 800, minWidth: 54 }}>{fmtOffset(step.atMs)}</span>
                   <span style={{ color: "var(--text-primary)", fontWeight: 700, minWidth: 130 }}>{step.nodeLabel}</span>
                   {port ? <PortPill node={node ?? { key: "", kind: step.kind, label: step.nodeLabel, x: 0, y: 0, config: {} }} port={port} small /> : null}
                   <span style={{ color: "var(--text-secondary)", flex: 1 }}>
                     {step.detail}
                     {step.effects.map((eff, j) => (
-                      <span key={j} style={{ display: "block", color: "#10B981", fontSize: "0.62rem" }}>
+                      <span key={j} style={{ display: "block", color: "var(--emerald-500)", fontSize: "0.62rem" }}>
                         ↳ {eff}
                       </span>
                     ))}
@@ -2966,12 +2966,12 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                       {TONE_ICON[tone]} {via}
                     </span>
                   ) : (
-                    <span style={{ color: "#10B981", fontWeight: 700, marginRight: 6 }}>◉ start</span>
+                    <span style={{ color: "var(--emerald-500)", fontWeight: 700, marginRight: 6 }}>◉ start</span>
                   )}
                   <b>{nodeDef(node.kind).icon}</b> {node.label}
                   <span style={{ color: "var(--text-muted)", fontSize: "0.62rem" }}> · {nodeDef(node.kind).label}</span>
                   {stopHereSet(node).size ? (
-                    <span style={{ color: "#F59E0B", fontSize: "0.6rem" }}> · ⏹ {stopHereSet(node).size} “Stop here”</span>
+                    <span style={{ color: "var(--amber-500)", fontSize: "0.6rem" }}> · ⏹ {stopHereSet(node).size} “Stop here”</span>
                   ) : null}
                 </div>
                 {/* §5.5 — attach / detach strings right from the outline */}
@@ -3063,9 +3063,9 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
         <StatusBadge status={wf.status} />
         <Chip title="Target: Pipeline CRM">Target · Pipeline CRM · {getCrm().pipelines.find((p) => p.id === wf.pipelineId)?.name ?? wf.pipelineId}</Chip>
         {dirty ? (
-          <span style={{ fontSize: "0.66rem", color: "#F59E0B" }}>Unsaved…</span>
+          <span style={{ fontSize: "0.66rem", color: "var(--amber-500)" }}>Unsaved…</span>
         ) : savedAt ? (
-          <span style={{ fontSize: "0.66rem", color: "#10B981" }} id="wf-saved">
+          <span style={{ fontSize: "0.66rem", color: "var(--emerald-500)" }} id="wf-saved">
             Saved
           </span>
         ) : null}
@@ -3173,8 +3173,8 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                   fontSize: "0.62rem",
                   fontWeight: 700,
                   color: g.enabled || g.locked ? "var(--text-primary)" : "var(--text-muted)",
-                  border: `1px solid ${g.enabled || g.locked ? "#6366F1" : "var(--border)"}`,
-                  background: g.enabled || g.locked ? "rgba(99,102,241,0.12)" : "transparent",
+                  border: `1px solid ${g.enabled || g.locked ? "var(--indigo-500)" : "var(--border)"}`,
+                  background: g.enabled || g.locked ? "color-mix(in srgb, var(--indigo-500) 12%, transparent)" : "transparent",
                   borderRadius: 999,
                   padding: "0.18rem 0.55rem",
                   opacity: g.locked ? 1 : 1,
@@ -3209,7 +3209,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                     min={1}
                     value={g.days ?? 30}
                     onChange={(e) => setGuardDays(g.id, Math.max(1, Number(e.target.value)))}
-                    style={{ width: 44, background: "var(--bg-input, #0D0D14)", border: "1px solid var(--border)", borderRadius: 6, color: "var(--text-primary)", fontSize: "0.62rem", padding: "0.05rem 0.25rem" }}
+                    style={{ width: 44, background: "var(--bg-input, var(--c-0d0d14))", border: "1px solid var(--border)", borderRadius: 6, color: "var(--text-primary)", fontSize: "0.62rem", padding: "0.05rem 0.25rem" }}
                   />
                 ) : null}
               </span>
@@ -3313,7 +3313,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                 style={{
                   position: "absolute",
                   inset: 0,
-                  backgroundImage: "radial-gradient(circle, rgba(148,163,184,0.22) 1.2px, transparent 1.2px)",
+                  backgroundImage: "radial-gradient(circle, color-mix(in srgb, var(--slate-400) 22%, transparent) 1.2px, transparent 1.2px)",
                   backgroundSize: `${24 * vp.zoom}px ${24 * vp.zoom}px`,
                   backgroundPosition: `${vp.x}px ${vp.y}px`,
                 }}
@@ -3373,7 +3373,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                               textAnchor="middle"
                               style={{ fontSize: 9, fontWeight: 700, pointerEvents: "none" }}
                               fill={TONE_COLOR[tone]}
-                              stroke="#0A0A0F"
+                              stroke="var(--bg-base)"
                               strokeWidth={3}
                               paintOrder="stroke"
                             >
@@ -3386,7 +3386,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                               textAnchor="middle"
                               style={{ fontSize: 10, fontWeight: 700, pointerEvents: "none" }}
                               fill={TONE_COLOR[tone]}
-                              stroke="#0A0A0F"
+                              stroke="var(--bg-base)"
                               strokeWidth={3}
                               paintOrder="stroke"
                             >
@@ -3396,7 +3396,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                         ) : null}
                         {/* §10 — live volume badge on the string */}
                         {volume > 0 ? (
-                          <text x={mid.x} y={mid.y + 22} textAnchor="middle" style={{ fontSize: 8, fontWeight: 700, pointerEvents: "none" }} fill="#94A3B8" stroke="#0A0A0F" strokeWidth={3} paintOrder="stroke">
+                          <text x={mid.x} y={mid.y + 22} textAnchor="middle" style={{ fontSize: 8, fontWeight: 700, pointerEvents: "none" }} fill="var(--slate-400)" stroke="var(--bg-base)" strokeWidth={3} paintOrder="stroke">
                             {volume} lead{volume === 1 ? "" : "s"}
                           </text>
                         ) : null}
@@ -3409,7 +3409,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                               applyGraph((gr) => toggleBranchCollapse(gr, e.id));
                             }}
                           >
-                            <rect x={mid.x - 36} y={mid.y - 2} width={72} height={16} rx={8} fill="#0D0D14" stroke={TONE_COLOR[tone]} strokeWidth={1.2} />
+                            <rect x={mid.x - 36} y={mid.y - 2} width={72} height={16} rx={8} fill="var(--c-0d0d14)" stroke={TONE_COLOR[tone]} strokeWidth={1.2} />
                             <text x={mid.x} y={mid.y + 9.5} textAnchor="middle" style={{ fontSize: 9, fontWeight: 700, pointerEvents: "none" }} fill={TONE_COLOR[tone]}>
                               ⋯ {collapsedBranchSize(graph, e.id)} steps
                             </text>
@@ -3437,7 +3437,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                                 });
                               }}
                             >
-                              <circle cx={mid.x} cy={mid.y + 6} r={7} fill="#0D0D14" stroke={TONE_COLOR[tone]} strokeWidth={1.2} />
+                              <circle cx={mid.x} cy={mid.y + 6} r={7} fill="var(--c-0d0d14)" stroke={TONE_COLOR[tone]} strokeWidth={1.2} />
                               <text x={mid.x} y={mid.y + 9.5} textAnchor="middle" style={{ fontSize: 10, fontWeight: 800, pointerEvents: "none" }} fill={TONE_COLOR[tone]}>
                                 ＋
                               </text>
@@ -3453,7 +3453,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                                   setAnnounce("Branch collapsed.");
                                 }}
                               >
-                                <circle cx={mid.x + 17} cy={mid.y + 6} r={6} fill="#0D0D14" stroke={TONE_COLOR[tone]} strokeWidth={1} />
+                                <circle cx={mid.x + 17} cy={mid.y + 6} r={6} fill="var(--c-0d0d14)" stroke={TONE_COLOR[tone]} strokeWidth={1} />
                                 <text x={mid.x + 17} y={mid.y + 9.5} textAnchor="middle" style={{ fontSize: 8, fontWeight: 800, pointerEvents: "none" }} fill={TONE_COLOR[tone]}>
                                   ⌄
                                 </text>
@@ -3465,7 +3465,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                                 cx={p2.x}
                                 cy={p2.y}
                                 r={5}
-                                fill="#0D0D14"
+                                fill="var(--c-0d0d14)"
                                 stroke={TONE_COLOR[tone]}
                                 strokeWidth={1.4}
                                 pointerEvents="all"
@@ -3483,7 +3483,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                         const src = nodesByKey.get(linkSrc.from);
                         if (!src) return null;
                         const p1 = outPortPos(src, linkSrc.port, graph, showSystemPorts, showCounts);
-                        return <path d={edgePath(p1.x, p1.y, linkPos.x, linkPos.y)} stroke="#6366F1" strokeWidth={2} strokeDasharray="6 4" fill="none" pointerEvents="none" />;
+                        return <path d={edgePath(p1.x, p1.y, linkPos.x, linkPos.y)} stroke="var(--indigo-500)" strokeWidth={2} strokeDasharray="6 4" fill="none" pointerEvents="none" />;
                       })()
                     : null}
                   {edgeDrag && edgeDragPos
@@ -3492,7 +3492,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                         const src = edge ? nodesByKey.get(edge.from) : undefined;
                         if (!edge || !src) return null;
                         const p1 = outPortPos(src, edge.port, graph, showSystemPorts, showCounts);
-                        return <path d={edgePath(p1.x, p1.y, edgeDragPos.x, edgeDragPos.y)} stroke="#6366F1" strokeWidth={2} strokeDasharray="6 4" fill="none" pointerEvents="none" />;
+                        return <path d={edgePath(p1.x, p1.y, edgeDragPos.x, edgeDragPos.y)} stroke="var(--indigo-500)" strokeWidth={2} strokeDasharray="6 4" fill="none" pointerEvents="none" />;
                       })()
                     : null}
                 </svg>
@@ -3534,12 +3534,12 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                                   width: b.w,
                                   height: b.h,
                                   borderRadius: 18,
-                                  background: positive ? "rgba(16,185,129,0.06)" : "rgba(244,63,94,0.06)",
-                                  border: `1px dashed ${positive ? "rgba(16,185,129,0.35)" : "rgba(244,63,94,0.35)"}`,
+                                  background: positive ? "color-mix(in srgb, var(--emerald-500) 6%, transparent)" : "color-mix(in srgb, var(--rose-500) 6%, transparent)",
+                                  border: `1px dashed ${positive ? "color-mix(in srgb, var(--emerald-500) 35%, transparent)" : "color-mix(in srgb, var(--rose-500) 35%, transparent)"}`,
                                   pointerEvents: "none",
                                 }}
                               >
-                                <span style={{ position: "absolute", top: 6, left: 12, fontSize: 10, fontWeight: 800, color: positive ? "#10B981" : "#F43F5E", opacity: 0.8 }}>
+                                <span style={{ position: "absolute", top: 6, left: 12, fontSize: 10, fontWeight: 800, color: positive ? "var(--emerald-500)" : "var(--rose-500)", opacity: 0.8 }}>
                                   {positive ? "✓ positive paths" : "✗ negative paths"}
                                 </span>
                               </div>
@@ -3566,12 +3566,12 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                           width: addX + 214 - 20,
                           height: CARD_H + 36,
                           borderRadius: 16,
-                          border: "1px dashed rgba(139,92,246,0.4)",
-                          background: "rgba(139,92,246,0.05)",
+                          border: "1px dashed color-mix(in srgb, var(--violet-500) 40%, transparent)",
+                          background: "color-mix(in srgb, var(--violet-500) 5%, transparent)",
                           pointerEvents: "none",
                         }}
                       >
-                        <span style={{ position: "absolute", top: -9, left: 16, fontSize: "0.62rem", fontWeight: 800, letterSpacing: 0.6, color: "#A78BFA", background: "var(--bg-panel)", padding: "0 0.5rem", borderRadius: 999 }}>
+                        <span style={{ position: "absolute", top: -9, left: 16, fontSize: "0.62rem", fontWeight: 800, letterSpacing: 0.6, color: "var(--violet-400)", background: "var(--bg-panel)", padding: "0 0.5rem", borderRadius: 999 }}>
                           TRIGGERS
                         </span>
                       </div>
@@ -3589,9 +3589,9 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                           width: 200,
                           height: CARD_H,
                           borderRadius: 12,
-                          border: "1.5px dashed #8B5CF6",
-                          background: "rgba(139,92,246,0.08)",
-                          color: "#A78BFA",
+                          border: "1.5px dashed var(--violet-500)",
+                          background: "color-mix(in srgb, var(--violet-500) 8%, transparent)",
+                          color: "var(--violet-400)",
                           fontSize: "0.78rem",
                           fontWeight: 800,
                           cursor: "pointer",
@@ -3648,7 +3648,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
       </div>
 
       {/* §5.4 — polarity legend; click an item to highlight those strings */}
-      <div id="wf-legend" style={{ position: "fixed", left: 18, bottom: 18, display: "flex", gap: "0.3rem", padding: "0.35rem 0.55rem", borderRadius: 10, background: "rgba(17,17,24,0.92)", border: "1px solid var(--border)", zIndex: 40 }} aria-label="String legend">
+      <div id="wf-legend" style={{ position: "fixed", left: 18, bottom: 18, display: "flex", gap: "0.3rem", padding: "0.35rem 0.55rem", borderRadius: 10, background: "color-mix(in srgb, var(--c-111118) 92%, transparent)", border: "1px solid var(--border)", zIndex: 40 }} aria-label="String legend">
         {(["positive", "negative", "neutral", "timeout", "blocked", "error"] as WfPortTone[]).map((t) => (
           <button
             key={t}
@@ -3664,7 +3664,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
               fontSize: "0.58rem",
               fontWeight: 700,
               cursor: "pointer",
-              background: highlightTone === t ? "rgba(99,102,241,0.28)" : "transparent",
+              background: highlightTone === t ? "color-mix(in srgb, var(--indigo-500) 28%, transparent)" : "transparent",
               border: "none",
               borderRadius: 6,
               padding: "0.12rem 0.35rem",
@@ -3693,11 +3693,11 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
               maxHeight: 320,
               overflow: "auto",
               zIndex: 46,
-              background: "var(--bg-panel, #111118)",
+              background: "var(--bg-panel, var(--c-111118))",
               border: "1px solid var(--border)",
               borderRadius: 12,
               padding: "0.5rem",
-              boxShadow: "0 18px 40px rgba(0,0,0,0.5)",
+              boxShadow: "0 18px 40px color-mix(in srgb, var(--black) 50%, transparent)",
             }}
           >
             <div style={{ fontSize: "0.62rem", fontWeight: 800, color: "var(--text-label)", textTransform: "uppercase", letterSpacing: 0.4, margin: "0.15rem 0 0.35rem" }}>
@@ -3758,7 +3758,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                       display: "block",
                       width: "100%",
                       textAlign: "left",
-                      background: active ? "rgba(99,102,241,0.22)" : "transparent",
+                      background: active ? "color-mix(in srgb, var(--indigo-500) 22%, transparent)" : "transparent",
                       border: "none",
                       borderRadius: 8,
                       padding: "0.28rem 0.45rem",
@@ -3793,7 +3793,7 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                           display: "block",
                           width: "100%",
                           textAlign: "left",
-                          background: qaIdx === idx && c.ok ? "rgba(99,102,241,0.22)" : "transparent",
+                          background: qaIdx === idx && c.ok ? "color-mix(in srgb, var(--indigo-500) 22%, transparent)" : "transparent",
                           border: "none",
                           borderRadius: 8,
                           padding: "0.28rem 0.45rem",
@@ -3802,8 +3802,8 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                         }}
                       >
                         <span style={{ fontSize: "0.72rem", fontWeight: 700 }}>{nodesByKey.get(c.key)?.label ?? c.label}</span>
-                        <span style={{ fontSize: "0.55rem", color: c.ok ? "var(--text-muted)" : "#F43F5E" }}> · {nodeDef(nodesByKey.get(c.key)?.kind ?? "stop").label}</span>
-                        {!c.ok ? <span style={{ fontSize: "0.55rem", color: "#F43F5E" }}> — {c.reason}</span> : null}
+                        <span style={{ fontSize: "0.55rem", color: c.ok ? "var(--text-muted)" : "var(--rose-500)" }}> · {nodeDef(nodesByKey.get(c.key)?.kind ?? "stop").label}</span>
+                        {!c.ok ? <span style={{ fontSize: "0.55rem", color: "var(--rose-500)" }}> — {c.reason}</span> : null}
                       </button>
                     ))}
                     <div style={{ display: "flex", gap: "0.35rem", marginTop: "0.55rem" }}>
@@ -3878,10 +3878,10 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
             borderRadius: 999,
             fontSize: "0.72rem",
             fontWeight: 700,
-            color: linkHover.ok ? "#10B981" : "#F43F5E",
-            background: "rgba(17,17,24,0.95)",
-            border: `1px solid ${linkHover.ok ? "#10B981" : "#F43F5E"}`,
-            boxShadow: "0 12px 30px rgba(0,0,0,0.45)",
+            color: linkHover.ok ? "var(--emerald-500)" : "var(--rose-500)",
+            background: "color-mix(in srgb, var(--c-111118) 95%, transparent)",
+            border: `1px solid ${linkHover.ok ? "var(--emerald-500)" : "var(--rose-500)"}`,
+            boxShadow: "0 12px 30px color-mix(in srgb, var(--black) 45%, transparent)",
           }}
         >
           {linkHover.ok ? "✓ " : "✕ "}
@@ -3903,11 +3903,11 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
               top: Math.min(ctxMenu.clientY, (typeof window !== "undefined" ? window.innerHeight : 800) - 250),
               width: 224,
               zIndex: 56,
-              background: "var(--bg-panel, #111118)",
+              background: "var(--bg-panel, var(--c-111118))",
               border: "1px solid var(--border)",
               borderRadius: 10,
               padding: "0.35rem",
-              boxShadow: "0 18px 40px rgba(0,0,0,0.5)",
+              boxShadow: "0 18px 40px color-mix(in srgb, var(--black) 50%, transparent)",
             }}
           >
             {(() => {
@@ -3970,11 +3970,11 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
               top: Math.min(triggerMenu.clientY, (typeof window !== "undefined" ? window.innerHeight : 800) - 300),
               width: 234,
               zIndex: 56,
-              background: "var(--bg-panel, #111118)",
+              background: "var(--bg-panel, var(--c-111118))",
               border: "1px solid var(--border)",
               borderRadius: 10,
               padding: "0.35rem",
-              boxShadow: "0 18px 40px rgba(0,0,0,0.5)",
+              boxShadow: "0 18px 40px color-mix(in srgb, var(--black) 50%, transparent)",
             }}
           >
             <div style={{ fontSize: "0.58rem", color: "var(--text-muted)", fontWeight: 700, margin: "0.15rem 0 0.25rem" }}>What should start this workflow?</div>
@@ -4044,11 +4044,11 @@ export function Editor({ wf, onBack }: { wf: Workflow; onBack: () => void }): JS
                     top: Math.min(stepMenu.clientY, (typeof window !== "undefined" ? window.innerHeight : 800) - 220),
                     width: 214,
                     zIndex: 56,
-                    background: "var(--bg-panel, #111118)",
+                    background: "var(--bg-panel, var(--c-111118))",
                     border: "1px solid var(--border)",
                     borderRadius: 10,
                     padding: "0.35rem",
-                    boxShadow: "0 18px 40px rgba(0,0,0,0.5)",
+                    boxShadow: "0 18px 40px color-mix(in srgb, var(--black) 50%, transparent)",
                   }}
                 >
                   {item("Edit step…", "wf-step-edit", () => setSel({ t: "node", key: node.key }))}

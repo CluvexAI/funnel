@@ -3,10 +3,14 @@
  * persisted per user in localStorage and restored on reopen.
  */
 import { useSyncExternalStore } from "react";
+import { remoteKey } from "@/lib/sync/remote-key";
 import type { DeviceKey } from "./model";
 
 const UI_KEY = "cluvex:builder-ui";
 const UI_EVENT = "cluvex:builder-ui-updated";
+
+// Per signed-in user, stored in InsForge (see lib/sync/remote-key.ts); the old localStorage key is read once to migrate it up.
+const uiKey = remoteKey("ui", UI_KEY);
 
 export type BuilderMode = "design" | "focus" | "preview";
 export type ZoomKey = "fit" | "50" | "75" | "100" | "125";
@@ -88,7 +92,7 @@ let cacheReady = false;
 
 function readState(): BuilderUiState {
   if (typeof window === "undefined") return DEFAULT_UI_STATE;
-  const raw = window.localStorage.getItem(UI_KEY);
+  const raw = uiKey.get();
   if (!cacheReady || raw !== cacheRaw) {
     cacheReady = true;
     cacheRaw = raw;
@@ -107,9 +111,11 @@ function subscribe(onChange: () => void): () => void {
   };
   window.addEventListener("storage", handleStorage);
   window.addEventListener(UI_EVENT, onChange);
+  const offRemote = uiKey.subscribe(onChange);
   return () => {
     window.removeEventListener("storage", handleStorage);
     window.removeEventListener(UI_EVENT, onChange);
+    offRemote();
   };
 }
 
@@ -123,11 +129,7 @@ export function setUiState(patch: Partial<BuilderUiState>): void {
   cacheState = next;
   const raw = JSON.stringify(next);
   cacheRaw = raw;
-  try {
-    window.localStorage.setItem(UI_KEY, raw);
-  } catch {
-    /* storage unavailable */
-  }
+  uiKey.set(raw);
   window.dispatchEvent(new Event(UI_EVENT));
 }
 

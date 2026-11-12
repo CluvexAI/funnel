@@ -22,7 +22,7 @@ function RecCard({ rec }: { rec: Recommendation }) {
       className="card"
       style={{
         padding: "1.05rem 1.25rem",
-        borderLeft: `3px solid ${tier.tone === "danger" ? "#F87171" : tier.tone === "warning" ? "#FACC15" : "#4ADE80"}`,
+        borderLeft: `3px solid ${tier.tone === "danger" ? "var(--red-400)" : tier.tone === "warning" ? "var(--yellow-400)" : "var(--green-400)"}`,
       }}
     >
       <div style={{ display: "flex", gap: "0.55rem", alignItems: "center", flexWrap: "wrap" }}>
@@ -123,12 +123,12 @@ export function AiInbox() {
         <div
           style={{
             padding: "0.95rem 1.15rem", borderRadius: 14, marginBottom: "1rem",
-            background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.35)",
+            background: "color-mix(in srgb, var(--red-500) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--red-500) 35%, transparent)",
             display: "flex", alignItems: "center", gap: "0.85rem", flexWrap: "wrap",
           }}
         >
           <span className="badge badge-danger">KILL SWITCH ON</span>
-          <span style={{ fontSize: "0.8rem", color: "#FCA5A5", flex: 1 }}>
+          <span style={{ fontSize: "0.8rem", color: "var(--red-300)", flex: 1 }}>
             All AI-initiated changes are paused for the whole org. Approved actions, rules and undo are blocked until it is switched off.
           </span>
           <button

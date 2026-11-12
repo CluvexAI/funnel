@@ -4,7 +4,11 @@
 // ─── Lifecycle & billing ─────────────────────────────────────────────────────
 
 /** Lifecycle status of a portal (billing state lives on PortalBilling). */
-export type PortalStatus = "active" | "paused" | "archived" | "deleted";
+/**
+ * `setup_incomplete`: created, but the parity check found a missing module —
+ * the portal is not marked ready and no links are sent until a repair passes.
+ */
+export type PortalStatus = "active" | "paused" | "archived" | "deleted" | "setup_incomplete";
 
 /** Billing state — Due keeps service during grace, Frozen stops it (§8). */
 export type BillingState = "paid" | "due" | "frozen" | "cancelled";
@@ -47,6 +51,8 @@ export interface ClientPortal {
   slug: string;
   previousSlugs: PreviousSlug[];
   status: PortalStatus;
+  /** Create-flow category id (lib/client-portals/categories.ts). `niche` stays the display text. */
+  category?: string;
   /** sha256(salt$code) — validation only (CP-4). */
   accessCodeHash: string;
   /** AES-256-GCM copy for the agency reveal control (CP-4). */
@@ -110,6 +116,9 @@ export interface PortalSession {
   createdAt: number;
   expiresAt: number;
   revokedAt: number | null;
+  /** Set when a client account opened this session (no access code typed): the account and its sign-in session. */
+  authUserId?: string | null;
+  authSessionId?: string | null;
 }
 
 export interface PortalAuditEntry {
@@ -369,7 +378,7 @@ export interface PortalProduct {
   compareAtPrice?: number | null;
   type?: "menu_item" | "service" | "digital" | "physical";
   badges?: string[];
-  source?: "manual" | "ai" | "whatsapp";
+  source?: "manual" | "ai" | "whatsapp" | "template";
   status?: "draft" | "live";
   /** Confidence (0–1) of the AI generator that produced this item, when source is "ai". */
   aiConfidence?: number | null;
@@ -443,9 +452,31 @@ export interface PortalOrder {
 export interface InquiryField {
   id: string;
   label: string;
-  type: "name" | "phone" | "email" | "date" | "text" | "textarea";
+  type: "name" | "phone" | "email" | "date" | "time" | "text" | "textarea";
   required: boolean;
   enabled: boolean;
+}
+
+export type InquiryStatus = "new" | "contacted" | "closed";
+
+/**
+ * An enquiry a buyer sent from the shop's enquiry form (Store Studio → Sell / Inquiry).
+ * `answers` is a snapshot of what they filled in, labelled as the form showed it, so the owner
+ * still sees the right labels even if the form is redesigned later.
+ */
+export interface PortalInquiry {
+  id: string;
+  portalId: string;
+  customerId: string | null;
+  productId: string;
+  productName: string;
+  name: string;
+  phone: string;
+  email: string;
+  answers: { fieldId: string; label: string; type: InquiryField["type"]; value: string }[];
+  status: InquiryStatus;
+  createdAt: number;
+  updatedAt: number;
 }
 
 /** Store Studio → Checkout: fulfilment, extra questions, taxes, QR, invoices, map. */
@@ -624,6 +655,8 @@ export interface NotificationLogEntry {
   error: string | null;
   createdAt: number;
   deliveredAt: number | null;
+  /** Real email sends tried so far (retried by the cron tick up to 3 times). */
+  attempts?: number;
 }
 
 // ─── Snapshots ──────────────────────────────────────────────────────────────
@@ -704,6 +737,8 @@ export interface PortalCard {
   slug: string;
   previousSlugs: PreviousSlug[];
   status: PortalStatus;
+  /** When it was moved to the Bin (null otherwise). */
+  deletedAt: number | null;
   billing: {
     state: BillingState;
     creditsAmount: number;
@@ -950,6 +985,38 @@ export interface PortalOffers {
   leadflow: LeadflowOffer;
 }
 
+// ─── Portal creation jobs (real build progress) ─────────────────────────────
+
+export type CreateStageStatus = "pending" | "running" | "done" | "failed";
+export interface CreateStage {
+  id: string;
+  label: string;
+  status: CreateStageStatus;
+  /** Parity-contract features provisioned by this stage. */
+  featureIds: string[];
+  at: number | null;
+  /** What actually happened, e.g. catalogue: "ai" | "template-fallback: <reason>". */
+  detail?: string;
+}
+export interface CreateJob {
+  id: string;
+  agencyId: string;
+  idempotencyKey: string;
+  prompt: string;
+  category: string | null;
+  status: "running" | "done" | "failed" | "needs_category" | "setup_incomplete";
+  stages: CreateStage[];
+  portalId: string | null;
+  parity: { total: number; passed: number; failures: { id: string; reason: string }[] } | null;
+  error: string | null;
+  /** Live route probe results (after activation) — see parity-probe.ts. */
+  probe?: { featureId: string; url: string; status: number; ok: boolean; ms: number; note?: string }[];
+  /** The fixed amount added to the due balance (or charged) — never animated. */
+  dueCredits: number;
+  createdAt: number;
+  finishedAt: number | null;
+}
+
 export interface PortalsDb {
   version: 1;
   creditBalance: number;
@@ -973,11 +1040,14 @@ export interface PortalsDb {
   products: PortalProduct[];
   customers: PortalCustomer[];
   orders: PortalOrder[];
+  /** Enquiries sent from the shop's enquiry form (Inquiry ordering mode). */
+  inquiries: PortalInquiry[];
   settings: PortalSettings[];
   invoices: PortalInvoice[];
   expenses: PortalExpense[];
   invoiceSettings: InvoiceSettings[];
   offers: PortalOffers[];
+  createJobs: CreateJob[];
   notifications: NotificationLogEntry[];
   snapshots: SnapshotRecord[];
   idempotency: Record<string, { portalId: string; createdAt: number }>;

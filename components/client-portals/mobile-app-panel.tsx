@@ -13,6 +13,7 @@
 // verification status before the Build button is enabled — the app is an
 // independent customer store, never the owner dashboard (PROBLEM 1).
 
+import { uploadToStorage } from "@/lib/uploads/client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/components/pipeline/ui";
 import {
@@ -272,12 +273,9 @@ export function MobileAppPanel({
       const blob = await new Promise<Blob>((resolve, reject) =>
         canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not encode the logo."))), "image/png"),
       );
-      const fd = new FormData();
-      fd.append("file", blob, `${slug}-app-icon.png`);
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const payload = (await res.json()) as { url?: string; error?: string };
-      if (!res.ok || !payload.url) throw new Error(payload.error ?? "Upload failed.");
-      await saveMobileApp(slug, { icon: { logoUrl: payload.url } });
+      const uploaded = await uploadToStorage(blob, { kind: "image", fileName: `${slug}-app-icon.png` });
+      if (!uploaded.ok) throw new Error(uploaded.error);
+      await saveMobileApp(slug, { icon: { logoUrl: uploaded.url } });
       toast("Logo uploaded — it is now the app icon.", "success");
       load();
     } catch (e) {

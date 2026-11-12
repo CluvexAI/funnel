@@ -1,0 +1,3 @@
+# Git-ignored files copied into new worktrees so they run without extra setup.
+.env.local
+.insforge/project.json

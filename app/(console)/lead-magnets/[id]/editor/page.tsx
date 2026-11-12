@@ -1,16 +1,20 @@
 "use client";
 
-import { Suspense, useEffect, use, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, use, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { uploadToStorage } from "@/lib/uploads/client";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { FunnelLanding } from "@/components/funnel/landing";
 import { ThankYouView } from "@/components/funnel/thank-you-view";
-import { magnetStateForSlug, slugify, SLUG_BY_ID } from "@/components/funnel/presets";
-import { getMagnetSlug, saveFunnel, setMagnetSlug, useFunnel } from "@/components/funnel/storage";
+import { GUIDED_STARTER_STATES, magnetStateForSlug, slugify, SLUG_BY_ID } from "@/components/funnel/presets";
+import { ACCENTS, accentKeyOf } from "@/components/funnel/accents";
+import { starterByKey } from "@/components/builder/starters";
+import { getMagnetSlug, deleteMagnet, dropFunnelKeys, funnelSaveError, saveFunnel, saveFunnelNow, setMagnetSlug, useFunnel } from "@/components/funnel/storage";
 import { createPipeline, usePipelines } from "@/components/pipeline/store";
 import type { Pipeline } from "@/components/pipeline/types";
 import {
   DEFAULT_PAGE_STATE,
+  accentVars,
   PAGE_TEMPLATES,
   type BandKey,
   type CardKey,
@@ -27,21 +31,51 @@ type TabKey =
 
 // ─── Initial State ─────────────────────────────────────────────────────────────
 
+/** Pre-filled copy for starters that have no hand-tuned preset: split hero + the starter's own text. */
+function starterFallback(key: string): Partial<PageState> {
+  const st = starterByKey(key);
+  if (!st || st.blank) return {};
+  return {
+    headline: st.headline ?? st.title,
+    subheadline: st.subheadline ?? "",
+    buttonText: st.buttonText ?? "Get instant access",
+    urgencyBadge: (st.eyebrow ?? "FREE FOR A LIMITED TIME").toUpperCase(),
+    layoutKey: "split-hero",
+    designTemplateKey: "gradient-plum-pink",
+    designAccentColor: "",
+    benefits: [],
+    whatsInside: (st.bullets ?? []).map((text, i) => ({ id: `w${i + 1}`, text, enabled: true })),
+    starRating: 0,
+    formShowEmail: true,
+    formShowPhone: st.showPhone === true,
+    formAskPhoneTwice: false,
+    formOneQuestionAtATime: false,
+    formConsentEnabled: false,
+    boosterEventEnabled: false,
+  };
+}
+
 const INITIAL_STATE: PageState = {
   ...DEFAULT_PAGE_STATE,
-  headline: "Get My Free Business Growth Guide",
-  subheadline: "10 proven strategies top consultants use to double client revenue — yours free",
-  announcementBar: "🔥 LIMITED-TIME LOCAL OFFER — Spots filling fast!",
-  buttonText: "Yes! Send Me The Free Guide →",
-  benefits: [
-    { id: "b1", text: "10 Clients → ₹3L/year proven framework", enabled: true },
-    { id: "b2", text: "Step-by-step outreach scripts that convert", enabled: true },
-    { id: "b3", text: "Automation templates to save 10+ hrs/week", enabled: true },
-    { id: "b4", text: "Pricing psychology to charge premium rates", enabled: false },
+  // Blank page: clean Split hero layout, ready to edit.
+  layoutKey: "split-hero",
+  eyebrow: "",
+  headline: "Free download",
+  subheadline: "Enter your details below to get instant access.",
+  announcementBar: "",
+  buttonText: "Get it now",
+  benefits: [],
+  whatsInside: [
+    { id: "w1", text: "Instant access, no waiting", enabled: true },
+    { id: "w2", text: "Actionable and easy to follow", enabled: true },
+    { id: "w3", text: "100% free — yours to keep", enabled: true },
   ],
-  urgencyBadge: "Limited-time local offer",
-  headStartCount: 763,
+  urgencyBadge: "Free for a limited time",
+  showSignupCounter: true,
+  headStartCount: 0,
   starRating: 5,
+  designTemplateKey: "gradient-plum-pink",
+  designAccentColor: "",
 };
 
 // ─── Tab config ───────────────────────────────────────────────────────────────
@@ -60,22 +94,6 @@ const TABS: { key: TabKey; label: string; emoji: string; sub?: string }[] = [
   { key: "thank-you", label: "Thank-you page", emoji: "✓", sub: "Confirmation & delivery" },
   { key: "tracking", label: "Tracking", emoji: "📡", sub: "Pixels & analytics" },
   { key: "design", label: "Design", emoji: "🎨", sub: "Colors & template" },
-];
-
-// ─── Accent swatches (Section 5.3-DS) ─────────────────────────────────────────
-
-const ACCENT_SWATCHES = [
-  { key: "theme", color: "", label: "Theme (site accent)" },
-  { key: "purple", color: "#8B5CF6", label: "Purple" },
-  { key: "pink", color: "#EC4899", label: "Pink (default)" },
-  { key: "red", color: "#EF4444", label: "Red" },
-  { key: "orange", color: "#F97316", label: "Orange" },
-  { key: "yellow", color: "#EAB308", label: "Yellow" },
-  { key: "green", color: "#22C55E", label: "Green" },
-  { key: "teal", color: "#14B8A6", label: "Teal" },
-  { key: "blue", color: "#3B82F6", label: "Blue" },
-  { key: "violet", color: "#A855F7", label: "Violet" },
-  { key: "neutral", color: "#111114", label: "Neutral" },
 ];
 
 /** Backgrounds the user can override per section (Design tab). */
@@ -101,6 +119,8 @@ const LAYOUTS = [
   { key: "cinematic", name: "Cinematic", desc: "Full-screen cover photo with glass form", icon: "⛶" },
   { key: "magazine", name: "Magazine", desc: "Editorial two-column, premium feel", icon: "▥" },
   { key: "gradient", name: "Gradient", desc: "Vivid color wash, card lifts over edge", icon: "◐" },
+  { key: "checklist", name: "Checklist", desc: "Frames the freebie as a list of wins", icon: "☑" },
+  { key: "webinar", name: "Webinar", desc: "Big video with form right beneath it", icon: "▶" },
 ];
 
 // ─── Toggle Switch ─────────────────────────────────────────────────────────────
@@ -198,35 +218,14 @@ function MediaTab({ state, setState }: {
     setError(null);
     setUpload({ kind, progress: 0 });
 
-    const form = new FormData();
-    form.append("file", file);
-    form.append("kind", kind);
-
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/upload");
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) setUpload({ kind, progress: Math.round((e.loaded / e.total) * 100) });
-    };
-    xhr.onload = () => {
+    void uploadToStorage(file, {
+      kind,
+      onProgress: (progress) => setUpload({ kind, progress }),
+    }).then((r) => {
       setUpload(null);
-      let body: { url?: string; error?: string } = {};
-      try {
-        body = JSON.parse(xhr.responseText || "{}");
-      } catch {
-        body = {};
-      }
-      const url = body.url;
-      if (xhr.status >= 200 && xhr.status < 300 && url) {
-        setState((prev) => ({ ...prev, mediaMode: kind, mediaUrl: url }));
-      } else {
-        setError(body.error || "Upload failed. Please try again.");
-      }
-    };
-    xhr.onerror = () => {
-      setUpload(null);
-      setError("Upload failed — could not reach the server.");
-    };
-    xhr.send(form);
+      if (r.ok) setState((prev) => ({ ...prev, mediaMode: kind, mediaUrl: r.url }));
+      else setError(r.error);
+    });
   };
 
   const pickFile = (kind: "image" | "video", e: React.ChangeEvent<HTMLInputElement>) => {
@@ -314,7 +313,7 @@ function MediaTab({ state, setState }: {
       )}
 
       {error && (
-        <p style={{ fontSize: "0.7rem", color: "#F87171", marginTop: "0.5rem" }}>{error}</p>
+        <p style={{ fontSize: "0.7rem", color: "var(--red-400)", marginTop: "0.5rem" }}>{error}</p>
       )}
     </div>
   );
@@ -422,7 +421,7 @@ function BenefitsTab({ state, setState }: { state: PageState; setState: (s: Page
           />
           <button
             onClick={() => removeBenefit(b.id)}
-            style={{ background: "none", border: "none", color: "#EF4444", cursor: "pointer", fontSize: "1rem" }}
+            style={{ background: "none", border: "none", color: "var(--red-500)", cursor: "pointer", fontSize: "1rem" }}
             aria-label="Remove benefit"
             id={`remove-benefit-${b.id}`}
           >
@@ -441,7 +440,7 @@ function BenefitsTab({ state, setState }: { state: PageState; setState: (s: Page
         What&apos;s inside
       </div>
       <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginBottom: "0.75rem" }}>
-        Shown in a &ldquo;What&apos;s inside&rdquo; list below the form on the Split hero layout. Blank = hidden.
+        Shown in a &ldquo;What&apos;s inside&rdquo; list on the Split hero, Spotlight and Bold layouts. Blank = hidden.
       </p>
       {state.whatsInside.map((w, i) => (
         <div key={w.id} style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem" }}>
@@ -456,7 +455,7 @@ function BenefitsTab({ state, setState }: { state: PageState; setState: (s: Page
           />
           <button
             onClick={() => removeInside(w.id)}
-            style={{ background: "none", border: "none", color: "#EF4444", cursor: "pointer", fontSize: "1rem" }}
+            style={{ background: "none", border: "none", color: "var(--red-500)", cursor: "pointer", fontSize: "1rem" }}
             aria-label="Remove what's inside item"
             id={`remove-inside-${w.id}`}
           >
@@ -556,45 +555,22 @@ function BoostersTab({ state, setState }: { state: PageState; setState: (s: Page
     setState({ ...state, faqItems: state.faqItems.filter((f) => f.id !== id) });
   };
 
-  return (
-    <div>
-      <p style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginBottom: "1rem" }}>
-        Boosters are saved with your funnel and render on the live landing page.
-      </p>
-      {boosters.map((b) => (
-        <div
-          key={b.id}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "0.875rem",
-            borderRadius: "var(--radius-md)",
-            background: b.disabled ? "transparent" : b.on ? "var(--accent-glow)" : "var(--bg-elevated)",
-            border: `1px solid ${b.on && !b.disabled ? "var(--border-accent)" : "var(--border)"}`,
-            marginBottom: "0.5rem",
-            opacity: b.disabled ? 0.45 : 1,
-            transition: "all 0.18s",
-          }}
-        >
-          <div>
-            <div style={{ fontSize: "0.8375rem", fontWeight: 600, color: b.on && !b.disabled ? "var(--accent-light)" : "var(--text-primary)" }}>
-              {b.label}
-            </div>
-            <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "0.125rem" }}>{b.desc}</div>
-            {b.id === "countdown-timer" && !state.boosterEventEnabled && (
-              <div style={{ fontSize: "0.68rem", color: "#FACC15", marginTop: "0.25rem" }}>Enable Event date &amp; time first</div>
-            )}
-            {b.id === "countdown-timer" && state.boosterEventEnabled && !state.eventDateTime && (
-              <div style={{ fontSize: "0.68rem", color: "#FACC15", marginTop: "0.25rem" }}>Set the event date below to start the countdown</div>
-            )}
-          </div>
-          <Toggle id={`booster-${b.id}`} on={b.on && !b.disabled} onChange={(v) => !b.disabled && b.setOn(v)} />
-        </div>
-      ))}
+  const textField = (label: string, key: "eventLabel" | "stickyButtonText" | "faqTitle" | "exitHeading" | "exitButtonText", placeholder: string, hint?: string) => (
+    <FieldRow label={label} hint={hint}>
+      <input
+        className="input"
+        id={`booster-field-${key}`}
+        value={state[key]}
+        placeholder={placeholder}
+        onChange={(e) => setState({ ...state, [key]: e.target.value })}
+      />
+    </FieldRow>
+  );
 
-      {state.boosterEventEnabled && (
-        <FieldRow label="Event date & time" hint="Shown on the event card; the countdown ticks to this moment (your local time).">
+  const extras: Record<string, React.ReactNode> = {
+    "event-date-time": (
+      <div style={{ padding: "0.25rem 0.25rem 0.5rem" }}>
+        <FieldRow label="Date & time (your local time)" hint="Shown on the event card; the countdown ticks to this moment. Visitors see it in their own time zone.">
           <input
             className="input"
             id="event-datetime-input"
@@ -603,9 +579,18 @@ function BoostersTab({ state, setState }: { state: PageState; setState: (s: Page
             onChange={(e) => setState({ ...state, eventDateTime: e.target.value })}
           />
         </FieldRow>
-      )}
+        {textField("Label", "eventLabel", "Save the date")}
+      </div>
+    ),
+    "sticky-mobile-btn": (
+      <div style={{ padding: "0.25rem 0.25rem 0.5rem" }}>
+        {textField("Button text", "stickyButtonText", "Get instant access →", "Leave blank to reuse your main form button text.")}
+      </div>
+    ),
+    "faq-section": (
+      <div style={{ padding: "0.25rem 0.25rem 0.5rem" }}>
+        {textField("Section title", "faqTitle", "Frequently Asked Questions")}
 
-      {state.boosterFaq && (
         <div>
           <FieldRow label="FAQ items" hint="Rendered as expandable Q&A rows below the main content.">
             <button className="btn-ghost" id="add-faq-btn" onClick={addFaq} style={{ fontSize: "0.78rem" }}>
@@ -634,7 +619,7 @@ function BoostersTab({ state, setState }: { state: PageState; setState: (s: Page
                 />
                 <button
                   onClick={() => removeFaq(f.id)}
-                  style={{ background: "none", border: "none", color: "#EF4444", cursor: "pointer", fontSize: "1rem" }}
+                  style={{ background: "none", border: "none", color: "var(--red-500)", cursor: "pointer", fontSize: "1rem" }}
                   aria-label="Remove FAQ"
                   id={`remove-faq-${f.id}`}
                 >
@@ -653,7 +638,66 @@ function BoostersTab({ state, setState }: { state: PageState; setState: (s: Page
             </div>
           ))}
         </div>
-      )}
+            </div>
+    ),
+    "exit-intent": (
+      <div style={{ padding: "0.25rem 0.25rem 0.5rem" }}>
+        {textField("Heading", "exitHeading", "Wait — before you go!")}
+        <FieldRow label="Message">
+          <textarea
+            className="input"
+            id="booster-field-exitMessage"
+            rows={3}
+            value={state.exitMessage}
+            placeholder="Grab this while it's still here. It only takes a few seconds."
+            onChange={(e) => setState({ ...state, exitMessage: e.target.value })}
+            style={{ resize: "vertical" }}
+          />
+        </FieldRow>
+        {textField("Button text", "exitButtonText", "Yes, I want it", "Leave blank to reuse your main form button text.")}
+      </div>
+    ),
+  };
+
+  return (
+    <div>
+      <p style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginBottom: "1rem" }}>
+        Boosters are saved with your funnel and render on the live landing page.
+      </p>
+      {boosters.map((b) => (
+        <div key={b.id}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "0.875rem",
+            borderRadius: "var(--radius-md)",
+            background: b.disabled ? "transparent" : b.on ? "var(--accent-glow)" : "var(--bg-elevated)",
+            border: `1px solid ${b.on && !b.disabled ? "var(--border-accent)" : "var(--border)"}`,
+            marginBottom: "0.5rem",
+            opacity: b.disabled ? 0.45 : 1,
+            transition: "all 0.18s",
+          }}
+        >
+          <div>
+            <div style={{ fontSize: "0.8375rem", fontWeight: 600, color: b.on && !b.disabled ? "var(--accent-light)" : "var(--text-primary)" }}>
+              {b.label}
+            </div>
+            <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "0.125rem" }}>{b.desc}</div>
+            {b.id === "countdown-timer" && !state.boosterEventEnabled && (
+              <div style={{ fontSize: "0.68rem", color: "var(--yellow-400)", marginTop: "0.25rem" }}>Enable Event date &amp; time first</div>
+            )}
+            {b.id === "countdown-timer" && state.boosterEventEnabled && !state.eventDateTime && (
+              <div style={{ fontSize: "0.68rem", color: "var(--yellow-400)", marginTop: "0.25rem" }}>Set the event date below to start the countdown</div>
+            )}
+          </div>
+          <Toggle id={`booster-${b.id}`} on={b.on && !b.disabled} onChange={(v) => !b.disabled && b.setOn(v)} />
+        </div>
+        {b.on && !b.disabled ? extras[b.id] : null}
+        </div>
+      ))}
+
     </div>
   );
 }
@@ -671,7 +715,7 @@ function TestimonialsTab({ state, setState }: { state: PageState; setState: (s: 
       </p>
       {state.testimonials.map((t) => (
         <div key={t.id} className="card" style={{ marginBottom: "0.75rem", position: "relative" }}>
-          <button onClick={() => remove(t.id)} style={{ position: "absolute", top: "0.75rem", right: "0.75rem", background: "none", border: "none", color: "#EF4444", cursor: "pointer", fontSize: "0.875rem" }} id={`remove-t-${t.id}`}>
+          <button onClick={() => remove(t.id)} style={{ position: "absolute", top: "0.75rem", right: "0.75rem", background: "none", border: "none", color: "var(--red-500)", cursor: "pointer", fontSize: "0.875rem" }} id={`remove-t-${t.id}`}>
             ✕ Remove
           </button>
           <FieldRow label="Quote">
@@ -753,8 +797,8 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
           fontWeight: 800,
           padding: "0.12rem 0.5rem",
           borderRadius: "var(--radius-pill)",
-          background: hasPipeline ? "rgba(34,197,94,0.15)" : "rgba(244,63,94,0.15)",
-          color: hasPipeline ? "#4ADE80" : "#FB7185",
+          background: hasPipeline ? "color-mix(in srgb, var(--green-500) 15%, transparent)" : "color-mix(in srgb, var(--rose-500) 15%, transparent)",
+          color: hasPipeline ? "var(--green-400)" : "var(--rose-400)",
         }}
       >
         {hasPipeline ? "Connected" : "Required"}
@@ -779,8 +823,8 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
         id="create-pipeline-btn"
         onClick={createAndConnect}
         style={{
-          background: "#6366F1",
-          color: "#fff",
+          background: "var(--indigo-500)",
+          color: "var(--white)",
           border: "none",
           borderRadius: "var(--radius-md)",
           padding: "0.5rem 1.1rem",
@@ -848,8 +892,8 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
           alignItems: "center",
           justifyContent: "space-between",
           gap: "0.5rem",
-          background: "#6366F1",
-          color: "#fff",
+          background: "var(--indigo-500)",
+          color: "var(--white)",
           borderRadius: "var(--radius-md)",
           padding: "0.65rem 0.9rem",
           marginBottom: "0.75rem",
@@ -910,7 +954,7 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
               display: "grid",
               placeItems: "center",
               fontSize: "0.85rem",
-              background: "rgba(139,92,246,0.15)",
+              background: "color-mix(in srgb, var(--violet-500) 15%, transparent)",
               flex: "0 0 auto",
             }}
           >
@@ -926,8 +970,8 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
             fontWeight: 800,
             padding: "0.18rem 0.55rem",
             borderRadius: "var(--radius-pill)",
-            background: "rgba(34,197,94,0.15)",
-            color: "#4ADE80",
+            background: "color-mix(in srgb, var(--green-500) 15%, transparent)",
+            color: "var(--green-400)",
             whiteSpace: "nowrap",
           }}
         >
@@ -966,7 +1010,7 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
                 display: "grid",
                 placeItems: "center",
                 fontSize: "0.85rem",
-                background: "rgba(139,92,246,0.15)",
+                background: "color-mix(in srgb, var(--violet-500) 15%, transparent)",
                 flex: "0 0 auto",
               }}
             >
@@ -1058,7 +1102,7 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
               display: "grid",
               placeItems: "center",
               fontSize: "0.85rem",
-              background: "rgba(139,92,246,0.15)",
+              background: "color-mix(in srgb, var(--violet-500) 15%, transparent)",
               flex: "0 0 auto",
             }}
           >
@@ -1100,8 +1144,8 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
             fontWeight: 800,
             padding: "0.12rem 0.5rem",
             borderRadius: "var(--radius-pill)",
-            background: state.formConsentEnabled ? "rgba(34,197,94,0.15)" : "rgba(244,63,94,0.15)",
-            color: state.formConsentEnabled ? "#4ADE80" : "#FB7185",
+            background: state.formConsentEnabled ? "color-mix(in srgb, var(--green-500) 15%, transparent)" : "color-mix(in srgb, var(--rose-500) 15%, transparent)",
+            color: state.formConsentEnabled ? "var(--green-400)" : "var(--rose-400)",
           }}
         >
           {state.formConsentEnabled ? "Shown on form" : "Off"}
@@ -1119,8 +1163,8 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
             alignItems: "center",
             gap: "0.7rem",
             flexWrap: "wrap",
-            border: `1px solid ${state.formConsentEnabled ? "rgba(34,197,94,0.4)" : "rgba(244,63,94,0.45)"}`,
-            background: state.formConsentEnabled ? "rgba(34,197,94,0.08)" : "rgba(244,63,94,0.1)",
+            border: `1px solid ${state.formConsentEnabled ? "color-mix(in srgb, var(--green-500) 40%, transparent)" : "color-mix(in srgb, var(--rose-500) 45%, transparent)"}`,
+            background: state.formConsentEnabled ? "color-mix(in srgb, var(--green-500) 8%, transparent)" : "color-mix(in srgb, var(--rose-500) 10%, transparent)",
             borderRadius: "var(--radius-md)",
             padding: "0.6rem 0.75rem",
             marginBottom: "0.7rem",
@@ -1167,7 +1211,7 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
         <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", minWidth: 0 }}>
           <span
             aria-hidden="true"
-            style={{ width: 30, height: 30, borderRadius: 8, display: "grid", placeItems: "center", fontSize: "0.85rem", background: "rgba(34,197,94,0.15)", flex: "0 0 auto" }}
+            style={{ width: 30, height: 30, borderRadius: 8, display: "grid", placeItems: "center", fontSize: "0.85rem", background: "color-mix(in srgb, var(--green-500) 15%, transparent)", flex: "0 0 auto" }}
           >
             ☑️
           </span>
@@ -1206,9 +1250,9 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
                   fontWeight: 700,
                   padding: "0.35rem 0.7rem",
                   borderRadius: "var(--radius-pill)",
-                  border: `1px solid ${state[key] ? "rgba(34,197,94,0.5)" : "var(--border)"}`,
-                  background: state[key] ? "rgba(34,197,94,0.12)" : "transparent",
-                  color: state[key] ? "#4ADE80" : "var(--text-muted)",
+                  border: `1px solid ${state[key] ? "color-mix(in srgb, var(--green-500) 50%, transparent)" : "var(--border)"}`,
+                  background: state[key] ? "color-mix(in srgb, var(--green-500) 12%, transparent)" : "transparent",
+                  color: state[key] ? "var(--green-400)" : "var(--text-muted)",
                   cursor: "pointer",
                 }}
               >
@@ -1244,7 +1288,7 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
             <span>
               {state.formConsentText || "—"}
               {!state.formConsentSms && !state.formConsentCall && !state.formConsentEmail ? (
-                <strong style={{ color: "#FB7185" }}> (No channels selected — the agent will never contact this lead.)</strong>
+                <strong style={{ color: "var(--rose-400)" }}> (No channels selected — the agent will never contact this lead.)</strong>
               ) : null}
             </span>
           </div>
@@ -1300,7 +1344,8 @@ function QuizTab({ state, setState }: { state: PageState; setState: (s: PageStat
 
 function ThankYouTab({ state, setState, slug }: { state: PageState; setState: (s: PageState) => void; slug: string }) {
   const [chime, setChime] = useState(false);
-  const [greetByName, setGreetByName] = useState(true);
+  const greetByName = state.thankYouGreet !== false;
+  const setGreetByName = (on: boolean) => setState({ ...state, thankYouGreet: on });
   const confetti = state.thankYouConfetti;
   const setConfetti = (on: boolean) => setState({ ...state, thankYouConfetti: on });
   const deliveryMode = state.thankYouDeliveryMode;
@@ -1312,14 +1357,14 @@ function ThankYouTab({ state, setState, slug }: { state: PageState; setState: (s
     <div>
       <div
         style={{
-          background: "rgba(59, 130, 246, 0.08)",
-          border: "1px solid rgba(59, 130, 246, 0.25)",
+          background: "color-mix(in srgb, var(--blue-500) 8%, transparent)",
+          border: "1px solid color-mix(in srgb, var(--blue-500) 25%, transparent)",
           borderRadius: "var(--radius-md)",
           padding: "0.75rem",
           marginBottom: "1rem",
           fontSize: "0.75rem",
           lineHeight: 1.65,
-          color: "#93C5FD",
+          color: "var(--blue-300)",
         }}
       >
         After someone submits your form they land on a separate thank-you page at{" "}
@@ -1406,40 +1451,102 @@ function ThankYouTab({ state, setState, slug }: { state: PageState; setState: (s
   );
 }
 
-function TrackingTab() {
+function TrackingTab({ state, setState }: { state: PageState; setState: (s: PageState) => void }) {
+  const mono: React.CSSProperties = { fontFamily: "var(--font-mono, monospace)", fontSize: "0.72rem", resize: "vertical" };
+  const labelStyle: React.CSSProperties = { fontSize: "0.78rem", fontWeight: 700, color: "var(--text-label)", marginBottom: "0.25rem" };
+  const hintStyle: React.CSSProperties = { fontSize: "0.72rem", color: "var(--text-muted)", lineHeight: 1.5, marginBottom: "0.5rem" };
+  const events = state.trackingEvents ?? [];
+  const setEvents = (next: typeof events) => setState({ ...state, trackingEvents: next });
+  const patchEvent = (id: string, patch: Partial<(typeof events)[number]>) =>
+    setEvents(events.map((e) => (e.id === id ? { ...e, ...patch } : e)));
+
   return (
     <div>
       <div
         style={{
-          background: "rgba(59,130,246,0.08)",
-          border: "1px solid rgba(59,130,246,0.25)",
+          background: "color-mix(in srgb, var(--blue-500) 8%, transparent)",
+          border: "1px solid color-mix(in srgb, var(--blue-500) 25%, transparent)",
           borderRadius: "var(--radius-md)",
-          padding: "0.75rem",
-          marginBottom: "1rem",
-          fontSize: "0.75rem",
-          color: "#93C5FD",
+          padding: "0.75rem 0.9rem",
+          marginBottom: "1.25rem",
+          fontSize: "0.78rem",
+          lineHeight: 1.6,
+          color: "var(--blue-300)",
         }}
       >
-        📡 Only runs on your live published page — not in this editor preview.
+        Paste the pixel code Facebook (or another ad platform) gives you. This is optional and only runs on your live
+        published page — not in this preview.
       </div>
-      <FieldRow label="Base pixel (fires on page view)">
-        <Textarea value="" onChange={() => {}} placeholder="<script>fbq('init', 'YOUR_PIXEL_ID');</script>" rows={4} id="base-pixel-input" />
-      </FieldRow>
-      <button className="btn-secondary" style={{ fontSize: "0.8rem", marginTop: "0.25rem", width: "100%" }} id="add-event-pixel-btn">
-        + Add event pixel (fires on thank-you page only)
-      </button>
+
+      <div style={{ marginBottom: "1.5rem" }}>
+        <div style={labelStyle}>Install base pixel code</div>
+        <div style={hintStyle}>
+          Installed on <strong style={{ color: "var(--accent-light)" }}>both</strong> your opt-in page and thank-you page. Tracks page views.
+        </div>
+        <textarea
+          className="input"
+          id="base-pixel-input"
+          rows={6}
+          value={state.trackingBase ?? ""}
+          onChange={(e) => setState({ ...state, trackingBase: e.target.value })}
+          placeholder={"Paste your Facebook Pixel base code here (the <script> … </script> block)."}
+          style={mono}
+          spellCheck={false}
+        />
+      </div>
+
+      <div>
+        <div style={labelStyle}>Install event code</div>
+        <div style={hintStyle}>
+          Add any Meta event (AddToCart, CompleteRegistration, StartTrial, Purchase, etc.). Every event fires on the thank-you page,
+          after someone submits your form — the moment that counts as a conversion.
+        </div>
+        {events.map((ev) => (
+          <div key={ev.id} style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.75rem", marginBottom: "0.6rem", background: "var(--bg-elevated)" }}>
+            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", marginBottom: "0.5rem" }}>
+              <input
+                className="input"
+                id={`event-name-${ev.id}`}
+                value={ev.name}
+                onChange={(e) => patchEvent(ev.id, { name: e.target.value })}
+                placeholder="Event name (e.g. Add to cart)"
+                style={{ flex: 1 }}
+              />
+              <button
+                onClick={() => setEvents(events.filter((e) => e.id !== ev.id))}
+                aria-label="Remove event"
+                id={`remove-event-${ev.id}`}
+                style={{ width: 36, height: 36, borderRadius: 10, border: "1px solid color-mix(in srgb, var(--red-500) 35%, transparent)", background: "color-mix(in srgb, var(--red-500) 10%, transparent)", color: "var(--red-500)", cursor: "pointer" }}
+              >
+                🗑
+              </button>
+            </div>
+            <textarea
+              className="input"
+              id={`event-code-${ev.id}`}
+              rows={3}
+              value={ev.code}
+              onChange={(e) => patchEvent(ev.id, { code: e.target.value })}
+              placeholder={"<script>fbq('track', 'AddToCart');</script>"}
+              style={mono}
+              spellCheck={false}
+            />
+          </div>
+        ))}
+        <button
+          className="btn-secondary"
+          id="add-event-pixel-btn"
+          style={{ fontSize: "0.8rem", width: "100%" }}
+          onClick={() => setEvents([...events, { id: `ev${Date.now().toString(36)}`, name: "", code: "" }])}
+        >
+          + Add event
+        </button>
+      </div>
     </div>
   );
 }
 
 function DesignTab({ state, setState }: { state: PageState; setState: (s: PageState) => void }) {
-  const categories = ["solid", "gradient", "radial", "textured"] as const;
-  const [activeCategory, setActiveCat] = useState<typeof categories[number] | "all">("all");
-
-  const filtered = activeCategory === "all"
-    ? PAGE_TEMPLATES
-    : PAGE_TEMPLATES.filter((t) => t.category === activeCategory);
-
   const setSectionTint = (key: BandKey | CardKey, kind: "band" | "card", tint: Tint | null) => {
     if (kind === "band") {
       setState({
@@ -1454,102 +1561,126 @@ function DesignTab({ state, setState }: { state: PageState; setState: (s: PageSt
     }
   };
 
+  const eyebrow: React.CSSProperties = { fontSize: "0.7rem", fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--text-muted)", margin: "1rem 0 0.6rem" };
+  const selectedAccent = accentKeyOf(state.designAccentColor);
+  const vars = accentVars(state) as React.CSSProperties;
+  const swatchRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const onSwatchKey = (e: React.KeyboardEvent, i: number) => {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = (i + step + ACCENTS.length) % ACCENTS.length;
+    swatchRefs.current[next]?.focus();
+  };
+
   return (
-    <div>
-      {/* Accent color picker */}
-      <FieldRow label="Accent color">
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-          {ACCENT_SWATCHES.map((s) => (
+    <div style={vars}>
+      <div style={{ ...eyebrow, marginTop: 0 }}>Accent</div>
+      <div role="group" aria-label="Accent colour" style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+        {ACCENTS.map((a, i) => {
+          const on = selectedAccent === a.key;
+          return (
             <button
-              key={s.key}
-              id={`accent-${s.key}`}
-              title={s.label}
-              aria-label={`Accent color: ${s.label}`}
-              onClick={() => setState({ ...state, designAccentColor: s.color })}
+              key={a.key}
+              ref={(el) => { swatchRefs.current[i] = el; }}
+              id={`accent-${a.key}`}
+              title={a.label}
+              aria-label={`Accent colour: ${a.label}`}
+              aria-pressed={on}
+              onClick={() => setState({ ...state, designAccentColor: a.key === "neutral" ? "neutral" : a.hex })}
+              onKeyDown={(e) => onSwatchKey(e, i)}
               style={{
-                width: "1.75rem",
-                height: "1.75rem",
+                width: 30,
+                height: 30,
                 borderRadius: "50%",
-                background: s.color || "var(--accent)",
-                border: `3px solid ${state.designAccentColor === s.color ? "#fff" : "transparent"}`,
+                background: a.swatch,
+                border: a.key === "neutral" ? "1px solid rgba(255,255,255,0.12)" : "none",
                 cursor: "pointer",
-                outline: state.designAccentColor === s.color ? `2px solid ${s.color || "var(--accent)"}` : "none",
-                outlineOffset: "2px",
-                transition: "transform 0.18s, outline 0.18s",
-                transform: state.designAccentColor === s.color ? "scale(1.15)" : "scale(1)",
+                boxShadow: on ? `0 0 0 2px var(--bg-panel, #0b0b12), 0 0 0 4px #fff` : "none",
+                transition: "transform 0.15s",
               }}
+              onMouseEnter={(e) => (e.currentTarget.style.transform = "scale(1.08)")}
+              onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
             />
-          ))}
-        </div>
-      </FieldRow>
+          );
+        })}
+      </div>
+
+      <div style={eyebrow}>Template</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "7px" }}>
+        {PAGE_TEMPLATES.map((tmpl) => {
+          const on = state.designTemplateKey === tmpl.key;
+          return (
+            <button
+              key={tmpl.key}
+              id={`template-select-${tmpl.key}`}
+              onClick={() => setState({ ...state, designTemplateKey: tmpl.key })}
+              aria-label={`Select template: ${tmpl.name}`}
+              aria-pressed={on}
+              title={tmpl.name}
+              style={{
+                position: "relative",
+                height: 50,
+                borderRadius: 8,
+                border: "1px solid rgba(255,255,255,0.08)",
+                background: tmpl.bg,
+                cursor: "pointer",
+                padding: 0,
+                outline: on ? "2px solid #fff" : "none",
+                outlineOffset: 1,
+                contentVisibility: "auto",
+                containIntrinsicSize: "auto 50px",
+              }}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  left: "15%",
+                  bottom: 8,
+                  width: "70%",
+                  height: 8,
+                  borderRadius: 4,
+                  background: "var(--accent)",
+                  boxShadow: "0 2px 6px rgba(0,0,0,0.25)",
+                }}
+              />
+            </button>
+          );
+        })}
+      </div>
 
       {/* Aurora toggle */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1rem" }}>
-        <div>
-          <div style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--text-label)" }}>Aurora background</div>
-          <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>
-            Softly shifting accent glow overlay. Auto-disables for reduced-motion visitors.
-          </div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "0.75rem",
+          marginTop: "1.1rem",
+          padding: "0.75rem 1rem",
+          border: "1px solid var(--border)",
+          borderRadius: 12,
+          background: "var(--bg-elevated)",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", fontSize: "0.9rem", fontWeight: 600, color: "var(--text-primary)" }}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--accent-light)" }}>
+            <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />
+          </svg>
+          Aurora background
         </div>
         <Toggle id="aurora-toggle" on={state.designAuroraBackground} onChange={(v) => setState({ ...state, designAuroraBackground: v })} />
       </div>
-
-      <div className="divider" />
-
-      {/* Template catalog */}
-      <div style={{ marginBottom: "0.75rem" }}>
-        <div className="cat-tabs" role="tablist" aria-label="Template categories">
-          {(["all", ...categories] as const).map((cat) => (
-            <button
-              key={cat}
-              className={`cat-tab${activeCategory === cat ? " active" : ""}`}
-              role="tab"
-              id={`template-cat-${cat}`}
-              onClick={() => setActiveCat(cat)}
-            >
-              {cat === "all" ? "All" : cat.charAt(0).toUpperCase() + cat.slice(1)}
-            </button>
-          ))}
-        </div>
+      <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", lineHeight: 1.5, margin: "0.5rem 0.25rem 1rem" }}>
+        Slowly shifting color glow built from your accent, so the page gently breathes. Automatically calms down for visitors who prefer reduced motion.
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.5rem", maxHeight: "320px", overflowY: "auto" }}>
-        {filtered.map((tmpl) => (
-          <button
-            key={tmpl.key}
-            id={`template-select-${tmpl.key}`}
-            onClick={() => setState({ ...state, designTemplateKey: tmpl.key })}
-            style={{
-              border: `2px solid ${state.designTemplateKey === tmpl.key ? "var(--accent)" : "transparent"}`,
-              borderRadius: "8px",
-              overflow: "hidden",
-              cursor: "pointer",
-              background: "none",
-              padding: 0,
-              transition: "border-color 0.18s",
-            }}
-            aria-label={`Select template: ${tmpl.name}`}
-            aria-pressed={state.designTemplateKey === tmpl.key}
-          >
-            <div
-              style={{
-                height: "52px",
-                background: tmpl.bg,
-                position: "relative",
-              }}
-            >
-              {/* Accent bar under thumbnail */}
-              <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: "3px", background: state.designAccentColor || "var(--accent)" }} />
-            </div>
-            <div style={{ background: "var(--bg-elevated)", padding: "0.3rem", fontSize: "0.62rem", color: "var(--text-muted)", borderTop: "1px solid var(--border)", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {tmpl.name}
-            </div>
-          </button>
-        ))}
-      </div>
-
-      <div className="divider" />
-
+      <details style={{ borderTop: "1px solid var(--border)", paddingTop: "0.75rem" }}>
+        <summary style={{ cursor: "pointer", fontSize: "0.8125rem", fontWeight: 600, color: "var(--text-label)", marginBottom: "0.75rem" }}>
+          Section backgrounds (advanced)
+        </summary>
       {/* Section backgrounds */}
       <div style={{ marginBottom: "0.75rem" }}>
         <div style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--text-label)" }}>Section backgrounds</div>
@@ -1563,7 +1694,7 @@ function DesignTab({ state, setState }: { state: PageState; setState: (s: PageSt
             ? state.designBandBg?.[row.key as BandKey] ?? null
             : state.designCardBg?.[row.key as CardKey] ?? null;
           // Controls edit the override; with no override they start from a neutral value.
-          const effective = override ?? { color: "#FFFFFF", alpha: 0.5 };
+          const effective = override ?? { color: "var(--white)", alpha: 0.5 };
           return (
             <div key={row.key} style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.55rem" }}>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -1621,6 +1752,7 @@ function DesignTab({ state, setState }: { state: PageState; setState: (s: PageSt
           );
         })}
       </div>
+      </details>
     </div>
   );
 }
@@ -1635,18 +1767,30 @@ export default function LeadMagnetEditorPage(props: { params: Promise<{ id: stri
   );
 }
 
+/** Page names a refused save lists, e.g. `The page names "lm1", "demo" are already used or reserved.` */
+const refusedNames = (message: string | null): string[] => [...(message ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+const freshSlug = (headline: string): string => `${slugify(headline) || "my-page"}-${Math.random().toString(36).slice(2, 6)}`;
+
 function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
   const routeParams = useParams();
+  const router = useRouter();
   const resolvedParams = use(params);
   const id = typeof routeParams?.id === "string" ? routeParams.id : resolvedParams?.id ?? "lm1";
   const presetSlug = SLUG_BY_ID[id];
+  const queryParams = useSearchParams();
+  const newTitle = queryParams.get("title") ?? "";
+  const starterKey = queryParams.get("starter") ?? "";
   const presetDefaults = useMemo(
-    () => (presetSlug ? magnetStateForSlug(presetSlug) : INITIAL_STATE),
-    [presetSlug],
+    () =>
+      presetSlug
+        ? magnetStateForSlug(presetSlug)
+        : { ...INITIAL_STATE, ...(newTitle ? { headline: newTitle } : {}), ...(GUIDED_STARTER_STATES[starterKey] ?? starterFallback(starterKey)) },
+    [presetSlug, newTitle, starterKey],
   );
   const savedById = useFunnel(id);
-  const savedBySlug = useFunnel(presetSlug ?? "");
+  const savedBySlug = useFunnel(getMagnetSlug(id) ?? presetSlug ?? "");
   const saved = savedById ?? savedBySlug;
+  const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
 
   const [activeTab, setActiveTab] = useState<TabKey>("content");
 
@@ -1661,11 +1805,16 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
   const [edits, setEdits] = useState<Record<string, PageState>>({});
   const [mobilePreview, setMobilePreview] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [isPublished, setIsPublished] = useState(id === "lm1" || id === "lm2");
+  const [publishing, setPublishing] = useState(false);
+  const skipIdRef = useRef(false); // the page id itself is a name another workspace owns (e.g. demo id "lm1")
+  const [, setSlugTick] = useState(0); // re-render after the public name changes
+  const [publishError, setPublishError] = useState<string | null>(null);
   const [showPublishSuccessModal, setShowPublishSuccessModal] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const state = edits[id] ?? saved ?? presetDefaults;
+  // Saved / edited copies live in the browser; the server (and the first client render) can only know the defaults.
+  const state: PageState = { ...DEFAULT_PAGE_STATE, ...((mounted ? edits[id] ?? saved : null) ?? presetDefaults) };
+  const isPublished = state.published ?? (id === "lm1" || id === "lm2");
   const setState = (next: PageState | ((prev: PageState) => PageState)) => {
     setEdits((prev) => {
       const base = prev[id] ?? state;
@@ -1674,22 +1823,84 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
   };
 
   const storedSlug = getMagnetSlug(id);
-  const slug = presetSlug ?? storedSlug ?? (slugify(state.headline) || "custom-funnel");
+  const slug = storedSlug ?? presetSlug ?? (slugify(state.headline) || "custom-funnel");
 
   useEffect(() => {
     if (!presetSlug && !storedSlug) setMagnetSlug(id, slug);
   }, [presetSlug, storedSlug, id, slug]);
 
   useEffect(() => {
-    if (edits[id]) saveFunnel([id, slug], edits[id]);
+    const edited = edits[id];
+    if (!edited) return;
+    saveFunnel(skipIdRef.current ? [slug] : [id, slug], edited);
+    // If the server refuses a page name (another workspace owns it, e.g. the shared demo page), fix it quietly
+    // so ordinary edits - a new colour included - keep reaching the live page.
+    const timer = window.setTimeout(() => {
+      const taken = refusedNames(funnelSaveError());
+      if (taken.length === 0) return;
+      dropFunnelKeys(taken);
+      if (taken.includes(id)) skipIdRef.current = true;
+      let nextSlug = slug;
+      if (taken.includes(slug)) {
+        nextSlug = freshSlug(edited.headline);
+        setMagnetSlug(id, nextSlug);
+        setSlugTick((n) => n + 1);
+      }
+      saveFunnel(skipIdRef.current ? [nextSlug] : [id, nextSlug], edited);
+    }, 1500);
+    return () => window.clearTimeout(timer);
   }, [edits, id, slug]);
 
-  const handlePublish = () => {
-    if (!state.pipelineId) {
-      setState((prev) => ({ ...prev, pipelineId: "pipe-1", pipelineName: "Lead Magnet Leads" }));
+  // Publish is only confirmed once the server returns the colour the editor shows.
+  const handlePublish = async () => {
+    if (publishing) return;
+    setPublishing(true);
+    setPublishError(null);
+    const next: PageState = state.pipelineId ? state : { ...state, pipelineId: "pipe-1", pipelineName: "Lead Magnet Leads" };
+    let pubSlug = slug;
+    const serverHasLatest = async (): Promise<boolean> => {
+      try {
+        const res = await fetch(`/api/public/page/${encodeURIComponent(pubSlug)}?v=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) return false;
+        const page = (await res.json()) as { funnel?: { designAccentColor?: string } | null };
+        return (page.funnel?.designAccentColor ?? "") === (next.designAccentColor ?? "");
+      } catch {
+        return false;
+      }
+    };
+    // The server refuses the whole save when any page name in it is owned by another workspace or reserved
+    // (e.g. the shared demo page "new-customer-offer" or id "lm1"). Drop every refused name, give this page its own
+    // public name if its own name was refused, and try again.
+    const attempt = async (): Promise<boolean> =>
+      (await saveFunnelNow(skipIdRef.current ? [pubSlug] : [id, pubSlug], next)) && (await serverHasLatest());
+    let ok = await attempt();
+    for (let tries = 0; !ok && tries < 3; tries++) {
+      const taken = refusedNames(funnelSaveError());
+      if (taken.length === 0) break;
+      dropFunnelKeys(taken);
+      if (taken.includes(id)) skipIdRef.current = true;
+      if (taken.includes(pubSlug)) {
+        pubSlug = freshSlug(next.headline);
+        setMagnetSlug(id, pubSlug);
+        setSlugTick((n) => n + 1);
+      }
+      ok = await attempt();
     }
-    setIsPublished(true);
+    setPublishing(false);
+    if (!ok) {
+      const why = funnelSaveError();
+      if (why) console.warn("[publish] server refused the save:", why);
+      setPublishError(why ? `Could not publish — ${why}` : "Could not publish — your latest changes did not reach the server.");
+      return;
+    }
+    setState({ ...next, published: true });
     setShowPublishSuccessModal(true);
+  };
+
+  const handleDelete = () => {
+    deleteMagnet(id, slug);
+    setShowDeleteConfirm(false);
+    router.push("/lead-magnets");
   };
 
   const handlePreview = () => {
@@ -1709,7 +1920,7 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
       case "form-fields": return <FormFieldsTab state={state} setState={setState} />;
       case "quiz": return <QuizTab state={state} setState={setState} />;
       case "thank-you": return <ThankYouTab state={state} setState={setState} slug={slug} />;
-      case "tracking": return <TrackingTab />;
+      case "tracking": return <TrackingTab state={state} setState={setState} />;
       case "design": return <DesignTab state={state} setState={setState} />;
       default: return null;
     }
@@ -1750,8 +1961,8 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
               alignItems: "center",
               gap: "0.35rem",
               padding: "0.25rem 0.6rem",
-              background: isPublished ? "rgba(34, 197, 94, 0.1)" : "var(--bg-elevated)",
-              border: `1px solid ${isPublished ? "rgba(34, 197, 94, 0.3)" : "var(--border)"}`,
+              background: isPublished ? "color-mix(in srgb, var(--green-500) 10%, transparent)" : "var(--bg-elevated)",
+              border: `1px solid ${isPublished ? "color-mix(in srgb, var(--green-500) 30%, transparent)" : "var(--border)"}`,
               borderRadius: "var(--radius-pill)",
               fontSize: "0.72rem",
             }}
@@ -1762,7 +1973,7 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
               target="_blank"
               rel="noopener noreferrer"
               style={{
-                color: isPublished ? "#4ADE80" : "var(--text-secondary)",
+                color: isPublished ? "var(--green-400)" : "var(--text-secondary)",
                 textDecoration: "none",
                 fontWeight: 600,
               }}
@@ -1779,7 +1990,7 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
                 setTimeout(() => setCopiedLink(false), 2000);
               }}
               className="btn-ghost"
-              style={{ padding: "0.1rem 0.35rem", fontSize: "0.65rem", color: copiedLink ? "#4ADE80" : "var(--text-muted)" }}
+              style={{ padding: "0.1rem 0.35rem", fontSize: "0.65rem", color: copiedLink ? "var(--green-400)" : "var(--text-muted)" }}
               id="topbar-copy-link-btn"
               title="Copy public funnel URL"
             >
@@ -1790,7 +2001,7 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
               target="_blank"
               rel="noopener noreferrer"
               className="btn-ghost"
-              style={{ padding: "0.1rem 0.3rem", fontSize: "0.7rem", color: isPublished ? "#4ADE80" : "var(--text-muted)" }}
+              style={{ padding: "0.1rem 0.3rem", fontSize: "0.7rem", color: isPublished ? "var(--green-400)" : "var(--text-muted)" }}
               title="Open in new window"
             >
               ↗
@@ -1834,12 +2045,19 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
           <button
             className="btn-primary"
             style={{ fontSize: "0.8rem", cursor: "pointer" }}
-            onClick={handlePublish}
+            onClick={() => void handlePublish()}
+            disabled={publishing}
             id="publish-btn"
             title="Publish this lead magnet and activate public link"
           >
-            {isPublished ? "✓ Published (Update)" : "Publish"}
+            {publishing ? "Publishing…" : isPublished ? "✓ Published (Update)" : "Publish"}
           </button>
+          {publishError ? (
+            <span role="alert" style={{ fontSize: "0.72rem", color: "var(--red-400, #F87171)", display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
+              {publishError}
+              <button className="btn-ghost" style={{ fontSize: "0.72rem" }} onClick={() => void handlePublish()}>Retry</button>
+            </span>
+          ) : null}
         </div>
       </div>
 
@@ -1900,9 +2118,9 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
                 gap: "0.5rem",
                 padding: "0.5rem 0.625rem",
                 borderRadius: "var(--radius-md)",
-                background: "rgba(239,68,68,0.08)",
-                color: "#F87171",
-                border: "1px solid rgba(239,68,68,0.2)",
+                background: "color-mix(in srgb, var(--red-500) 8%, transparent)",
+                color: "var(--red-400)",
+                border: "1px solid color-mix(in srgb, var(--red-500) 20%, transparent)",
                 fontSize: "0.775rem",
                 fontWeight: 500,
                 cursor: "pointer",
@@ -1958,12 +2176,30 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
               width: mobilePreview ? "375px" : "100%",
               maxWidth: mobilePreview ? "375px" : "720px",
               transition: "width 0.3s",
+              border: "1px solid var(--border)",
+              borderRadius: "16px",
+              overflow: "hidden",
+              background: "var(--bg-base)",
             }}
           >
+            {/* Browser frame */}
+            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", padding: "0.7rem 1rem", borderBottom: "1px solid var(--border)", background: "color-mix(in srgb, var(--black) 35%, transparent)" }}>
+              <div style={{ display: "flex", gap: "0.4rem" }} aria-hidden="true">
+                {["#FF5F57", "#FEBC2E", "#28C840"].map((c) => (
+                  <span key={c} style={{ width: 11, height: 11, borderRadius: "50%", background: c }} />
+                ))}
+              </div>
+              <span style={{ fontSize: "0.6rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", padding: "0.25rem 0.6rem", borderRadius: 999, background: "var(--accent-glow)", border: "1px solid var(--border-accent)", color: "var(--accent-light)", whiteSpace: "nowrap" }}>
+                Editing: {activeTab === "thank-you" ? "Thank-you page" : "Main page"}
+              </span>
+              <span style={{ flex: 1, minWidth: 0, fontSize: "0.7rem", color: "var(--text-secondary)", padding: "0.3rem 0.7rem", borderRadius: 8, background: "var(--bg-elevated)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {mounted ? `${window.location.host}/f/${slug}` : " "}
+              </span>
+            </div>
             {activeTab === "thank-you" ? (
               <ThankYouView state={state} mode="preview" />
             ) : (
-              <FunnelLanding state={state} mode="preview" />
+              <FunnelLanding state={state} mode="preview" stacked={mobilePreview} />
             )}
           </div>
         </div>
@@ -1975,7 +2211,7 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(0,0,0,0.7)",
+            background: "color-mix(in srgb, var(--black) 70%, transparent)",
             backdropFilter: "blur(4px)",
             zIndex: 200,
             display: "flex",
@@ -1993,7 +2229,7 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
               <button className="btn-secondary" style={{ flex: 1 }} onClick={() => setShowDeleteConfirm(false)} id="cancel-delete-btn">
                 Cancel
               </button>
-              <button className="btn-danger" style={{ flex: 1 }} id="confirm-delete-btn">
+              <button className="btn-danger" style={{ flex: 1 }} id="confirm-delete-btn" onClick={handleDelete}>
                 Yes, delete
               </button>
             </div>
@@ -2007,7 +2243,7 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(0, 0, 0, 0.78)",
+            background: "color-mix(in srgb, var(--black) 78%, transparent)",
             backdropFilter: "blur(6px)",
             zIndex: 1000,
             display: "flex",
@@ -2027,7 +2263,7 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
               padding: "2rem",
               background: "var(--bg-card)",
               border: "1px solid var(--border-accent)",
-              boxShadow: "0 25px 60px rgba(0, 0, 0, 0.6), 0 0 35px var(--accent-glow)",
+              boxShadow: "0 25px 60px color-mix(in srgb, var(--black) 60%, transparent), 0 0 35px var(--accent-glow)",
               textAlign: "center",
               position: "relative",
             }}
@@ -2047,9 +2283,9 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
                 width: "3.75rem",
                 height: "3.75rem",
                 borderRadius: "50%",
-                background: "rgba(34, 197, 94, 0.15)",
-                border: "1px solid rgba(34, 197, 94, 0.4)",
-                color: "#22C55E",
+                background: "color-mix(in srgb, var(--green-500) 15%, transparent)",
+                border: "1px solid color-mix(in srgb, var(--green-500) 40%, transparent)",
+                color: "var(--green-500)",
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -2087,7 +2323,7 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
                 style={{
                   background: "transparent",
                   border: "none",
-                  color: "#4ADE80",
+                  color: "var(--green-400)",
                   fontWeight: 600,
                   fontSize: "0.85rem",
                   flex: 1,

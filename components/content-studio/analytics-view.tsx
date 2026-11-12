@@ -97,7 +97,7 @@ export function AnalyticsView({ snapshot }: { snapshot: StudioSnapshot }) {
                 <span>{fmtNum(p.reach)} reach</span>
                 <span>{fmtNum(p.engagement)} engaged</span>
                 {p.permalink ? (
-                  <a href={p.permalink} target="_blank" rel="noreferrer" style={{ color: "#3B82F6", fontSize: "0.72rem" }}>
+                  <a href={p.permalink} target="_blank" rel="noreferrer" style={{ color: "var(--blue-500)", fontSize: "0.72rem" }}>
                     ↗
                   </a>
                 ) : (

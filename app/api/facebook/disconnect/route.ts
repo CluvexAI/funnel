@@ -7,7 +7,7 @@ import { revokePermissions, FacebookApiError } from "@/lib/facebook/graph";
 import { currentUserId } from "@/lib/facebook/user";
 
 export async function POST(): Promise<Response> {
-  const userId = currentUserId();
+  const userId = (await currentUserId());
   const record = getRecord(userId);
   let revokedAtProvider = false;
   let warning: string | undefined;

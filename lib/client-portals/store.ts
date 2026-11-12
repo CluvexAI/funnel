@@ -3,8 +3,8 @@
 // touching the routes. Every mutation goes through `mutatePortalsDb` (one read →
 // mutate → write cycle per call, mirroring the row-locked transactions of CP-8).
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { docIO } from "@/lib/insforge/doc-store";
+import { categoryForTemplate } from "./categories";
 import type {
   AppArtifact,
   AppAssetLink,
@@ -12,6 +12,7 @@ import type {
   AppInstallEvent,
   AppSigningKey,
   ClientPortal,
+  CreateJob,
   CreditLedgerEntry,
   MobileApp,
   NotificationLogEntry,
@@ -21,6 +22,7 @@ import type {
   PortalCategory,
   PortalCustomer,
   PortalDomain,
+  PortalInquiry,
   PortalOrder,
   PortalProduct,
   PortalSession,
@@ -89,11 +91,13 @@ export function emptyPortalsDb(): PortalsDb {
     products: [],
     customers: [],
     orders: [],
+    inquiries: [],
     settings: [],
     invoices: [],
     expenses: [],
     invoiceSettings: [],
     offers: [],
+    createJobs: [],
     notifications: [],
     snapshots: [],
     idempotency: {},
@@ -103,9 +107,7 @@ export function emptyPortalsDb(): PortalsDb {
 
 // ─── Low-level file IO (env seam doubles as the test seam) ──────────────────
 
-function storePath(): string {
-  return process.env.PORTALS_STORE_PATH || path.join(process.cwd(), ".data", "client-portals-store.json");
-}
+const io = docIO("client-portals", "PORTALS_STORE_PATH", "client-portals-store.json");
 
 function sanitize(raw: unknown): PortalsDb {
   const base = emptyPortalsDb();
@@ -135,11 +137,13 @@ function sanitize(raw: unknown): PortalsDb {
     products: arr<PortalProduct>(src.products),
     customers: arr<PortalCustomer>(src.customers),
     orders: arr<PortalOrder>(src.orders),
+    inquiries: arr<PortalInquiry>(src.inquiries),
     settings: arr<PortalSettings>(src.settings),
     invoices: arr<PortalInvoice>(src.invoices),
     expenses: arr<PortalExpense>(src.expenses),
     invoiceSettings: arr<InvoiceSettings>(src.invoiceSettings),
     offers: arr<PortalOffers>(src.offers),
+    createJobs: arr<CreateJob>(src.createJobs),
     notifications: arr<NotificationLogEntry>(src.notifications),
     snapshots: arr<SnapshotRecord>(src.snapshots),
     idempotency:
@@ -150,17 +154,15 @@ function sanitize(raw: unknown): PortalsDb {
 
 export function getPortalsDb(): PortalsDb {
   try {
-    const raw = readFileSync(storePath(), "utf8");
-    return sanitize(JSON.parse(raw));
+    const raw = io.read();
+    return raw == null ? emptyPortalsDb() : sanitize(raw);
   } catch {
     return emptyPortalsDb();
   }
 }
 
 function writePortalsDb(db: PortalsDb): void {
-  const file = storePath();
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(db, null, 2), "utf8");
+  io.write(db);
 }
 
 /** Single mutation gateway: read → mutate → write (row-lock analogue, CP-8).
@@ -330,6 +332,7 @@ export function toPortalCard(db: PortalsDb, portal: ClientPortal, now: number): 
     slug: portal.slug,
     previousSlugs: portal.previousSlugs.filter((s) => s.until > now),
     status: portal.status,
+    deletedAt: portal.deletedAt ?? null,
     billing: {
       state: billing?.state ?? "paid",
       creditsAmount: billing?.creditsAmount ?? activePricing(db, now).credits,
@@ -382,6 +385,8 @@ export function toPortalCard(db: PortalsDb, portal: ClientPortal, now: number): 
 export function toSnapshotPublic(s: SnapshotRecord): Omit<SnapshotRecord, "configJson"> & {
   icon: string;
   hasSampleData: boolean;
+  /** Create-flow business category this template belongs to (null = ask for the business type). */
+  businessCategory: string | null;
 } {
   return {
     id: s.id,
@@ -397,5 +402,6 @@ export function toSnapshotPublic(s: SnapshotRecord): Omit<SnapshotRecord, "confi
     updatedAt: s.updatedAt,
     icon: s.configJson?.app?.icon ?? "",
     hasSampleData: Boolean(s.configJson?.catalog),
+    businessCategory: s.id === "snap_blank" ? null : categoryForTemplate(s.name, s.category),
   };
 }

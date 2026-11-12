@@ -43,8 +43,8 @@ export default function PipelinePage() {
     height: "30px",
     borderRadius: "50%",
     border: "none",
-    background: "rgba(255,255,255,0.2)",
-    color: "#fff",
+    background: "color-mix(in srgb, var(--white) 20%, transparent)",
+    color: "var(--white)",
     fontSize: "0.8rem",
     display: "flex",
     alignItems: "center",
@@ -80,8 +80,8 @@ export default function PipelinePage() {
               width: "34px",
               height: "34px",
               borderRadius: "var(--radius-md)",
-              background: "#8B5CF6",
-              color: "#fff",
+              background: "var(--violet-500)",
+              color: "var(--white)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -165,7 +165,7 @@ export default function PipelinePage() {
             </div>
             <button
               className="btn-primary"
-              style={{ background: "#6366F1", borderColor: "#6366F1" }}
+              style={{ background: "var(--indigo-500)", borderColor: "var(--indigo-500)" }}
               onClick={handleCreate}
               id="crm-create-pipeline-btn"
             >
@@ -175,7 +175,7 @@ export default function PipelinePage() {
         ) : (
           <button
             className="btn-primary"
-            style={{ background: "#6366F1", borderColor: "#6366F1", whiteSpace: "nowrap" }}
+            style={{ background: "var(--indigo-500)", borderColor: "var(--indigo-500)", whiteSpace: "nowrap" }}
             onClick={() => setShowNew(true)}
             id="crm-new-pipeline-btn"
           >
@@ -224,7 +224,7 @@ export default function PipelinePage() {
                     display: "block",
                     position: "relative",
                     height: "115px",
-                    background: `linear-gradient(160deg, ${p.color}, color-mix(in srgb, ${p.color} 45%, #000))`,
+                    background: `linear-gradient(160deg, ${p.color}, color-mix(in srgb, ${p.color} 45%, var(--black)))`,
                     textDecoration: "none",
                   }}
                 >
@@ -263,7 +263,7 @@ export default function PipelinePage() {
                       type="button"
                       aria-label={`Delete ${p.name}`}
                       id={`delete-pipeline-${p.id}`}
-                      style={{ ...iconBtnStyle, background: "rgba(0,0,0,0.35)" }}
+                      style={{ ...iconBtnStyle, background: "color-mix(in srgb, var(--black) 35%, transparent)" }}
                       onClick={async (e) => {
                         e.preventDefault();
                         e.stopPropagation();

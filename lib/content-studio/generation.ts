@@ -9,6 +9,7 @@ import { mutateCsDb, findIdea, findBrandProfile, defaultBrandProfile, findSettin
 import { pushAudit } from "./audit";
 import { generateStructured } from "./llm";
 import { runPolicyGuard } from "./policy";
+import { autoCreativeEnabled, startCreatives } from "./creative-gen";
 import type {
   AutonomyLevel,
   BrandProfile,
@@ -69,6 +70,18 @@ function builtinFacebook(idea: ContentIdea, brand: BrandProfile, rnd: () => numb
   return {
     format: idea.formatSuggestion === "text" ? "text" : (idea.formatSuggestion as PostFormat),
     caption: `${hook}\n\n${body}\n\n${value}\n\n${cta}`,
+    hashtags: brand.hashtags.slice(0, 3).map((h) => (h.startsWith("#") ? h : `#${h}`)),
+    cta,
+    extra: { hookType: "question", topicTag: idea.topic },
+  };
+}
+
+function builtinLinkedin(idea: ContentIdea, brand: BrandProfile, rnd: () => number): Partial<PostVariant> {
+  const openers = [(q: string) => q, (q: string) => `A question I keep hearing: ${q}`, (q: string) => `Straight answer: ${q}`, (q: string) => `Worth asking before you decide — ${q}`];
+  const cta = brand.ctaDefaults[0] || "Message me if you'd like to talk it through.";
+  return {
+    format: idea.formatSuggestion === "text" ? "text" : idea.formatSuggestion === "image" ? "image" : "text",
+    caption: `${pick(rnd, openers)(idea.audienceQuestion || idea.topic)}\n\n${idea.angle || "A practical takeaway"} — ${idea.whyNow || "worth a look right now"}.\n\nThree things I'd check first:\n1. What outcome do you actually need?\n2. What does it cost to get it wrong?\n3. Who can explain the "why", not just the "what"?\n\n${cta}`,
     hashtags: brand.hashtags.slice(0, 3).map((h) => (h.startsWith("#") ? h : `#${h}`)),
     cta,
     extra: { hookType: "question", topicTag: idea.topic },
@@ -143,7 +156,9 @@ function platformBrief(idea: ContentIdea, brand: BrandProfile, platform: Platfor
       ? "Write a conversational Facebook post with a question or story hook, 2-4 short paragraphs, and a soft CTA."
       : platform === "instagram"
         ? "Write an Instagram caption: strong first line, value body, CTA, 8-15 hashtags, alt text, and a Reel script (hook, 4 shots, on-screen text, CTA line)."
-        : "Write a concise Google Business Profile update (max ~1200 chars): local, benefit-led, with a CTA button choice (Book, Order, Learn more, Sign up, Call).",
+        : platform === "linkedin"
+          ? "Write a LinkedIn post for a professional audience: a sharp first line, short paragraphs or a numbered list of insights, no emoji spam, a soft CTA, and at most 3-5 hashtags (max ~1500 chars)."
+          : "Write a concise Google Business Profile update (max ~1200 chars): local, benefit-led, with a CTA button choice (Book, Order, Learn more, Sign up, Call).",
   ].join("\n");
 }
 
@@ -166,10 +181,11 @@ async function draftPlatform(
   idea: ContentIdea,
   brand: BrandProfile,
   platform: Platform,
+  variation = 0,
 ): Promise<Partial<PostVariant>> {
   const fallbackDraft = (): VariantDraft => {
-    const rnd = mulberry32(seedOf(`${idea.id}|${platform}`));
-    const base = platform === "facebook" ? builtinFacebook(idea, brand, rnd) : platform === "instagram" ? builtinInstagram(idea, brand, rnd) : builtinGbp(idea, brand, rnd);
+    const rnd = mulberry32(seedOf(`${idea.id}|${platform}|${variation}`));
+    const base = platform === "facebook" ? builtinFacebook(idea, brand, rnd) : platform === "instagram" ? builtinInstagram(idea, brand, rnd) : platform === "linkedin" ? builtinLinkedin(idea, brand, rnd) : builtinGbp(idea, brand, rnd);
     const extra = base.extra ?? {};
     return {
       caption: base.caption ?? "",
@@ -219,7 +235,7 @@ async function draftPlatform(
   const format = (formats.includes(d.format as PostFormat) ? d.format : idea.formatSuggestion) as PostFormat;
   return {
     format,
-    caption: d.caption.slice(0, platform === "gbp" ? 1500 : platform === "instagram" ? 2200 : 63206),
+    caption: d.caption.slice(0, platform === "gbp" ? 1500 : platform === "instagram" ? 2200 : platform === "linkedin" ? 3000 : 63206),
     hashtags: (Array.isArray(d.hashtags) ? d.hashtags : []).filter((h) => typeof h === "string").slice(0, 30).map((h) => (h.startsWith("#") ? h : `#${h}`)),
     cta: typeof d.cta === "string" ? d.cta : "",
     extra: {
@@ -265,7 +281,7 @@ export async function draftFromIdea(
   if (!idea) return { ok: false, item: null, variants: [], error: "Idea not found." };
   const brand = findBrandProfileInDb(portalId);
   const settings = findSettingsInDb(portalId);
-  const platforms = (opts.platforms && opts.platforms.length > 0 ? opts.platforms : idea.bestPlatforms).slice(0, 3);
+  const platforms = (opts.platforms && opts.platforms.length > 0 ? opts.platforms : idea.bestPlatforms).slice(0, 4);
 
   let item!: CalendarItem;
   const variants: PostVariant[] = [];
@@ -323,7 +339,8 @@ export async function draftFromIdea(
       portalId,
       platform,
       connectionId: null,
-      format: (draft.format as PostFormat) ?? "image",
+      // Facebook and Instagram posts are always video (reels).
+      format: platform === "facebook" || platform === "instagram" ? "reel" : ((draft.format as PostFormat) ?? "image"),
       caption: draft.caption ?? "",
       hashtags: draft.hashtags ?? [],
       cta: draft.cta ?? "",
@@ -376,6 +393,9 @@ export async function draftFromIdea(
     item = stored;
   });
 
+  // Flyer image + viral reel on the draft's topic — rendered in the background, shown as soon as ready.
+  if (autoCreativeEnabled()) void startCreatives(portalId, item.id);
+
   return { ok: true, item, variants };
 }
 
@@ -407,29 +427,39 @@ function findSettingsInDb(portalId: string): CsSettings {
 
 /** Regenerate one platform variant's copy (inline edit → "regenerate with AI"). */
 export async function regenerateVariant(portalId: string, variantId: string, now = Date.now()): Promise<PostVariant | null> {
-  let target!: PostVariant | null;
+  let target: PostVariant | null = null;
+  let idea: ContentIdea | null = null;
+  let itemTitle = "";
   mutateCsDb((db) => {
     target = db.variants.find((v) => v.id === variantId && v.portalId === portalId) ?? null;
-  });
-  if (!target) return null;
-  const variant = target;
-  let idea!: ContentIdea | null;
-  mutateCsDb((db) => {
-    const item = db.calendarItems.find((i) => i.id === variant.calendarItemId && i.portalId === portalId);
+    const item = target ? db.calendarItems.find((i) => i.id === target!.calendarItemId && i.portalId === portalId) : undefined;
     idea = item?.ideaId ? findIdea(db, item.ideaId, portalId) : null;
+    itemTitle = item?.title ?? "";
   });
-  if (!idea) return null;
+  const variant = target as PostVariant | null;
+  if (!variant) return null;
+  // A draft made without an idea (or whose idea was removed) can still be regenerated from its own text.
+  const source: ContentIdea = (idea as ContentIdea | null) ?? {
+    id: variant.calendarItemId, researchRunId: null, portalId, lens: "audience_questions", topic: itemTitle || variant.caption.split("\n")[0].slice(0, 80),
+    audienceQuestion: itemTitle || variant.caption.split("\n")[0].slice(0, 120), whyNow: "", angle: "", sourceUrls: [], bestPlatforms: [variant.platform],
+    formatSuggestion: "text", score: 50, status: "new", createdAt: now,
+  };
   const brand = findBrandProfileInDb(portalId);
-  const draft = await draftPlatform(idea, brand, variant.platform);
-  const guard = runPolicyGuard({ variant: { ...variant, ...draft }, brand });
-  let updated!: PostVariant;
+  // Every press changes the seed, so the built-in writer gives a different post each time.
+  const n = (Number(variant.extra.regenCount) || 0) + 1;
+  const draft = await draftPlatform(source, brand, variant.platform, n);
+  const social = variant.platform === "facebook" || variant.platform === "instagram";
+  const merged = { ...variant, ...draft, format: social ? ("reel" as PostFormat) : variant.format };
+  const guard = runPolicyGuard({ variant: merged, brand });
+  let updated: PostVariant | null = null;
   mutateCsDb((db) => {
     const row = db.variants.find((v) => v.id === variantId && v.portalId === portalId);
     if (!row) return;
     row.caption = draft.caption ?? row.caption;
     row.hashtags = draft.hashtags ?? row.hashtags;
     row.cta = draft.cta ?? row.cta;
-    row.extra = { ...row.extra, ...(draft.extra ?? {}) };
+    if (social) row.format = "reel";
+    row.extra = { ...row.extra, ...(draft.extra ?? {}), regenCount: n };
     row.policyStatus = guard.status;
     row.policyReasons = guard.reasons;
     row.updatedAt = now;
@@ -444,7 +474,7 @@ export async function regenerateVariant(portalId: string, variantId: string, now
       now,
     });
   });
-  return updated ?? null;
+  return updated;
 }
 
 export { listItemVariants };

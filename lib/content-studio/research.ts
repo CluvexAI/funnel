@@ -63,7 +63,7 @@ export function validateIdea(raw: unknown): ResearchIdeaShape | null {
     ? (r.best_platforms as unknown[])
         .map((p) => String(p).toLowerCase())
         .map((p): Platform | null =>
-          p.startsWith("fb") || p.startsWith("face") ? "facebook" : p.startsWith("ig") || p.startsWith("insta") ? "instagram" : p.startsWith("gbp") || p.startsWith("google") ? "gbp" : null,
+          p.startsWith("fb") || p.startsWith("face") ? "facebook" : p.startsWith("ig") || p.startsWith("insta") ? "instagram" : p.startsWith("gbp") || p.startsWith("google") ? "gbp" : p.startsWith("li") ? "linkedin" : null,
         )
         .filter((p): p is Platform => p != null)
     : [];
@@ -172,7 +172,7 @@ function lensPrompt(lens: ResearchLens, inputs: ResearchInputs): string {
 }
 
 const SCHEMA_HINT =
-  '[{"topic": string, "audience_question": string, "why_now": string, "suggested_angle": string, "best_platforms": ["facebook"|"instagram"|"gbp"], "format_suggestion": "image"|"video"|"reel"|"carousel"|"text"|"offer"|"event", "source_urls": [string]}]';
+  '[{"topic": string, "audience_question": string, "why_now": string, "suggested_angle": string, "best_platforms": ["facebook"|"instagram"|"gbp"|"linkedin"], "format_suggestion": "image"|"video"|"reel"|"carousel"|"text"|"offer"|"event", "source_urls": [string]}]';
 
 async function perplexityLens(lens: ResearchLens, inputs: ResearchInputs, apiKey: string): Promise<{ raw: string; ideas: ResearchIdeaShape[] }> {
   const res = await fetch("https://api.perplexity.ai/chat/completions", {

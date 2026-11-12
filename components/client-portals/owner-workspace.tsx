@@ -13,7 +13,7 @@ import {
   type WorkspaceResponse,
 } from "./api";
 import { fmtDateTime, fmtDate } from "./helpers";
-import type { OrderStatus } from "@/lib/client-portals/types";
+import type { InquiryStatus, OrderStatus } from "@/lib/client-portals/types";
 import { qrImageUrl } from "@/lib/client-portals/pwa";
 import { StoreStudio } from "./store-studio";
 import { PaidAdsStudio } from "./paid-ads-studio";
@@ -1475,6 +1475,7 @@ function CustomersTabContent({
 
   const orders = workspace.orders;
   const customers = workspace.customers;
+  const inquiries = workspace.inquiries ?? [];
 
   return (
     <div>
@@ -1713,42 +1714,94 @@ function CustomersTabContent({
         )}
 
         {subTab === "Enquiry" && (
-          customers.length === 0 ? (
-            <div style={{ textAlign: "center", padding: "3rem 1rem", color: "#64748B" }}>
-              <div style={{ fontSize: "2rem", marginBottom: 8 }}>💬</div>
-              <div style={{ fontWeight: 700, color: "#1E293B" }}>No customer enquiries yet</div>
-              <div style={{ fontSize: "0.75rem", marginTop: 4 }}>
-                Customer leads from your shop and WhatsApp will appear here.
+          <div style={{ display: "grid", gap: "1rem" }}>
+            {inquiries.length === 0 ? (
+              <div style={{ textAlign: "center", padding: "3rem 1rem", color: "#64748B" }}>
+                <div style={{ fontSize: "2rem", marginBottom: 8 }}>💬</div>
+                <div style={{ fontWeight: 700, color: "#1E293B" }}>No customer enquiries yet</div>
+                <div style={{ fontSize: "0.75rem", marginTop: 4 }}>
+                  Enquiries sent from your shop&apos;s enquiry form appear here (turn it on in Store Studio → Sell / Inquiry).
+                </div>
               </div>
-            </div>
-          ) : (
-            <div style={{ background: "#FFFFFF", borderRadius: 14, border: "1px solid #ECE7DE", overflow: "hidden" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem" }}>
-                <thead>
-                  <tr style={{ background: "#F8FAFC", borderBottom: "1px solid #E2E8F0" }}>
-                    <th style={{ padding: "0.6rem 1rem", textAlign: "left", color: "#475569" }}>Name</th>
-                    <th style={{ padding: "0.6rem 1rem", textAlign: "left", color: "#475569" }}>Phone</th>
-                    <th style={{ padding: "0.6rem 1rem", textAlign: "left", color: "#475569" }}>Channel</th>
-                    <th style={{ padding: "0.6rem 1rem", textAlign: "left", color: "#475569" }}>WhatsApp Opt-in</th>
-                    <th style={{ padding: "0.6rem 1rem", textAlign: "left", color: "#475569" }}>Date</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {customers.map((c) => (
-                    <tr key={c.id} style={{ borderBottom: "1px solid #F1F5F9" }}>
-                      <td style={{ padding: "0.6rem 1rem", fontWeight: 600 }}>{c.name}</td>
-                      <td style={{ padding: "0.6rem 1rem", color: "#64748B" }}>{c.phone}</td>
-                      <td style={{ padding: "0.6rem 1rem", color: "#64748B" }}>{c.channel}</td>
-                      <td style={{ padding: "0.6rem 1rem", color: c.optedIn ? "#059669" : "#94A3B8" }}>
-                        {c.optedIn ? "✓ Opted in" : "No"}
-                      </td>
-                      <td style={{ padding: "0.6rem 1rem", color: "#94A3B8" }}>{fmtDate(c.createdAt)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
+            ) : (
+              inquiries.map((q) => {
+                const extras = q.answers.filter((a) => !["name", "phone", "email"].includes(a.type));
+                const wa = q.phone.replace(/\D/g, "");
+                return (
+                  <div key={q.id} style={{ background: "#FFFFFF", borderRadius: 14, border: "1px solid #ECE7DE", padding: "0.9rem 1rem" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                      <span
+                        style={{
+                          background: q.status === "new" ? "#DBEAFE" : q.status === "contacted" ? "#FEF3C7" : "#D1FAE5",
+                          color: q.status === "new" ? "#1D4ED8" : q.status === "contacted" ? "#B45309" : "#047857",
+                          fontSize: "0.66rem", fontWeight: 700, padding: "2px 8px", borderRadius: 9999, textTransform: "uppercase",
+                        }}
+                      >
+                        {q.status}
+                      </span>
+                      <span style={{ fontWeight: 800, color: "#0F172A", fontSize: "0.9rem" }}>{q.name}</span>
+                      <span style={{ fontSize: "0.72rem", color: "#64748B" }}>about <b style={{ color: "#334155" }}>{q.productName}</b></span>
+                      <span style={{ marginLeft: "auto", fontSize: "0.7rem", color: "#94A3B8" }}>{fmtDateTime(q.createdAt)}</span>
+                      <select
+                        aria-label={`Status of enquiry from ${q.name}`}
+                        value={q.status}
+                        onChange={(e) =>
+                          void run(() =>
+                            patchWorkspace(workspace.portal.slug, { section: "inquiries", inquiry: { id: q.id, to: e.target.value as InquiryStatus } })
+                          )
+                        }
+                        style={{ padding: "0.35rem 0.6rem", fontSize: "0.72rem", border: "1px solid #CBD5E1", borderRadius: 8, background: "#FFFFFF" }}
+                      >
+                        {(["new", "contacted", "closed"] as const).map((st) => <option key={st} value={st}>{st}</option>)}
+                      </select>
+                    </div>
+                    <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 8, fontSize: "0.76rem", color: "#475569" }}>
+                      {q.phone ? <a href={`tel:${q.phone}`} style={{ color: "#0F766E", textDecoration: "none" }}>📞 {q.phone}</a> : null}
+                      {q.phone ? <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" style={{ color: "#047857", textDecoration: "none" }}>💬 WhatsApp</a> : null}
+                      {q.email ? <a href={`mailto:${q.email}`} style={{ color: "#0F766E", textDecoration: "none" }}>✉️ {q.email}</a> : null}
+                    </div>
+                    {extras.length > 0 ? (
+                      <div style={{ display: "flex", gap: "0.4rem 1.2rem", flexWrap: "wrap", marginTop: 8, fontSize: "0.74rem", color: "#64748B" }}>
+                        {extras.map((a) => (
+                          <span key={a.fieldId}><b style={{ color: "#334155" }}>{a.label}:</b> {a.type === "date" ? fmtDate(Date.parse(`${a.value}T00:00:00`)) : a.value}</span>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })
+            )}
+
+            {customers.length > 0 ? (
+              <div>
+                <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#475569", margin: "0.4rem 0 0.5rem" }}>Contacts from your shop</div>
+                <div style={{ background: "#FFFFFF", borderRadius: 14, border: "1px solid #ECE7DE", overflow: "hidden" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem" }}>
+                    <thead>
+                      <tr style={{ background: "#F8FAFC", borderBottom: "1px solid #E2E8F0" }}>
+                        <th style={{ padding: "0.6rem 1rem", textAlign: "left", color: "#475569" }}>Name</th>
+                        <th style={{ padding: "0.6rem 1rem", textAlign: "left", color: "#475569" }}>Phone</th>
+                        <th style={{ padding: "0.6rem 1rem", textAlign: "left", color: "#475569" }}>Channel</th>
+                        <th style={{ padding: "0.6rem 1rem", textAlign: "left", color: "#475569" }}>WhatsApp Opt-in</th>
+                        <th style={{ padding: "0.6rem 1rem", textAlign: "left", color: "#475569" }}>Date</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {customers.map((c) => (
+                        <tr key={c.id} style={{ borderBottom: "1px solid #F1F5F9" }}>
+                          <td style={{ padding: "0.6rem 1rem", fontWeight: 600 }}>{c.name}</td>
+                          <td style={{ padding: "0.6rem 1rem", color: "#64748B" }}>{c.phone}</td>
+                          <td style={{ padding: "0.6rem 1rem", color: "#64748B" }}>{c.channel}</td>
+                          <td style={{ padding: "0.6rem 1rem", color: c.optedIn ? "#059669" : "#94A3B8" }}>{c.optedIn ? "✓ Opted in" : "No"}</td>
+                          <td style={{ padding: "0.6rem 1rem", color: "#94A3B8" }}>{fmtDate(c.createdAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null}
+          </div>
         )}
 
         {subTab === "Offers" && (

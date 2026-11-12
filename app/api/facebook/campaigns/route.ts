@@ -24,7 +24,7 @@ export async function GET(request: NextRequest): Promise<Response> {
   // Listing campaigns is read-only: a valid token is enough. The fresh-sign-in gate
   // belongs to the launch flow (POST /api/facebook/launch), not to reads — otherwise
   // the "which campaigns to sync" picker goes empty every 15 minutes.
-  const record = getRecord(currentUserId());
+  const record = getRecord((await currentUserId()));
   const pub = record ? toPublic(record) : null;
   if (!pub || !isTokenValid(pub.expiresAt, Date.now())) {
     return NextResponse.json(
@@ -50,7 +50,7 @@ export async function GET(request: NextRequest): Promise<Response> {
   } catch (e) {
     const info = e instanceof FacebookApiError ? e.info : null;
     if (info?.tokenDead) {
-      deleteToken(currentUserId());
+      deleteToken((await currentUserId()));
       return NextResponse.json({ error: info.message, code: "token_expired" }, { status: 401 });
     }
     return NextResponse.json({ error: info?.message ?? "Unexpected error loading campaigns." }, { status: 502 });

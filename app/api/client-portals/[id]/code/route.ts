@@ -6,7 +6,7 @@ import type { NextRequest } from "next/server";
 import { jsonError, readJsonBody } from "@/lib/client-portals/api-helpers";
 import { changeCode, revealCode } from "@/lib/client-portals/lifecycle";
 import { getPortalsDb, mutatePortalsDb, toPortalCard } from "@/lib/client-portals/store";
-import { DEMO_CAN_REVEAL_CODE, currentUserId } from "@/lib/client-portals/user";
+import { canRevealCode, currentUserId } from "@/lib/client-portals/user";
 
 interface CodeBody {
   action?: string;
@@ -24,12 +24,12 @@ export async function POST(
   if (!body.ok) return body.response;
 
   const { action, newCode, digits } = body.body;
-  const actorId = currentUserId();
+  const actorId = (await currentUserId());
   const now = Date.now();
 
   if (action === "reveal") {
     const db = getPortalsDb();
-    const result = revealCode(db, { portalId: id, actorId, canReveal: DEMO_CAN_REVEAL_CODE, now });
+    const result = revealCode(db, { portalId: id, actorId, canReveal: await canRevealCode(), now });
     if (!result.ok) return jsonError(result.error, "reveal_denied", 403);
     // The plaintext is returned once to the authorized caller — never stored client-side
     // and the UI auto-hides it after 30 seconds (§9).

@@ -68,8 +68,8 @@ export function ReadinessPanel({ pipelineId, onFix }: { pipelineId: string; onFi
         display: "flex",
         gap: "0.5rem",
         alignItems: "flex-start",
-        border: `1px solid ${c.status === "pass" ? "rgba(34,197,94,0.25)" : c.severity === "blocker" ? "rgba(244,63,94,0.3)" : "rgba(245,158,11,0.3)"}`,
-        background: c.status === "pass" ? "rgba(34,197,94,0.05)" : c.severity === "blocker" ? "rgba(244,63,94,0.05)" : "rgba(245,158,11,0.05)",
+        border: `1px solid ${c.status === "pass" ? "color-mix(in srgb, var(--green-500) 25%, transparent)" : c.severity === "blocker" ? "color-mix(in srgb, var(--rose-500) 30%, transparent)" : "color-mix(in srgb, var(--amber-500) 30%, transparent)"}`,
+        background: c.status === "pass" ? "color-mix(in srgb, var(--green-500) 5%, transparent)" : c.severity === "blocker" ? "color-mix(in srgb, var(--rose-500) 5%, transparent)" : "color-mix(in srgb, var(--amber-500) 5%, transparent)",
         borderRadius: "var(--radius-md)",
         padding: "0.45rem 0.6rem",
       }}
@@ -250,7 +250,7 @@ export function HealthCard({ pipelineId, config }: { pipelineId: string; config:
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: "0.4rem", marginBottom: "0.5rem" }}>
         {(["sms", "voice", "email"] as const).map((k) => (
-          <div key={k} id={`health-${k}`} style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-sm, 6px)", padding: "0.35rem 0.45rem", background: "rgba(0,0,0,0.12)" }}>
+          <div key={k} id={`health-${k}`} style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-sm, 6px)", padding: "0.35rem 0.45rem", background: "color-mix(in srgb, var(--black) 12%, transparent)" }}>
             <div style={{ display: "flex", gap: "0.3rem", alignItems: "center" }}>
               <span style={{ fontSize: "0.6rem", color: "var(--text-muted)", textTransform: "uppercase" }}>{k}</span>
               <span className={`badge ${config.channelStatus[k] === "active" || config.channelStatus[k] === "verified" ? "badge-success" : config.channelStatus[k] === "degraded" || config.channelStatus[k] === "failed" ? "badge-danger" : "badge-warning"}`} style={{ fontSize: "0.52rem" }}>
@@ -267,12 +267,12 @@ export function HealthCard({ pipelineId, config }: { pipelineId: string; config:
       <div>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.64rem", color: "var(--text-muted)", marginBottom: "0.2rem" }}>
           <span>Spend vs budget (24 h window rolled up monthly)</span>
-          <span style={{ color: budgetPct >= 80 ? "#F59E0B" : "var(--text-secondary)" }}>
+          <span style={{ color: budgetPct >= 80 ? "var(--amber-500)" : "var(--text-secondary)" }}>
             {Math.round(spend).toLocaleString("en-IN")} / {config.monthlyBudget.toLocaleString("en-IN")} ({budgetPct}%)
           </span>
         </div>
-        <div style={{ height: 6, borderRadius: 3, background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
-          <div id="health-budget-bar" style={{ height: "100%", width: `${budgetPct}%`, background: budgetPct >= 100 ? "#F43F5E" : budgetPct >= 80 ? "#F59E0B" : "var(--accent)" }} />
+        <div style={{ height: 6, borderRadius: 3, background: "var(--border)", overflow: "hidden" }}>
+          <div id="health-budget-bar" style={{ height: "100%", width: `${budgetPct}%`, background: budgetPct >= 100 ? "var(--rose-500)" : budgetPct >= 80 ? "var(--amber-500)" : "var(--accent)" }} />
         </div>
       </div>
     </div>
@@ -354,8 +354,8 @@ export function FirstHourWatch({ pipelineId, config }: { pipelineId: string; con
     <div
       id="agent-first-hour-watch"
       style={{
-        border: `1px solid ${breached ? "rgba(244,63,94,0.45)" : "rgba(34,197,94,0.3)"}`,
-        background: breached ? "rgba(244,63,94,0.07)" : "rgba(34,197,94,0.05)",
+        border: `1px solid ${breached ? "color-mix(in srgb, var(--rose-500) 45%, transparent)" : "color-mix(in srgb, var(--green-500) 30%, transparent)"}`,
+        background: breached ? "color-mix(in srgb, var(--rose-500) 7%, transparent)" : "color-mix(in srgb, var(--green-500) 5%, transparent)",
         borderRadius: "var(--radius-md)",
         padding: "0.7rem 0.75rem",
         marginTop: "0.7rem",
@@ -394,9 +394,9 @@ export function FirstHourWatch({ pipelineId, config }: { pipelineId: string; con
           { k: "Bounce rate", v: `${stats.bouncePct}%`, t: WATCH_THRESHOLDS.bouncePct, bad: stats.bouncePct > WATCH_THRESHOLDS.bouncePct },
           { k: "Opt-outs (count)", v: String(stats.optOuts), t: null, bad: false },
         ].map((m) => (
-          <div key={m.k} style={{ border: `1px solid ${m.bad ? "rgba(244,63,94,0.4)" : "var(--border)"}`, borderRadius: "var(--radius-sm, 6px)", padding: "0.35rem 0.45rem", background: "rgba(0,0,0,0.12)" }}>
+          <div key={m.k} style={{ border: `1px solid ${m.bad ? "color-mix(in srgb, var(--rose-500) 40%, transparent)" : "var(--border)"}`, borderRadius: "var(--radius-sm, 6px)", padding: "0.35rem 0.45rem", background: "color-mix(in srgb, var(--black) 12%, transparent)" }}>
             <div style={{ fontSize: "0.58rem", color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em" }}>{m.k}</div>
-            <div style={{ fontSize: "0.85rem", fontWeight: 800, color: m.bad ? "#F43F5E" : "var(--text-primary)" }}>
+            <div style={{ fontSize: "0.85rem", fontWeight: 800, color: m.bad ? "var(--rose-500)" : "var(--text-primary)" }}>
               {m.v}
               {m.t !== null ? <span style={{ fontSize: "0.58rem", fontWeight: 600, color: "var(--text-muted)" }}> / {m.t}%</span> : null}
             </div>
@@ -405,7 +405,7 @@ export function FirstHourWatch({ pipelineId, config }: { pipelineId: string; con
       </div>
 
       {breached ? (
-        <div style={{ fontSize: "0.68rem", color: "#F43F5E", marginTop: "0.45rem", fontWeight: 700 }}>
+        <div style={{ fontSize: "0.68rem", color: "var(--rose-500)", marginTop: "0.45rem", fontWeight: 700 }}>
           Automatic pause triggered — {breachReasons.join(" · ")}. Resume only after you have reviewed the actions below.
         </div>
       ) : null}
@@ -547,8 +547,8 @@ export function OverviewTab({
               alignItems: "center",
               flexWrap: "wrap",
               marginTop: "0.6rem",
-              border: "1px solid rgba(99,102,241,0.4)",
-              background: "rgba(99,102,241,0.08)",
+              border: "1px solid color-mix(in srgb, var(--indigo-500) 40%, transparent)",
+              background: "color-mix(in srgb, var(--indigo-500) 8%, transparent)",
               borderRadius: "var(--radius-md)",
               padding: "0.45rem 0.6rem",
             }}
@@ -582,8 +582,8 @@ export function OverviewTab({
               alignItems: "center",
               flexWrap: "wrap",
               marginTop: "0.6rem",
-              border: "1px solid rgba(244,63,94,0.4)",
-              background: "rgba(244,63,94,0.08)",
+              border: "1px solid color-mix(in srgb, var(--rose-500) 40%, transparent)",
+              background: "color-mix(in srgb, var(--rose-500) 8%, transparent)",
               borderRadius: "var(--radius-md)",
               padding: "0.45rem 0.6rem",
             }}

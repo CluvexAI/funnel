@@ -15,8 +15,8 @@ import {
 import { currentUserId } from "./user";
 
 /** The stored grant for the acting user (server-side, encrypted at rest). */
-export function storedRecord(): GoogleTokenRecord | null {
-  return getRecord(currentUserId());
+export async function storedRecord(): Promise<GoogleTokenRecord | null> {
+  return getRecord(await currentUserId());
 }
 
 /** A usable access token, or null when the grant is unusable (and cleared). */

@@ -5,6 +5,7 @@
 // CAPTCHA challenge is demanded after 3 failures, and code change/reset revokes every
 // session immediately.
 
+import { sessionSecret } from "@/lib/security/secrets";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import {
@@ -15,6 +16,7 @@ import {
   verifyCode,
   type CaptchaChallenge,
 } from "./codes";
+import { getAuthDb } from "@/lib/auth/store";
 import { findPortalBySlug, findSettings, mutatePortalsDb, uid } from "./store";
 import type { ClientPortal, PortalsDb, PortalSession } from "./types";
 
@@ -23,7 +25,7 @@ export const SESSION_HOURS = 12;
 export const SESSION_REMEMBER_DAYS = 30;
 
 function secret(): string {
-  return process.env.SESSION_SECRET || process.env.PORTAL_ENC_KEY || process.env.TOKEN_ENC_KEY || "cluvex-dev-session-secret";
+  return sessionSecret(["SESSION_SECRET", "PORTAL_ENC_KEY", "TOKEN_ENC_KEY"]);
 }
 
 function sign(payload: string): string {
@@ -198,6 +200,17 @@ export function verifyOwnerSession(db: PortalsDb, request: NextRequest, portal: 
   if (!session) return { ok: false, error: "Owner session required." };
   if (session.revokedAt != null) return { ok: false, error: "Session expired — please sign in again." };
   if (session.expiresAt <= Date.now()) return { ok: false, error: "Session expired — please sign in again." };
+  if (session.authSessionId) {
+    // Opened from a client account: only valid while that account is active, still points at this portal, and
+    // its own sign-in is live (sign-out, disable and password reset all end it).
+    const auth = getAuthDb();
+    const linked = auth.sessions.find((s) => s.id === session.authSessionId && s.userId === session.authUserId);
+    const user = auth.users.find((u) => u.id === session.authUserId);
+    const live = linked && linked.revokedAt == null && linked.expiresAt > Date.now();
+    if (!live || !user || user.status !== "active" || user.kind !== "client" || user.portalId !== portal.id || user.mustChangePassword) {
+      return { ok: false, error: "Session expired — please sign in again." };
+    }
+  }
   return { ok: true, session };
 }
 

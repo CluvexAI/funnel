@@ -7,7 +7,7 @@ import { GoogleApiError, revokeToken } from "@/lib/google/oauth";
 import { currentUserId } from "@/lib/google/user";
 
 export async function POST(): Promise<Response> {
-  const userId = currentUserId();
+  const userId = (await currentUserId());
   const record = getRecord(userId);
   let revokedAtProvider = false;
   let warning: string | undefined;

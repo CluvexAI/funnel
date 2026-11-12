@@ -810,7 +810,7 @@ colour automatically.
   for (const asset of vendored) {
     entries.push({
       path: asset.path,
-      content: readFileSync(join(assetsDir, asset.file)),
+      content: readFileSync(/*turbopackIgnore: true*/ join(assetsDir, asset.file)),
       executable: asset.executable,
     });
   }

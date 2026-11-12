@@ -3,7 +3,8 @@
 // and rollback of a published post.
 
 import { connection } from "next/server";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse, after, type NextRequest } from "next/server";
+import { startCreatives } from "@/lib/content-studio/creative-gen";
 import { jsonError, jsonOk, readJsonBody, routeParams } from "@/lib/client-portals/api-helpers";
 import { getCsDb, mutateCsDb, findVariant, findItem, listItemVariants, findBrandProfile, defaultBrandProfile, findSettings, defaultSettings, uid } from "@/lib/content-studio/store";
 import { pushAudit } from "@/lib/content-studio/audit";
@@ -106,6 +107,9 @@ export async function POST(
 
   if (action === "regenerate") {
     const next = await regenerateVariant(portalId, variantId, now);
+    if (!next) return jsonError("Could not regenerate this post.", "regenerate_failed", 422);
+    // New copy deserves a fresh flyer / reel on the same topic — render them in the background.
+    after(() => startCreatives(portalId, next.calendarItemId));
     return jsonOk({ variant: next });
   }
 

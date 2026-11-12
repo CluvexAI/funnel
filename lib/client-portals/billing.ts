@@ -268,8 +268,8 @@ function mutateBillingJobs(now: number, summary: BillingJobsSummary): void {
             channel: "email",
             template: "billing_frozen_owner",
             recipient: portal.email,
-            subject: `${portal.businessName} — service paused for non-payment`,
-            body: "Your portal is temporarily unavailable. Your agency can restore it instantly by paying the annual credits.",
+            subject: `${portal.businessName} — portal frozen for non-payment`,
+            body: "Your portal is frozen and temporarily unavailable. Your agency can restore it instantly by paying the annual credits.",
             now,
           });
         }

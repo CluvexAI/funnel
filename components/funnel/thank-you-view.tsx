@@ -31,7 +31,9 @@ interface ThankYouViewProps {
 export function ThankYouView({ state, mode, name, email }: ThankYouViewProps) {
   const live = mode === "live";
   const accent = accentOf(state);
-  const firstName = (name ?? "").trim() ? (name as string).trim().split(" ")[0] : "";
+  // The preview has no real visitor, so it shows a sample first name; the live page uses whoever filled the form.
+  const rawName = (name ?? "").trim() || (mode === "preview" ? "Rahul" : "");
+  const firstName = state.thankYouGreet !== false && rawName ? rawName.split(/\s+/)[0] : "";
   const linkUrl = state.thankYouLinkUrl.trim();
   const resourceUrl = state.mediaMode !== "none" ? state.mediaUrl.trim() : "";
   const ctaUrl =
@@ -137,7 +139,7 @@ export function ThankYouView({ state, mode, name, email }: ThankYouViewProps) {
           }}
         >
           {firstName ? `Hey ${firstName}, ` : ""}
-          {headline}
+          {firstName ? headline.replace(/^([A-Z])(?=[a-z'’])/, (c) => c.toLowerCase()) : headline}
         </h1>
 
         <p

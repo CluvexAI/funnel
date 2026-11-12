@@ -4,7 +4,10 @@
 // content; exports never contain customer data, orders or secrets.
 
 import { pushAudit } from "./audit";
-import { classifyIndustry, imageForProduct, inferProductType } from "./ai-products";
+import { coerceProductType, imageForProduct, inferProductType } from "./ai-products";
+import type { PreparedCatalogue } from "./catalogue";
+import { categoryForPortal } from "./defaults";
+import { buildDefaultSettings } from "./defaults";
 import { mutatePortalsDb, uid } from "./store";
 import { buildTemplateRecords } from "./templates";
 import type {
@@ -189,31 +192,14 @@ export function applySnapshot(
   db: PortalsDb,
   portal: ClientPortal,
   snapshot: SnapshotRecord,
+  prepared: PreparedCatalogue | null = null,
 ): void {
   const vars = snapshotVariables(portal);
   const config = substituteVariables(snapshot.configJson, vars);
 
-  db.settings.push({
-    portalId: portal.id,
-    hours: {
-      mon: { open: "09:00", close: "22:00", closed: false },
-      tue: { open: "09:00", close: "22:00", closed: false },
-      wed: { open: "09:00", close: "22:00", closed: false },
-      thu: { open: "09:00", close: "22:00", closed: false },
-      fri: { open: "09:00", close: "22:00", closed: false },
-      sat: { open: "09:00", close: "23:00", closed: false },
-      sun: { open: "09:00", close: "23:00", closed: false },
-    },
-    delivery: { enabled: true, fee: 40, radiusKm: 8, freeAbove: null },
-    payments: { cod: true, upi: true, upiId: "", links: true },
-    notifications: { email: true, whatsapp: true, newOrderAlerts: true },
-    branding: {
-      primary: config.shop.theme.primary,
-      logoUrl: null,
-      tagline: `${portal.businessName} · powered by Cluvex`,
-    },
-    exclusiveOwnerControl: false,
-  });
+  // A COMPLETE settings record (checkout, content, inquiry, storefront, appearance …) —
+  // never the partial one the studio used to fill in later (parity gap G-1).
+  db.settings.push(buildDefaultSettings(portal, config));
 
   db.apps.push({
     portalId: portal.id,
@@ -241,37 +227,82 @@ export function applySnapshot(
     });
   }
 
-  if (portal.includeSampleData && config.catalog) {
-    // Template catalog items carry no type/image — infer both at seed time so
-    // a services template never seeds products the studio renders as food.
-    const seedIndustry = classifyIndustry({ prompt: "", categoryHint: "", portalNiche: portal.niche || "" });
-    config.catalog.categories.forEach((cat, ci) => {
-      const category = {
-        id: uid("cat"),
+  // An AI-prepared catalogue (magic create) replaces the template one; otherwise the template seeds.
+  if (prepared) seedPreparedCatalogue(db, portal, prepared);
+  else seedCatalog(db, portal, config);
+}
+
+/**
+ * Seeds the snapshot's sample catalogue (categories + products) when the portal
+ * wants sample data. Skips when the portal already has products, so repairs and
+ * backfills never duplicate or overwrite an owner's catalogue.
+ */
+export function seedCatalog(db: PortalsDb, portal: ClientPortal, config: SnapshotConfig): void {
+  if (portal.includeSampleData === false || !config.catalog) return;
+  if (db.products.some((p) => p.portalId === portal.id)) return;
+  // Types follow the portal's category industry — a clinic or agency never seeds menu items (P-12).
+  const seedIndustry = categoryForPortal(portal).industry;
+  config.catalog.categories.forEach((cat, ci) => {
+    const category = { id: uid("cat"), portalId: portal.id, name: cat.name, position: ci };
+    db.categories.push(category);
+    cat.items.forEach((item, ii) => {
+      // Template items carry no type/image — infer both so a services template
+      // never seeds products the studio renders as food.
+      const type = coerceProductType(seedIndustry, inferProductType(item.name, seedIndustry));
+      db.products.push({
+        id: uid("prd"),
         portalId: portal.id,
-        name: cat.name,
-        position: ci,
-      };
-      db.categories.push(category);
-      cat.items.forEach((item, ii) => {
-        const type = inferProductType(item.name, seedIndustry);
-        db.products.push({
-          id: uid("prd"),
-          portalId: portal.id,
-          categoryId: category.id,
-          name: item.name,
-          description: item.description,
-          price: item.price,
-          currency: "INR",
-          type,
-          imageUrl: item.image ?? imageForProduct(item.name, type),
-          tags: item.tags ?? [],
-          variants: [],
-          stock: null,
-          isAvailable: true,
-          position: ii,
-        });
+        categoryId: category.id,
+        name: item.name,
+        description: item.description,
+        price: item.price,
+        currency: "INR",
+        type,
+        imageUrl: item.image ?? imageForProduct(item.name, type),
+        tags: item.tags ?? [],
+        variants: [],
+        stock: null,
+        isAvailable: true,
+        position: ii,
+        source: "template",
       });
+    });
+  });
+}
+
+/** Writes a validated AI catalogue (low-confidence items as drafts). Skips if the portal already has products. */
+export function seedPreparedCatalogue(db: PortalsDb, portal: ClientPortal, prepared: PreparedCatalogue): void {
+  if (db.products.some((p) => p.portalId === portal.id)) return;
+  const ids = new Map<string, string>();
+  prepared.categories.forEach((name, i) => {
+    const category = { id: uid("cat"), portalId: portal.id, name, position: i };
+    db.categories.push(category);
+    ids.set(name, category.id);
+  });
+  const position = new Map<string, number>();
+  for (const p of prepared.products) {
+    const n = position.get(p.categoryName) ?? 0;
+    position.set(p.categoryName, n + 1);
+    db.products.push({
+      id: uid("prd"),
+      portalId: portal.id,
+      categoryId: ids.get(p.categoryName) ?? null,
+      name: p.name,
+      description: p.description,
+      price: p.price,
+      compareAtPrice: p.compareAtPrice,
+      currency: "INR",
+      type: p.type,
+      badges: p.badges,
+      imageUrl: p.imageUrl,
+      tags: [],
+      variants: [],
+      stock: null,
+      isAvailable: p.status === "live",
+      position: n,
+      source: "ai",
+      status: p.status,
+      aiConfidence: p.confidence,
     });
   }
 }

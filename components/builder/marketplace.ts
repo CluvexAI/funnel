@@ -3,6 +3,8 @@
  * execution is a later phase). This layer provides the marketplace catalog and
  * per-user install state, persisted in localStorage.
  */
+import { remoteKey } from "@/lib/sync/remote-key";
+
 export interface MarketplaceApp {
   key: string;
   name: string;
@@ -59,6 +61,10 @@ export const MARKETPLACE_APPS: MarketplaceApp[] = [
 ];
 
 const INSTALLS_KEY = "cluvex:widget-installs";
+// Stored in InsForge (see lib/sync/remote-key.ts); the old localStorage key is read once to migrate it up.
+const installsKey = remoteKey("builder-installs", INSTALLS_KEY);
+
+export const subscribeInstalls = (cb: () => void): (() => void) => installsKey.subscribe(cb);
 
 export function appByKey(key: string): MarketplaceApp | undefined {
   return MARKETPLACE_APPS.find((app) => app.key === key);
@@ -83,7 +89,7 @@ function parseInstalls(raw: string | null): string[] {
 export function loadInstalls(): string[] {
   if (typeof window === "undefined") return [];
   try {
-    return parseInstalls(window.localStorage.getItem(INSTALLS_KEY));
+    return parseInstalls(installsKey.get());
   } catch {
     return [];
   }
@@ -92,7 +98,7 @@ export function loadInstalls(): string[] {
 export function saveInstalls(installed: string[]): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(INSTALLS_KEY, JSON.stringify(installed));
+    installsKey.set(JSON.stringify(installed));
   } catch {
     /* storage unavailable */
   }

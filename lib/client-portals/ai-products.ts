@@ -932,6 +932,14 @@ const IMAGE_BY_TYPE: Record<ProductType, string> = {
  * a picture that actually shows that kind of item instead of one shared
  * placeholder for every product. Falls back to the product type.
  */
+/** A photo only when the name clearly matches a rule — null otherwise (no generic guess). */
+export function specificImageForProduct(name: string): string | null {
+  const n = (name || "").trim().toLowerCase();
+  if (!n) return null;
+  for (const [pattern, image] of IMAGE_RULES) if (pattern.test(n)) return image;
+  return null;
+}
+
 export function imageForProduct(name: string, type: ProductType = "menu_item"): string {
   const n = (name || "").trim().toLowerCase();
   if (n) {
@@ -1014,4 +1022,24 @@ export function describeProduct(name: string, type: ProductType = "service"): st
   if (/coaching|training|class|session|lesson|workshop|mentorship/.test(n)) return "Live, hands-on guidance tailored to your goals.";
   if (/design|branding|website|web|app|development|content|copywriting|shoot|photo|video|editing/.test(n)) return "Custom creative work, delivered ready to use.";
   return "Professional service delivered by our experienced team.";
+}
+
+// ── Industry ↔ product type (create flow, P-12) ──────────────────────────────
+
+const INDUSTRY_TYPES: Record<IndustryId, { allowed: ProductType[]; fallback: ProductType }> = {
+  restaurant: { allowed: ["menu_item"], fallback: "menu_item" },
+  retail: { allowed: ["physical", "digital"], fallback: "physical" },
+  salon: { allowed: ["service"], fallback: "service" },
+  fitness: { allowed: ["service"], fallback: "service" },
+  agency: { allowed: ["service", "digital"], fallback: "service" },
+};
+
+/** Is this product type allowed for the business industry? (agency/clinic/… never sell menu items) */
+export function typeAllowedForIndustry(industry: IndustryId, type: ProductType | undefined): boolean {
+  return type === undefined || INDUSTRY_TYPES[industry].allowed.includes(type);
+}
+
+/** Keeps an allowed type, otherwise maps to the industry's own default. */
+export function coerceProductType(industry: IndustryId, type: ProductType | undefined): ProductType {
+  return type !== undefined && INDUSTRY_TYPES[industry].allowed.includes(type) ? type : INDUSTRY_TYPES[industry].fallback;
 }

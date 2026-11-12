@@ -35,6 +35,8 @@ interface AdjustBody {
 }
 
 export async function PATCH(request: NextRequest): Promise<Response> {
+  const actorAgencyId = await currentAgencyId();
+  const actorUserId = await currentUserId();
   await connection();
   const body = await readJsonBody<AdjustBody>(request);
   if (!body.ok) return body.response;
@@ -44,10 +46,10 @@ export async function PATCH(request: NextRequest): Promise<Response> {
   let result!: ReturnType<typeof adjustCredits>;
   mutatePortalsDb((db) => {
     result = adjustCredits(db, {
-      agencyId: currentAgencyId(),
+      agencyId: actorAgencyId,
       amount,
       credit: Boolean(body.ok && body.body.credit),
-      actorId: currentUserId(),
+      actorId: actorUserId,
       reason: String(body.ok ? body.body.reason ?? "admin adjustment" : "admin adjustment"),
       now: Date.now(),
     });

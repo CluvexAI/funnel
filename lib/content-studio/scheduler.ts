@@ -16,6 +16,7 @@ import {
   uid,
 } from "./store";
 import { pushAudit } from "./audit";
+import { renewGoogleToken, renewInstagramToken } from "./connections";
 import { runPolicyGuard, policyAllowsPublish } from "./policy";
 import { getPublisher, igQuotaExceeded, PublishError, type ErrorClass } from "./publishers";
 import { zonedParts } from "./slots";
@@ -251,6 +252,9 @@ export async function executeJob(db: CsDb, job: PublishJob, now = Date.now()): P
   if (!connection || connection.status !== "connected") {
     return { ok: false, errorClass: "needs_attention", error: `Connection ${connection?.status ?? "missing"} — reconnect needed.` };
   }
+  // Google (Business Profile) tokens are short-lived: renew from the stored refresh token before checking expiry.
+  if (connection.platform === "gbp") await renewGoogleToken(connection, now);
+  if (connection.platform === "instagram") await renewInstagramToken(connection, now);
   if (connection.expiresAt != null && connection.expiresAt < now) {
     return { ok: false, errorClass: "needs_attention", error: "Connection token expired — reconnect needed." };
   }
@@ -303,11 +307,11 @@ export interface TickResult {
   reconciled: number;
 }
 
-export async function runDueJobs(now = Date.now()): Promise<TickResult> {
+export async function runDueJobs(now = Date.now(), onlyJobId?: string): Promise<TickResult> {
   const result: TickResult = { attempted: 0, published: 0, retried: 0, failed: 0, held: 0, reconciled: 0 };
 
   // Snapshot due jobs first (state mutated per job).
-  const due = getCsDb().jobs.filter((j) => j.state === "scheduled" && j.nextAttemptAt <= now);
+  const due = getCsDb().jobs.filter((j) => j.state === "scheduled" && j.nextAttemptAt <= now && (!onlyJobId || j.id === onlyJobId));
 
   for (const job of due) {
     // Idempotency: a job that already produced a post must never double-post.
@@ -641,4 +645,98 @@ export function queueView(db: CsDb, portalId: string): (PublishJob & { title: st
     const item = db.calendarItems.find((i) => i.id === job.calendarItemId);
     return { ...job, title: item?.title ?? "(untitled)", platform: variant?.platform ?? "facebook" };
   });
+}
+
+
+// ─── One-click "Post now" ───────────────────────────────────────────────────
+
+export interface PostNowResult {
+  ok: boolean;
+  state: "published" | "failed" | "retrying" | "blocked";
+  permalink?: string;
+  error?: string;
+}
+
+/**
+ * Publishes ONE platform variant immediately: clicking "Post now" is the approval, then the same publisher
+ * pipeline as a scheduled post runs at once (kill switch, connection health, Policy Guard, caps, retries).
+ * Policy-failed drafts are never posted.
+ */
+export async function publishVariantNow(portalId: string, variantId: string, now = Date.now()): Promise<PostNowResult> {
+  let jobId = "";
+  let blocked = "";
+  mutateCsDb((db) => {
+    const variant = findVariant(db, variantId, portalId);
+    if (!variant) {
+      blocked = "Draft not found.";
+      return;
+    }
+    if (variant.status === "published") {
+      blocked = "Already published.";
+      return;
+    }
+    if (variant.status === "rejected" || variant.status === "rolled_back") {
+      blocked = `This draft is ${variant.status}.`;
+      return;
+    }
+    if (variant.policyStatus === "failed") {
+      blocked = `Policy Guard blocked this draft: ${variant.policyReasons.join(" | ") || "fix the flagged issues first."}`;
+      return;
+    }
+    const item = findItem(db, variant.calendarItemId, portalId);
+    if (!item) {
+      blocked = "Calendar item not found.";
+      return;
+    }
+    // A job already waiting for this variant is reused (double clicks never double-post).
+    const key = jobIdempotencyKey(variant.id, now);
+    const open = db.jobs.find((j) => j.postVariantId === variant.id && (j.state === "scheduled" || j.state === "running"));
+    if (open && open.state === "running") {
+      blocked = "This post is already being published.";
+      return;
+    }
+    const job: PublishJob =
+      open ?? {
+        id: uid("job"),
+        portalId,
+        postVariantId: variant.id,
+        calendarItemId: item.id,
+        idempotencyKey: key,
+        state: "scheduled",
+        attempts: 0,
+        maxAttempts: MAX_ATTEMPTS,
+        nextAttemptAt: now,
+        externalPostId: null,
+        permalink: null,
+        error: "",
+        errorClass: "",
+        createdAt: now,
+        updatedAt: now,
+        publishedAt: null,
+      };
+    job.nextAttemptAt = now;
+    if (!open) db.jobs.push(job);
+    variant.status = "scheduled";
+    variant.error = "";
+    variant.updatedAt = now;
+    if (item.status !== "published") item.status = "scheduled";
+    item.scheduledAt = now;
+    item.updatedAt = now;
+    jobId = job.id;
+    pushAudit(db, { portalId, actor: "user:owner", actorType: "user", action: "variant.approved", entity: variant.id, after: { postNow: true, job: job.id }, now });
+  });
+  if (blocked) return { ok: false, state: "blocked", error: blocked };
+
+  await runDueJobs(now, jobId);
+
+  let out: PostNowResult = { ok: false, state: "failed", error: "Unknown result." };
+  mutateCsDb((db) => {
+    const job = findJob(db, jobId, portalId);
+    const variant = job ? findVariant(db, job.postVariantId, portalId) : null;
+    if (!job || !variant) return;
+    if (job.state === "published") out = { ok: true, state: "published", permalink: job.permalink ?? variant.permalink ?? undefined };
+    else if (job.state === "scheduled") out = { ok: false, state: "retrying", error: job.error || "Will retry shortly." };
+    else out = { ok: false, state: "failed", error: job.error || variant.error || "Publishing failed." };
+  });
+  return out;
 }

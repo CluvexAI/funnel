@@ -5,6 +5,7 @@
 import { NextResponse, connection } from "next/server";
 import type { NextRequest } from "next/server";
 import { readJsonBody } from "@/lib/client-portals/api-helpers";
+import { setInquiryStatus } from "@/lib/client-portals/inquiries";
 import { changeCode, setExclusiveControl } from "@/lib/client-portals/lifecycle";
 import {
   applyProfilePatch,
@@ -20,7 +21,7 @@ import {
 } from "@/lib/client-portals/workspace";
 import { mutatePortalsDb } from "@/lib/client-portals/store";
 import { patchPortal } from "@/lib/client-portals/creation";
-import type { OrderStatus, PortalSettings } from "@/lib/client-portals/types";
+import type { InquiryStatus, OrderStatus, PortalSettings } from "@/lib/client-portals/types";
 import { guardOwner } from "@/lib/client-portals/guard";
 
 export async function GET(
@@ -46,6 +47,7 @@ interface PatchBody {
   category?: { id?: string; name: string; position?: number };
   categoryId?: string;
   order?: { id: string; to: OrderStatus };
+  inquiry?: { id: string; to: InquiryStatus };
   newCode?: string;
   exclusive?: boolean;
   slug?: string;
@@ -111,6 +113,18 @@ export async function PATCH(
         if (order) {
           const result = transitionOrder(db, order.id, order.to, Date.now());
           if (result.ok) message = `Order marked ${order.to}.`;
+          else {
+            message = result.error;
+            failed = true;
+          }
+        }
+        break;
+      }
+      case "inquiries": {
+        const q = body.ok ? body.body.inquiry : undefined;
+        if (q) {
+          const result = setInquiryStatus(db, portal.id, q.id, q.to);
+          if (result.ok) message = `Enquiry marked ${q.to}.`;
           else {
             message = result.error;
             failed = true;

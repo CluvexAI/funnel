@@ -3,8 +3,7 @@
 // for a DB repository without touching the routes. Same mutation-gateway style as
 // lib/client-portals/store.ts: one read → mutate → write cycle per call.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { docIO } from "@/lib/insforge/doc-store";
 import type {
   BrandProfile,
   CalendarItem,
@@ -43,9 +42,7 @@ export function emptyCsDb(): CsDb {
 
 // ─── Low-level file IO (env seam doubles as the test seam) ──────────────────
 
-function storePath(): string {
-  return process.env.CONTENT_STUDIO_STORE_PATH || path.join(process.cwd(), ".data", "content-studio-store.json");
-}
+const io = docIO("content-studio", "CONTENT_STUDIO_STORE_PATH", "content-studio-store.json");
 
 function sanitize(raw: unknown): CsDb {
   const base = emptyCsDb();
@@ -73,15 +70,15 @@ function sanitize(raw: unknown): CsDb {
 
 export function getCsDb(): CsDb {
   try {
-    return sanitize(JSON.parse(readFileSync(storePath(), "utf8")));
+    const raw = io.read();
+    return raw == null ? emptyCsDb() : sanitize(raw);
   } catch {
     return emptyCsDb();
   }
 }
 
 export function writeCsDb(db: CsDb): void {
-  mkdirSync(path.dirname(storePath()), { recursive: true });
-  writeFileSync(storePath(), JSON.stringify(db), "utf8");
+  io.write(db);
 }
 
 /** Single mutation gateway (row-lock analogue). */

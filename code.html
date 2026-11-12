@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+
+<html class="scroll-smooth dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>CLUVEX OS | Turnkey AI Agency Platform [Node 4.2]</title>
+<!-- Google Fonts: Space Grotesk & JetBrains Mono / Plus Jakarta Sans -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700;800&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700;800;900&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<!-- Tailwind CSS with Forms & Container Plugins -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            obsidian: "#06070a",
+            terminal: "#0b0d13",
+            "terminal-card": "#10141f",
+            "terminal-border": "#1c2438",
+            "cyber-green": "#00FF66",
+            "cyber-cyan": "#00F0FF",
+            "cyber-amber": "#ffb300",
+            "cyber-danger": "#ff3366",
+            "matrix-dim": "#1e293b",
+          },
+          fontFamily: {
+            mono: ["JetBrains Mono", "monospace"],
+            display: ["Space Grotesk", "sans-serif"],
+            sans: ["Plus Jakarta Sans", "sans-serif"],
+          },
+          boxShadow: {
+            "neon-green": "0 0 20px -3px rgba(0, 255, 102, 0.4)",
+            "neon-cyan": "0 0 25px -3px rgba(0, 240, 255, 0.4)",
+            "hud-sm": "0 0 0 1px rgba(0, 240, 255, 0.25), 0 8px 24px -4px rgba(0, 0, 0, 0.8)",
+            "hud-glow": "0 0 35px -5px rgba(0, 240, 255, 0.15)",
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    /* Cyber Matrix Grid & HUD Scanlines */
+    body {
+      background-color: #06070a;
+      background-image: 
+        radial-gradient(ellipse 80% 50% at 50% -20%, rgba(0, 240, 255, 0.12), transparent),
+        radial-gradient(circle 350px at 90% 15%, rgba(0, 255, 102, 0.08), transparent),
+        linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+    }
+
+    .crt-grid {
+      background-image: linear-gradient(rgba(0, 240, 255, 0.04) 1px, transparent 1px),
+                        linear-gradient(90deg, rgba(0, 240, 255, 0.04) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+
+    .terminal-glow-box {
+      border: 1px solid rgba(0, 240, 255, 0.25);
+      background: linear-gradient(180deg, rgba(16, 20, 31, 0.95) 0%, rgba(10, 13, 20, 0.95) 100%);
+      box-shadow: inset 0 1px 0 0 rgba(0, 240, 255, 0.3), 0 10px 30px -10px rgba(0, 0, 0, 0.9);
+    }
+
+    .terminal-green-box {
+      border: 1px solid rgba(0, 255, 102, 0.3);
+      background: linear-gradient(180deg, rgba(7, 24, 16, 0.8) 0%, rgba(5, 15, 10, 0.9) 100%);
+      box-shadow: inset 0 1px 0 0 rgba(0, 255, 102, 0.35), 0 0 20px rgba(0, 255, 102, 0.1);
+    }
+
+    .scanline {
+      position: relative;
+    }
+    .scanline::after {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.3) 50%);
+      background-size: 100% 3px;
+      pointer-events: none;
+      opacity: 0.35;
+    }
+
+    /* Range slider custom skin */
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 18px;
+      width: 18px;
+      background: #00FF66;
+      box-shadow: 0 0 10px #00FF66;
+      cursor: pointer;
+      border: 2px solid #000;
+    }
+  </style>
+</head>
+<body class="text-slate-200 font-sans antialiased min-h-screen selection:bg-cyber-cyan selection:text-black">
+<!-- 1. Real-Time Telemetry / Top Announcement Ticker -->
+<aside class="bg-black/90 border-b border-terminal-border/80 px-4 py-1.5 text-xs font-mono tracking-wider backdrop-blur-md sticky top-0 z-50">
+<div class="max-w-7xl mx-auto flex items-center justify-between gap-4">
+<div class="flex items-center gap-2 overflow-hidden text-ellipsis whitespace-nowrap">
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-cyber-green/10 text-cyber-green text-[10px] font-bold border border-cyber-green/30 tracking-widest">
+<span class="w-1.5 h-1.5 rounded-full bg-cyber-green animate-ping"></span>
+        LIVE FEED
+      </span>
+<span class="text-slate-400 text-[11px] sm:text-xs">
+<span class="text-cyber-cyan">SYS_ALERT:</span> BATCH 04 ADMISSIONS ACTIVE // 14 AGENCY PROTOCOL LICENSES REMAINING IN TERRITORY POOL
+      </span>
+</div>
+<div class="hidden sm:flex items-center gap-4 text-[11px] text-slate-400 shrink-0">
+<span>SERVER: <span class="text-cyber-green">ONLINE [99.98%]</span></span>
+<a class="text-cyber-cyan hover:text-white transition-colors underline font-mono flex items-center gap-1" href="#calculator">
+<span>RUN_CALC</span>
+<span class="material-symbols-outlined text-[13px]">arrow_outward</span>
+</a>
+</div>
+</div>
+</aside>
+<!-- 2. Compact Cyber HUD Navigation Bar (Docked Floating Style) -->
+<header class="sticky top-7 z-40 px-3 sm:px-6 py-2.5 max-w-6xl mx-auto">
+<div class="terminal-glow-box backdrop-blur-xl px-4 py-2 flex items-center justify-between rounded-lg border border-terminal-border/90">
+<!-- Brand / Node Indicator -->
+<a class="flex items-center gap-2.5 group" href="#">
+<div class="w-7 h-7 bg-cyber-cyan/10 border border-cyber-cyan text-cyber-cyan flex items-center justify-center font-mono font-black text-sm rounded shadow-[0_0_12px_rgba(0,240,255,0.4)] group-hover:bg-cyber-cyan group-hover:text-black transition-all">
+        C
+      </div>
+<div class="flex flex-col">
+<span class="font-display font-black tracking-widest uppercase text-sm text-white flex items-center gap-1.5">
+          CLUVEX<span class="text-cyber-cyan text-xs font-mono font-normal">//OS</span>
+</span>
+</div>
+</a>
+<!-- Compact Micro-Typography Nav Links -->
+<nav class="hidden md:flex items-center space-x-1 lg:space-x-2 font-mono text-[11px] tracking-widest uppercase text-slate-400">
+<a class="px-2.5 py-1 rounded hover:text-cyber-cyan hover:bg-slate-800/50 transition-colors" href="#why-cluvex">System</a>
+<a class="px-2.5 py-1 rounded hover:text-cyber-cyan hover:bg-slate-800/50 transition-colors" href="#how-it-works">Flow</a>
+<a class="px-2.5 py-1 rounded hover:text-cyber-cyan hover:bg-slate-800/50 transition-colors" href="#calculator">Yield</a>
+<a class="px-2.5 py-1 rounded hover:text-cyber-cyan hover:bg-slate-800/50 transition-colors" href="#toolkit">Stack</a>
+<a class="px-2.5 py-1 rounded hover:text-cyber-cyan hover:bg-slate-800/50 transition-colors" href="#dossiers">Logs</a>
+<a class="px-2.5 py-1 rounded hover:text-cyber-cyan hover:bg-slate-800/50 transition-colors" href="#faq">Docs</a>
+</nav>
+<!-- Compact Trailing CTAs -->
+<div class="flex items-center gap-2">
+<a class="hidden sm:inline-flex px-3 py-1 font-mono text-[11px] tracking-wider uppercase text-slate-300 hover:text-white border border-slate-700/80 hover:border-slate-500 rounded transition-colors" href="#login">
+        Login
+      </a>
+<a class="relative group overflow-hidden px-3.5 py-1.5 font-mono text-[11px] tracking-widest uppercase font-bold text-black bg-cyber-green hover:bg-emerald-300 rounded shadow-neon-green transition-all flex items-center gap-1.5" href="#apply">
+<span>Deploy</span>
+<span class="material-symbols-outlined text-[14px]">terminal</span>
+</a>
+</div>
+</div>
+</header>
+<main class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-20 space-y-24">
+<!-- 3. Hero Console: Deep Tech Terminal & Mission Launch -->
+<section class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pt-4">
+<div class="lg:col-span-7 flex flex-col items-start text-left">
+<!-- Status Badge -->
+<div class="inline-flex items-center gap-2 px-2.5 py-1 rounded border border-cyber-cyan/30 bg-cyber-cyan/5 font-mono text-[11px] tracking-widest text-cyber-cyan uppercase mb-5">
+<span class="w-1.5 h-1.5 rounded-full bg-cyber-cyan animate-pulse"></span>
+<span>PROTOCOL: INDIA TURNKEY AI AGENCY SUITE</span>
+</div>
+<!-- Main Headline -->
+<h1 class="font-display text-4xl sm:text-5xl lg:text-6xl font-black uppercase text-white tracking-tight leading-none mb-6">
+        LAUNCH YOUR <span class="text-transparent bg-clip-text bg-gradient-to-r from-cyber-cyan via-white to-cyber-green">AI DIGITAL AGENCY.</span> ZERO CODE. ZERO INFRA.
+      </h1>
+<!-- Subheadline -->
+<p class="font-sans text-slate-300 text-base sm:text-lg mb-8 max-w-xl leading-relaxed">
+        Distribute India's premier AI enterprise automation suite to local businesses. Retain <span class="text-cyber-green font-mono font-bold">₹30,000 to ₹1,00,000/yr</span> per active retainer. We supply the deployed software, objection scripts, and qualified business pipelines.
+      </p>
+<!-- Terminal Actions -->
+<div class="flex flex-wrap items-center gap-4 w-full sm:w-auto mb-10">
+<a class="px-6 py-3.5 rounded font-mono text-xs tracking-wider uppercase font-extrabold bg-cyber-green text-black hover:bg-emerald-300 shadow-neon-green flex items-center justify-center gap-2 transition-all transform hover:-translate-y-0.5" href="#apply">
+<span class="material-symbols-outlined text-[18px]">key</span>
+<span>Claim Agency License [₹999/mo]</span>
+</a>
+<a class="px-6 py-3.5 rounded font-mono text-xs tracking-wider uppercase font-bold text-cyber-cyan bg-terminal-card border border-cyber-cyan/40 hover:border-cyber-cyan hover:bg-slate-800/80 flex items-center justify-center gap-2 transition-all" href="#demo">
+<span class="material-symbols-outlined text-[18px]">play_arrow</span>
+<span>Run 3-Min Protocol Demo</span>
+</a>
+</div>
+<!-- Live Telemetry Status Strip -->
+<div class="w-full terminal-glow-box p-3.5 rounded-lg border border-terminal-border flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+<div class="flex items-center gap-2">
+<span class="text-cyber-green">●</span>
+<span class="text-slate-400">PARTNERS:</span>
+<span class="text-white font-bold">200+ Nodes Live</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="text-cyber-cyan">●</span>
+<span class="text-slate-400">TERRITORIES:</span>
+<span class="text-white font-bold">45+ Indian Cities</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="text-cyber-amber">●</span>
+<span class="text-slate-400">VOLUME:</span>
+<span class="text-cyber-green font-bold">₹2.4 Cr+ Payouts</span>
+</div>
+</div>
+</div>
+<!-- Right Column: Interactive OS Simulator Shell -->
+<div class="lg:col-span-5 relative">
+<div class="terminal-glow-box rounded-xl p-5 border border-cyber-cyan/30 shadow-hud-glow scanline">
+<!-- Terminal Header -->
+<div class="flex items-center justify-between border-b border-terminal-border pb-3 mb-4 font-mono text-[11px]">
+<div class="flex items-center gap-1.5">
+<span class="w-2.5 h-2.5 rounded-full bg-cyber-danger/80"></span>
+<span class="w-2.5 h-2.5 rounded-full bg-cyber-amber/80"></span>
+<span class="w-2.5 h-2.5 rounded-full bg-cyber-green/80"></span>
+<span class="ml-2 text-slate-400">NODE_SESSION://CLV-PARTNER-4.2</span>
+</div>
+<span class="text-cyber-green font-bold flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-cyber-green animate-ping"></span>
+            SYNCED
+          </span>
+</div>
+<!-- Terminal Core Metrics -->
+<div class="space-y-3 font-mono">
+<!-- Live Retainer Display -->
+<div class="bg-black/60 border border-terminal-border p-3.5 rounded">
+<div class="flex justify-between items-center text-[10px] uppercase text-slate-400 mb-1">
+<span>ACTIVE MONTHLY RETAINERS</span>
+<span class="text-cyber-green font-bold">+34.8% MOM</span>
+</div>
+<div class="text-3xl font-display font-black text-white tracking-tight flex items-baseline gap-1">
+              ₹1,45,000 <span class="text-xs text-slate-400 font-mono font-normal">/month</span>
+</div>
+</div>
+<!-- Micro Metric Grid -->
+<div class="grid grid-cols-2 gap-2.5">
+<div class="bg-black/40 border border-slate-800 p-2.5 rounded">
+<span class="text-[9px] uppercase tracking-wider text-slate-400 block mb-1">NEW_RETAINER</span>
+<div class="text-cyber-cyan font-bold text-sm">₹35,000/yr</div>
+<div class="text-[10px] text-slate-400 truncate">Dr. Sharma Dental</div>
+</div>
+<div class="bg-black/40 border border-slate-800 p-2.5 rounded">
+<span class="text-[9px] uppercase tracking-wider text-slate-400 block mb-1">AUTOMATION_SYS</span>
+<div class="text-cyber-green font-bold text-sm">WhatsApp + Voice</div>
+<div class="text-[10px] text-slate-400 truncate">Bot Dispatch 100%</div>
+</div>
+</div>
+<!-- Payout Wallet Card -->
+<div class="bg-slate-950/80 border border-cyber-cyan/20 p-3 rounded flex items-center justify-between">
+<div>
+<div class="text-[9px] uppercase tracking-wider text-slate-400">INSTANT UPI LIQUIDITY</div>
+<div class="text-xl font-bold font-mono text-cyber-green">₹87,500.00</div>
+<div class="text-[9px] text-slate-500">ID: #CLV-782 • HDFC AUTO_ROUTER</div>
+</div>
+<button class="px-3 py-1 bg-cyber-cyan/10 hover:bg-cyber-cyan text-cyber-cyan hover:text-black border border-cyber-cyan/50 text-[10px] font-bold uppercase tracking-widest rounded transition-all">
+              Withdraw
+            </button>
+</div>
+<!-- Incoming Pipeline Notification -->
+<div class="bg-cyber-green/10 border border-cyber-green/30 px-3 py-2 rounded flex items-center justify-between text-[11px]">
+<div class="flex items-center gap-2 text-cyber-green">
+<span class="material-symbols-outlined text-[16px] animate-bounce">radar</span>
+<span>INBOUND MSME LEAD: PUNE_HUB</span>
+</div>
+<a class="text-cyber-green font-bold underline hover:text-white text-[10px] uppercase tracking-widest" href="#apply">Accept Lead</a>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- 4. Telemetry Pills: 'Built For Real People' Command Grid -->
+<section class="space-y-8" id="why-cluvex">
+<div class="text-center max-w-xl mx-auto space-y-2">
+<div class="inline-block px-3 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-[11px] text-cyber-cyan tracking-widest uppercase">
+        ARCHITECTED FOR HUMANS
+      </div>
+<h2 class="font-display text-2xl sm:text-3xl font-black uppercase text-white tracking-tight">
+        SYSTEM SPECS // ZERO OPERATIONAL DRAG
+      </h2>
+<p class="font-sans text-xs sm:text-sm text-slate-400">
+        Run an autonomous enterprise service without engineering overhead or capital expenditures.
+      </p>
+</div>
+<!-- 8 Distinct Matrix Pills in Cyber-HUD Frame -->
+<div class="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 font-mono text-xs">
+<div class="terminal-glow-box p-4 rounded border border-terminal-border hover:border-cyber-cyan transition-colors flex items-center gap-2.5">
+<span class="w-1.5 h-1.5 rounded-full bg-cyber-green shrink-0"></span>
+<span class="font-bold text-slate-200 tracking-wider">100% WORK FROM HOME</span>
+</div>
+<div class="terminal-glow-box p-4 rounded border border-terminal-border hover:border-cyber-cyan transition-colors flex items-center gap-2.5">
+<span class="w-1.5 h-1.5 rounded-full bg-cyber-green shrink-0"></span>
+<span class="font-bold text-slate-200 tracking-wider">NO PRODUCT TO BUILD</span>
+</div>
+<div class="terminal-glow-box p-4 rounded border border-terminal-border hover:border-cyber-cyan transition-colors flex items-center gap-2.5">
+<span class="w-1.5 h-1.5 rounded-full bg-cyber-green shrink-0"></span>
+<span class="font-bold text-slate-200 tracking-wider">NO CODING REQUIRED</span>
+</div>
+<div class="terminal-glow-box p-4 rounded border border-terminal-border hover:border-cyber-cyan transition-colors flex items-center gap-2.5">
+<span class="w-1.5 h-1.5 rounded-full bg-cyber-green shrink-0"></span>
+<span class="font-bold text-slate-200 tracking-wider">ZERO OFFICE OR TEAM</span>
+</div>
+<div class="terminal-glow-box p-4 rounded border border-terminal-border hover:border-cyber-cyan transition-colors flex items-center gap-2.5">
+<span class="w-1.5 h-1.5 rounded-full bg-cyber-cyan shrink-0"></span>
+<span class="font-bold text-slate-200 tracking-wider">RECURRING ANNUITY</span>
+</div>
+<div class="terminal-glow-box p-4 rounded border border-terminal-border hover:border-cyber-cyan transition-colors flex items-center gap-2.5">
+<span class="w-1.5 h-1.5 rounded-full bg-cyber-cyan shrink-0"></span>
+<span class="font-bold text-slate-200 tracking-wider">PRE-RECORDED SCRIPTS</span>
+</div>
+<div class="terminal-glow-box p-4 rounded border border-terminal-border hover:border-cyber-cyan transition-colors flex items-center gap-2.5">
+<span class="w-1.5 h-1.5 rounded-full bg-cyber-cyan shrink-0"></span>
+<span class="font-bold text-slate-200 tracking-wider">MASTERY ACADEMY</span>
+</div>
+<div class="terminal-glow-box p-4 rounded border border-terminal-border hover:border-cyber-cyan transition-colors flex items-center gap-2.5">
+<span class="w-1.5 h-1.5 rounded-full bg-cyber-cyan shrink-0"></span>
+<span class="font-bold text-slate-200 tracking-wider">200+ NODES VERIFIED</span>
+</div>
+</div>
+</section>
+<!-- 5. Problem vs Cluvex Matrix: Debugging Legacy vs Cyber-OS -->
+<section class="space-y-6">
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch font-mono">
+<!-- Left: Legacy Failure Loop (Red Accent) -->
+<div class="bg-black/60 border border-cyber-danger/30 rounded-xl p-6 sm:p-8 flex flex-col justify-between relative overflow-hidden">
+<div class="absolute -right-8 -top-8 w-32 h-32 bg-cyber-danger/5 rounded-full blur-2xl pointer-events-none"></div>
+<div>
+<div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-cyber-danger/10 border border-cyber-danger/30 text-cyber-danger text-[10px] tracking-widest uppercase mb-4">
+<span>ERR_STACK_LEGACY</span>
+</div>
+<h3 class="font-display text-xl sm:text-2xl font-black text-white uppercase mb-6 tracking-tight">
+            WHY MOST FREELANCERS FAIL ONLINE
+          </h3>
+<div class="space-y-3 font-sans text-sm">
+<div class="bg-slate-900/60 border border-slate-800 p-3.5 rounded flex items-center gap-3">
+<span class="font-mono text-cyber-danger font-black shrink-0">[✕]</span>
+<span class="text-slate-300">Zero playbook on starting an online business from scratch</span>
+</div>
+<div class="bg-slate-900/60 border border-slate-800 p-3.5 rounded flex items-center gap-3">
+<span class="font-mono text-cyber-danger font-black shrink-0">[✕]</span>
+<span class="text-slate-300">Volatile gig income that crashes back to zero every month</span>
+</div>
+<div class="bg-slate-900/60 border border-slate-800 p-3.5 rounded flex items-center gap-3">
+<span class="font-mono text-cyber-danger font-black shrink-0">[✕]</span>
+<span class="text-slate-300">Requires complex dev stacks and continuous software maintenance</span>
+</div>
+<div class="bg-slate-900/60 border border-slate-800 p-3.5 rounded flex items-center gap-3">
+<span class="font-mono text-cyber-danger font-black shrink-0">[✕]</span>
+<span class="text-slate-300">Zero capital to fund multi-lakh engineering builds</span>
+</div>
+<div class="bg-slate-900/60 border border-slate-800 p-3.5 rounded flex items-center gap-3">
+<span class="font-mono text-cyber-danger font-black shrink-0">[✕]</span>
+<span class="text-slate-300">Locked in 9-to-5 job without spare bandwidth for full delivery</span>
+</div>
+</div>
+</div>
+<div class="mt-6 pt-4 border-t border-slate-800/80 font-mono text-[11px] text-slate-500">
+          STATUS: 93% abandonment rate recorded within 60 days on legacy agency models.
+        </div>
+</div>
+<!-- Right: Cluvex Resolved System (Green Accent) -->
+<div class="terminal-green-box rounded-xl p-6 sm:p-8 flex flex-col justify-between relative overflow-hidden">
+<div class="absolute -right-8 -top-8 w-32 h-32 bg-cyber-green/10 rounded-full blur-2xl pointer-events-none"></div>
+<div>
+<div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-cyber-green/20 border border-cyber-green/40 text-cyber-green text-[10px] tracking-widest uppercase mb-4">
+<span>SYS_PATCH_RESOLVED</span>
+</div>
+<h3 class="font-display text-xl sm:text-2xl font-black text-white uppercase mb-6 tracking-tight">
+            CLUVEX AUTOMATES THE ENTIRE STACK
+          </h3>
+<div class="space-y-3 font-sans text-sm">
+<div class="bg-black/70 border border-cyber-green/30 p-3.5 rounded flex items-center gap-3">
+<span class="font-mono text-cyber-green font-black shrink-0">[✓]</span>
+<span class="text-white font-medium">Turnkey, ready-to-sell enterprise AI automation platform</span>
+</div>
+<div class="bg-black/70 border border-cyber-green/30 p-3.5 rounded flex items-center gap-3">
+<span class="font-mono text-cyber-green font-black shrink-0">[✓]</span>
+<span class="text-white font-medium">No prior technical background or coding capabilities needed</span>
+</div>
+<div class="bg-black/70 border border-cyber-green/30 p-3.5 rounded flex items-center gap-3">
+<span class="font-mono text-cyber-green font-black shrink-0">[✓]</span>
+<span class="text-white font-medium">Collect ₹30,000 per client yearly — automatic recurring cashflow</span>
+</div>
+<div class="bg-black/70 border border-cyber-green/30 p-3.5 rounded flex items-center gap-3">
+<span class="font-mono text-cyber-green font-black shrink-0">[✓]</span>
+<span class="text-white font-medium">Complete closing scripts, WhatsApp decks &amp; live escalation team</span>
+</div>
+<div class="bg-black/70 border border-cyber-green/30 p-3.5 rounded flex items-center gap-3">
+<span class="font-mono text-cyber-green font-black shrink-0">[✓]</span>
+<span class="text-white font-medium">200+ nationwide partners operational from residential locations</span>
+</div>
+</div>
+</div>
+<div class="mt-6 pt-4 border-t border-cyber-green/20 flex items-center justify-between font-mono text-[11px]">
+<span class="text-cyber-green uppercase tracking-wider">DEPLOYMENT: IMMEDIATE</span>
+<a class="text-white hover:text-cyber-cyan underline font-bold tracking-widest uppercase flex items-center gap-1" href="#apply">
+            Claim Territory →
+          </a>
+</div>
+</div>
+</div>
+</section>
+<!-- 6. 3-Step Execution Protocol -->
+<section class="space-y-10" id="how-it-works">
+<div class="text-center max-w-xl mx-auto space-y-2">
+<div class="inline-block px-3 py-1 rounded bg-slate-900 border border-cyber-green/40 font-mono text-[11px] text-cyber-green tracking-widest uppercase">
+        3-STEP SEQUENCE TO ₹1 LAKH/MO
+      </div>
+<h2 class="font-display text-2xl sm:text-3xl font-black uppercase text-white tracking-tight">
+        EARNING PROTOCOL FLOW
+      </h2>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-6 font-mono">
+<!-- Step 01 -->
+<div class="terminal-glow-box p-6 rounded-xl border border-terminal-border flex flex-col justify-between hover:border-cyber-cyan transition-all">
+<div>
+<div class="text-4xl font-display font-black text-slate-600 mb-4 tracking-tighter">01//</div>
+<h3 class="font-display text-lg font-black uppercase text-cyber-cyan mb-2">INITIALIZE PARTNER NODE</h3>
+<p class="font-sans text-xs text-slate-300 leading-relaxed">
+            Gain immediate terminal credentials, branded platform instance, sales deck repository, and personalized lead console.
+          </p>
+</div>
+<div class="mt-6 pt-3 border-t border-slate-800 text-[10px] text-slate-400 flex justify-between">
+<span>LATENCY</span>
+<span class="text-cyber-green font-bold">15 MIN SETUP</span>
+</div>
+</div>
+<!-- Step 02 (Active Glow Card) -->
+<div class="terminal-glow-box p-6 rounded-xl border-2 border-cyber-cyan shadow-hud-glow flex flex-col justify-between relative">
+<div class="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-cyber-cyan/20 border border-cyber-cyan text-cyber-cyan text-[9px] uppercase tracking-widest">
+          PRIMARY ENGINE
+        </div>
+<div>
+<div class="text-4xl font-display font-black text-cyber-cyan mb-4 tracking-tighter">02//</div>
+<h3 class="font-display text-lg font-black uppercase text-white mb-2">ENGAGE LOCAL MSMES</h3>
+<p class="font-sans text-xs text-slate-200 leading-relaxed">
+            Execute word-for-word WhatsApp pitches and pre-configured automation templates to seal clinics, retail shops, and services.
+          </p>
+</div>
+<div class="mt-6 pt-3 border-t border-cyber-cyan/30 text-[10px] text-slate-300 flex justify-between">
+<span>TARGET SEGMENTS</span>
+<span class="text-cyber-cyan font-bold">CLINICS, CA, REAL ESTATE</span>
+</div>
+</div>
+<!-- Step 03 -->
+<div class="terminal-glow-box p-6 rounded-xl border border-terminal-border flex flex-col justify-between hover:border-cyber-green transition-all">
+<div>
+<div class="text-4xl font-display font-black text-slate-600 mb-4 tracking-tighter">03//</div>
+<h3 class="font-display text-lg font-black uppercase text-cyber-green mb-2">RETAIN RECURRING YIELD</h3>
+<p class="font-sans text-xs text-slate-300 leading-relaxed">
+            Harvest ₹30,000 to ₹1,00,000/year per account. Continuous, passive renewal infrastructure operated by Cluvex backend nodes.
+          </p>
+</div>
+<div class="mt-6 pt-3 border-t border-slate-800 text-[10px] text-slate-400 flex justify-between">
+<span>DISBURSAL</span>
+<span class="text-cyber-green font-bold">WEEKLY UPI STREAM</span>
+</div>
+</div>
+</div>
+</section>
+<!-- 7. Interactive Earnings & Yield Simulator Console -->
+<section class="terminal-glow-box rounded-xl p-6 sm:p-10 border border-terminal-border shadow-2xl" id="calculator">
+<div class="text-center max-w-xl mx-auto space-y-2 mb-8">
+<div class="inline-block px-3 py-0.5 rounded bg-cyber-green/10 border border-cyber-green/30 font-mono text-[10px] text-cyber-green tracking-widest uppercase">
+        YIELD_SIMULATION_ENGINE
+      </div>
+<h2 class="font-display text-2xl sm:text-3xl font-black uppercase text-white tracking-tight">
+        CALCULATE PREDICTABLE AGENCY APY
+      </h2>
+<p class="font-sans text-xs sm:text-sm text-slate-400">
+        Based on standard partner baseline retainer of ₹30,000/year per client.
+      </p>
+</div>
+<!-- Presets -->
+<div class="flex flex-wrap items-center justify-center gap-2 mb-8 font-mono text-xs">
+<button class="calc-btn px-3 py-1.5 rounded border border-slate-700 bg-slate-900/60 text-slate-300 hover:border-cyber-cyan transition-all" onclick="setClients(3)">
+        [03] Starter
+      </button>
+<button class="calc-btn px-3 py-1.5 rounded border border-slate-700 bg-slate-900/60 text-slate-300 hover:border-cyber-cyan transition-all" onclick="setClients(7)">
+        [07] Part-Time
+      </button>
+<button class="calc-btn active-preset px-3 py-1.5 rounded border border-cyber-green bg-cyber-green/10 text-cyber-green font-bold shadow-neon-green transition-all" onclick="setClients(10)">
+        [10] Scale Target (₹3L/yr)
+      </button>
+<button class="calc-btn px-3 py-1.5 rounded border border-slate-700 bg-slate-900/60 text-slate-300 hover:border-cyber-cyan transition-all" onclick="setClients(25)">
+        [25] Mega Agency
+      </button>
+</div>
+<!-- Interactive Slider -->
+<div class="bg-black/60 border border-slate-800 p-5 rounded-lg mb-8 max-w-2xl mx-auto">
+<div class="flex justify-between items-center mb-3 font-mono text-xs">
+<span class="text-slate-400 uppercase">ACTIVE CLOSED RETAINERS:</span>
+<span class="text-cyber-green font-bold text-base px-2 py-0.5 rounded bg-cyber-green/10 border border-cyber-green/30" id="client-display">
+          10 Clients
+        </span>
+</div>
+<input class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyber-green" id="client-range" max="40" min="1" oninput="updateCalculation(this.value)" type="range" value="10"/>
+<div class="flex justify-between font-mono text-[10px] text-slate-500 mt-2">
+<span>01 CLIENT (BREAK-EVEN)</span>
+<span>20 CLIENTS</span>
+<span>40 CLIENTS (MAX NODE)</span>
+</div>
+</div>
+<!-- Output Telemetry HUD -->
+<div class="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-3xl mx-auto font-mono text-center mb-8">
+<div class="bg-black/50 border border-slate-800 p-4 rounded-lg">
+<div class="text-[10px] uppercase text-slate-400 mb-1">ANNUAL GROSS ANNUITY</div>
+<div class="text-2xl sm:text-3xl font-display font-black text-cyber-cyan" id="yearly-val">₹3,00,000</div>
+<div class="text-[10px] text-slate-500 mt-1 font-sans">Retained YoY Without Re-pitching</div>
+</div>
+<div class="bg-black/70 border border-cyber-green/40 p-4 rounded-lg shadow-neon-green">
+<div class="text-[10px] uppercase text-cyber-green mb-1 font-bold">MONTHLY PASSIVE STREAM</div>
+<div class="text-2xl sm:text-3xl font-display font-black text-white" id="monthly-val">₹25,000</div>
+<div class="text-[10px] text-cyber-green/80 mt-1 font-sans">Direct Automatic Bank Deposit</div>
+</div>
+<div class="bg-black/50 border border-slate-800 p-4 rounded-lg flex flex-col justify-center">
+<div class="text-[10px] uppercase text-slate-400 mb-1">PROFIT COEFFICIENT</div>
+<div class="text-base font-bold text-cyber-green flex items-center justify-center gap-1">
+<span class="material-symbols-outlined text-[16px]">verified</span>
+<span>96.7% NET MARGIN</span>
+</div>
+<div class="text-[10px] text-slate-500 mt-1 font-sans">1 Client Recovers Entire Yearly Cost</div>
+</div>
+</div>
+<div class="text-center">
+<a class="inline-flex items-center gap-2 px-8 py-3.5 rounded font-mono text-xs uppercase tracking-widest font-extrabold bg-cyber-green text-black hover:bg-emerald-300 shadow-neon-green transition-all" href="#apply">
+<span>Lock In Pin-Code &amp; Claim Nodes →</span>
+</a>
+</div>
+</section>
+<!-- 8. What's Inside The Partner License Toolkit (Cyber Arsenal) -->
+<section class="space-y-8" id="toolkit">
+<div class="text-center max-w-xl mx-auto space-y-2">
+<div class="inline-block px-3 py-1 rounded bg-slate-900 border border-cyber-cyan/30 font-mono text-[11px] text-cyber-cyan tracking-widest uppercase">
+        FULL TURNKEY ARSENAL
+      </div>
+<h2 class="font-display text-2xl sm:text-3xl font-black uppercase text-white tracking-tight">
+        ENTERPRISE PACKAGES INCLUDED
+      </h2>
+<p class="font-sans text-xs sm:text-sm text-slate-400">
+        Pre-built and continuously updated on our cloud clusters. You touch zero servers.
+      </p>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
+<!-- Item 1 -->
+<div class="terminal-glow-box p-5 rounded-lg border border-terminal-border flex flex-col justify-between hover:border-cyber-cyan transition-colors">
+<div>
+<div class="w-10 h-10 rounded bg-cyber-cyan/10 border border-cyber-cyan/40 text-cyber-cyan flex items-center justify-center text-xl mb-3">
+<span class="material-symbols-outlined text-[20px]">smart_toy</span>
+</div>
+<h3 class="font-display text-sm font-bold uppercase text-white mb-2">White-Label Cluvex AI Suite</h3>
+<p class="font-sans text-xs text-slate-400 leading-relaxed">
+            WhatsApp conversation engines, voice AI receptionists, and CRM leads dashboard custom-branded to your agency domain.
+          </p>
+</div>
+<div class="mt-4 pt-2 border-t border-slate-800 text-[10px] text-cyber-green">VALUE: ₹1,50,000 / YR</div>
+</div>
+<!-- Item 2 -->
+<div class="terminal-glow-box p-5 rounded-lg border border-terminal-border flex flex-col justify-between hover:border-cyber-cyan transition-colors">
+<div>
+<div class="w-10 h-10 rounded bg-cyber-green/10 border border-cyber-green/40 text-cyber-green flex items-center justify-center text-xl mb-3">
+<span class="material-symbols-outlined text-[20px]">description</span>
+</div>
+<h3 class="font-display text-sm font-bold uppercase text-white mb-2">Turnkey Closing Scripts</h3>
+<p class="font-sans text-xs text-slate-400 leading-relaxed">
+            Copy-paste WhatsApp outreach scripts, interactive pitch calculators, objection rebuttals, and localized proposal PDFs.
+          </p>
+</div>
+<div class="mt-4 pt-2 border-t border-slate-800 text-[10px] text-cyber-green">VALUE: ₹45,000</div>
+</div>
+<!-- Item 3 -->
+<div class="terminal-glow-box p-5 rounded-lg border border-terminal-border flex flex-col justify-between hover:border-cyber-cyan transition-colors">
+<div>
+<div class="w-10 h-10 rounded bg-cyber-amber/10 border border-cyber-amber/40 text-cyber-amber flex items-center justify-center text-xl mb-3">
+<span class="material-symbols-outlined text-[20px]">school</span>
+</div>
+<h3 class="font-display text-sm font-bold uppercase text-white mb-2">14-Day Mastery Academy</h3>
+<p class="font-sans text-xs text-slate-400 leading-relaxed">
+            Bite-sized video curriculum, weekly live command briefings, and private direct negotiation support via Slack channels.
+          </p>
+</div>
+<div class="mt-4 pt-2 border-t border-slate-800 text-[10px] text-cyber-green">VALUE: ₹60,000</div>
+</div>
+<!-- Item 4 -->
+<div class="terminal-glow-box p-5 rounded-lg border border-terminal-border flex flex-col justify-between hover:border-cyber-cyan transition-colors">
+<div>
+<div class="w-10 h-10 rounded bg-slate-800 border border-slate-600 text-slate-200 flex items-center justify-center text-xl mb-3">
+<span class="material-symbols-outlined text-[20px]">gavel</span>
+</div>
+<h3 class="font-display text-sm font-bold uppercase text-white mb-2">Legal Contracts &amp; GST Invoicing</h3>
+<p class="font-sans text-xs text-slate-400 leading-relaxed">
+            Pre-approved client contracts, automatic SLA generator, client onboarding checklist, and tax-ready GST billing templates.
+          </p>
+</div>
+<div class="mt-4 pt-2 border-t border-slate-800 text-[10px] text-cyber-green">VALUE: ₹25,000</div>
+</div>
+</div>
+</section>
+<!-- 9. Partner Dossiers & Activity Logs -->
+<section class="space-y-8" id="dossiers">
+<div class="text-center max-w-xl mx-auto space-y-2">
+<div class="inline-block px-3 py-1 rounded bg-slate-900 border border-cyber-green/40 font-mono text-[11px] text-cyber-green tracking-widest uppercase">
+        FIELD DOSSIERS // PROOF OF LOGS
+      </div>
+<h2 class="font-display text-2xl sm:text-3xl font-black uppercase text-white tracking-tight">
+        LIVE PARTNER TELEMETRY
+      </h2>
+<p class="font-sans text-xs sm:text-sm text-slate-400">
+        Reports logged across Tier 1, 2, and 3 Indian territories.
+      </p>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-6 font-mono">
+<!-- Dossier 1 -->
+<div class="terminal-glow-box p-5 rounded-xl border border-terminal-border flex flex-col justify-between">
+<div>
+<div class="flex items-center gap-3 mb-4">
+<img class="w-12 h-12 rounded border border-cyber-cyan/50 object-cover" data-alt="Portrait photo of smiling Indian male partner Rajesh Deshmukh" src="https://lh3.googleusercontent.com/aida-public/AB6AXuADSZ6HshZpXGHF-RdsK46mfKefeeeAIhC_jBxXddQ4X46UPmaecM3Zj8Anz7hsbQqLKM31znivjJOGZkLjx7EV1viW0M7qw52weKuPQ_OePuvZQCX0EZNHeCN6y9hkeXN10MLW10GgFPYIYAe6pprkkTajNEHdfBU6oVhmkA_OPvNctjA7f_5R-D5v_xZxdFT7juAOYr2Xq8iZs-jn0cLiSFFrYyzxo3oq8y91iOnW"/>
+<div>
+<h4 class="font-display font-bold text-white text-sm">Rajesh Deshmukh</h4>
+<p class="text-[10px] text-slate-400 uppercase">NODE: PUNE, MH • 6 MO LOG</p>
+</div>
+</div>
+<div class="bg-black/60 border border-cyber-green/30 text-cyber-green text-[10px] px-2 py-1 rounded inline-block font-bold mb-3">
+            ₹1,80,000 / YEAR YIELD (6 CLIENTS)
+          </div>
+<p class="font-sans text-xs text-slate-300 leading-relaxed">
+            "Former IT support analyst. Used the dental clinic automation script to close 3 clinics in Kothrud within my first 3 weeks. They pay ₹30k/yr without hesitation."
+          </p>
+</div>
+<div class="mt-4 pt-2 border-t border-slate-800 text-[10px] text-cyber-cyan">
+          VERIFIED OPERATOR #PN-104
+        </div>
+</div>
+<!-- Dossier 2 -->
+<div class="terminal-glow-box p-5 rounded-xl border border-terminal-border flex flex-col justify-between">
+<div>
+<div class="flex items-center gap-3 mb-4">
+<img class="w-12 h-12 rounded border border-cyber-cyan/50 object-cover" data-alt="Portrait photo of businesswoman Neha Somani" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDySwHcZvkraL_KiQRi996MFxNpfBGqFgXDK0s54wHcFEMCHpHguY_LFB4ZvP6ponOfOX_65H281lV9wETQlA8MET8vUw4ruThni2ORtznvfxkNEahOH4hc-aARfo4avpRii0rcXqFdGKztYqwO8eNlddYmm3WXNAdTRycBG2sWZS2POBDRnkJZAgMAQUgNT0c3S8NufTdDgL-QfI1mKl1mLMD1Zzzwp6b8GN_VRU6D"/>
+<div>
+<h4 class="font-display font-bold text-white text-sm">Neha Somani</h4>
+<p class="text-[10px] text-slate-400 uppercase">NODE: BENGALURU, KA • 9 MO LOG</p>
+</div>
+</div>
+<div class="bg-black/60 border border-cyber-green/30 text-cyber-green text-[10px] px-2 py-1 rounded inline-block font-bold mb-3">
+            ₹4,20,000 / YEAR YIELD (14 CLIENTS)
+          </div>
+<p class="font-sans text-xs text-slate-300 leading-relaxed">
+            "The retention loop is unbreakable. Since Cluvex handles all WhatsApp queries and captures incoming leads for retail shops, cancellation is practically zero."
+          </p>
+</div>
+<div class="mt-4 pt-2 border-t border-slate-800 text-[10px] text-cyber-cyan">
+          VERIFIED OPERATOR #BLR-219
+        </div>
+</div>
+<!-- Dossier 3 -->
+<div class="terminal-glow-box p-5 rounded-xl border border-terminal-border flex flex-col justify-between">
+<div>
+<div class="flex items-center gap-3 mb-4">
+<img class="w-12 h-12 rounded border border-cyber-cyan/50 object-cover" data-alt="Portrait photo of Indian digital agency owner Amit Khandelwal" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDqZgX44NDg77fEDfwoupj_sRU2e-ZSe23THaskL0iktg1DgjZIEwiwIx7q75QBhTATVEnN3FjPK8l_XwHFyfnIbUN3WrEJs3FxHDMEXKWa2By5_d-7rSrVZL-TMGzxI2SCvMwzOyCHMwKICDLdmtsV85qUhAm6NdDqi4Pc9R6CX0WAhk4hC3eyI6iKm2xWkXpPVdAAgya13hoAqc7bcNJjqxJUGeGsFvYZaSnjzWf5"/>
+<div>
+<h4 class="font-display font-bold text-white text-sm">Amit Khandelwal</h4>
+<p class="text-[10px] text-slate-400 uppercase">NODE: JAIPUR, RJ • 4 MO LOG</p>
+</div>
+</div>
+<div class="bg-black/60 border border-cyber-green/30 text-cyber-green text-[10px] px-2 py-1 rounded inline-block font-bold mb-3">
+            ₹2,10,000 / YEAR YIELD (7 CLIENTS)
+          </div>
+<p class="font-sans text-xs text-slate-300 leading-relaxed">
+            "Zero outbound cold calling. Deployed the exact WhatsApp template to coaching academies and real estate agents. Closed 7 accounts fully from my apartment."
+          </p>
+</div>
+<div class="mt-4 pt-2 border-t border-slate-800 text-[10px] text-cyber-cyan">
+          VERIFIED OPERATOR #JPR-077
+        </div>
+</div>
+</div>
+</section>
+<!-- 10. FAQ: Protocol Documentation Accordions -->
+<section class="space-y-6 max-w-3xl mx-auto" id="faq">
+<div class="text-center space-y-2 mb-8">
+<div class="inline-block px-3 py-0.5 rounded bg-slate-900 border border-slate-700 font-mono text-[10px] text-cyber-cyan tracking-widest uppercase">
+        KNOWLEDGE_BASE // PROTOCOL_DOCS
+      </div>
+<h2 class="font-display text-2xl sm:text-3xl font-black uppercase text-white tracking-tight">
+        FREQUENTLY QUERIED COMMANDS
+      </h2>
+</div>
+<div class="space-y-3 font-mono text-xs">
+<details class="terminal-glow-box p-4 rounded-lg border border-slate-800 open:border-cyber-cyan transition-colors" open="">
+<summary class="flex justify-between items-center text-white font-bold cursor-pointer list-none">
+<span class="text-sm">What if I have never done sales or marketing before?</span>
+<span class="material-symbols-outlined text-cyber-cyan transition-transform group-open:rotate-180">expand_more</span>
+</summary>
+<div class="mt-3 text-slate-400 font-sans text-xs border-t border-slate-800/80 pt-3 leading-relaxed">
+          Zero prior experience required. You receive word-for-word conversation templates, video walkthroughs, and an automated presentation deck you can share on WhatsApp. If a prospect asks advanced questions, our partner engineering desk hops on live chat to assist you with closing.
+        </div>
+</details>
+<details class="terminal-glow-box p-4 rounded-lg border border-slate-800 open:border-cyber-cyan transition-colors">
+<summary class="flex justify-between items-center text-white font-bold cursor-pointer list-none">
+<span class="text-sm">How much time per week is required?</span>
+<span class="material-symbols-outlined text-cyber-cyan transition-transform group-open:rotate-180">expand_more</span>
+</summary>
+<div class="mt-3 text-slate-400 font-sans text-xs border-t border-slate-800/80 pt-3 leading-relaxed">
+          Most partners maintain their full-time jobs and commit 5 to 8 hours per week, typically during evenings or weekends. Because the Cluvex AI platform automatically executes client onboarding, zero software maintenance hours are demanded from you.
+        </div>
+</details>
+<details class="terminal-glow-box p-4 rounded-lg border border-slate-800 open:border-cyber-cyan transition-colors">
+<summary class="flex justify-between items-center text-white font-bold cursor-pointer list-none">
+<span class="text-sm">Are there territory restrictions?</span>
+<span class="material-symbols-outlined text-cyber-cyan transition-transform group-open:rotate-180">expand_more</span>
+</summary>
+<div class="mt-3 text-slate-400 font-sans text-xs border-t border-slate-800/80 pt-3 leading-relaxed">
+          Yes. To prevent market saturation, we cap licenses per pin-code and city tier. Tier 1 cities are limited to 15 partners; Tier 2 and Tier 3 cities are capped at 3–5 partners each. Once your area quota fills, admission is permanently closed for that calendar year.
+        </div>
+</details>
+<details class="terminal-glow-box p-4 rounded-lg border border-slate-800 open:border-cyber-cyan transition-colors">
+<summary class="flex justify-between items-center text-white font-bold cursor-pointer list-none">
+<span class="text-sm">How do client payments and commissions work?</span>
+<span class="material-symbols-outlined text-cyber-cyan transition-transform group-open:rotate-180">expand_more</span>
+</summary>
+<div class="mt-3 text-slate-400 font-sans text-xs border-t border-slate-800/80 pt-3 leading-relaxed">
+          Clients pay you directly into your bank or UPI account using our pre-built invoicing portal. You retain 100% of your retail margin above the low Cluvex wholesale license tier. Payouts are instant and hassle-free.
+        </div>
+</details>
+</div>
+</section>
+<!-- 11. Final High-Tech Terminal Command Banner -->
+<section class="terminal-glow-box p-8 sm:p-14 rounded-2xl border-2 border-cyber-cyan shadow-hud-glow text-center relative overflow-hidden" id="apply">
+<div class="absolute inset-0 crt-grid opacity-30 pointer-events-none"></div>
+<div class="relative z-10 max-w-2xl mx-auto space-y-6">
+<div class="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-cyber-green/10 border border-cyber-green/40 text-cyber-green text-[10px] font-mono tracking-widest uppercase">
+<span class="w-1.5 h-1.5 rounded-full bg-cyber-green animate-pulse"></span>
+        FINAL TERRITORY INTAKE FOR CURRENT BATCH
+      </div>
+<h2 class="font-display text-3xl sm:text-4xl md:text-5xl font-black uppercase text-white tracking-tight leading-tight">
+        BOOT YOUR RECURRING AI BUSINESS THIS WEEKEND
+      </h2>
+<p class="font-sans text-sm sm:text-base text-slate-300 leading-relaxed">
+        Join 200+ partners who replaced their 9-to-5 anxieties with predictable, automated yearly client contracts.
+      </p>
+<div class="flex flex-col sm:flex-row items-center justify-center gap-4">
+<a class="w-full sm:w-auto px-8 py-4 rounded font-mono text-xs uppercase tracking-widest font-extrabold bg-cyber-green text-black hover:bg-emerald-300 shadow-neon-green flex items-center justify-center gap-2 transition-all transform hover:-translate-y-0.5" href="#register">
+<span>Authorize Partner Terminal [Instant Access] →</span>
+</a>
+</div>
+<div class="flex flex-wrap items-center justify-center gap-4 sm:gap-6 font-mono text-[10px] text-slate-400 uppercase">
+<span class="text-cyber-green">✓ INSTANT DASHBOARD ACCESS</span>
+<span class="text-cyber-cyan">✓ 14-DAY REFUND GUARANTEE</span>
+<span class="text-slate-300">✓ ZERO ROYALTIES</span>
+</div>
+</div>
+</section>
+</main>
+<!-- 12. Cyber Matrix Footer -->
+<footer class="border-t border-terminal-border bg-black/90 py-12 px-6 lg:px-12 font-mono text-xs text-slate-400">
+<div class="max-w-6xl mx-auto space-y-10">
+<div class="grid grid-cols-1 md:grid-cols-12 gap-8 pb-8 border-b border-slate-900">
+<!-- Brand Log -->
+<div class="md:col-span-5 space-y-3">
+<div class="flex items-center gap-2.5">
+<div class="w-6 h-6 bg-cyber-cyan/20 border border-cyber-cyan text-cyber-cyan flex items-center justify-center font-bold text-xs rounded">C</div>
+<span class="font-display font-black text-white text-base tracking-widest">CLUVEX // OS</span>
+</div>
+<p class="font-sans text-xs text-slate-400 max-w-sm leading-relaxed">
+          Cluvex Technologies India is the premier turnkey AI business distribution infrastructure, powering independent agency owners across 45+ cities nationwide.
+        </p>
+<div class="inline-flex items-center gap-2 text-[10px] text-cyber-green bg-cyber-green/5 border border-cyber-green/20 px-2 py-0.5 rounded">
+<span class="w-1.5 h-1.5 rounded-full bg-cyber-green animate-ping"></span>
+          NETWORK ONLINE: 200+ ACTIVE NODES
+        </div>
+</div>
+<!-- Quick Commands -->
+<div class="md:col-span-3 space-y-2">
+<h5 class="text-white font-bold uppercase tracking-wider text-[11px]">System Route</h5>
+<ul class="space-y-1 text-slate-400">
+<li><a class="hover:text-cyber-cyan transition-colors" href="#why-cluvex">System Specs</a></li>
+<li><a class="hover:text-cyber-cyan transition-colors" href="#how-it-works">Flow Sequence</a></li>
+<li><a class="hover:text-cyber-cyan transition-colors" href="#calculator">Yield Simulator</a></li>
+<li><a class="hover:text-cyber-cyan transition-colors" href="#toolkit">Command Stack</a></li>
+<li><a class="hover:text-cyber-cyan transition-colors" href="#faq">Docs &amp; FAQ</a></li>
+</ul>
+</div>
+<!-- Legal / Protocol -->
+<div class="md:col-span-4 space-y-2">
+<h5 class="text-white font-bold uppercase tracking-wider text-[11px]">Protocol &amp; Legal</h5>
+<ul class="space-y-1 text-slate-400">
+<li><a class="hover:text-cyber-cyan transition-colors" href="#terms">Partner Terms</a></li>
+<li><a class="hover:text-cyber-cyan transition-colors" href="#privacy">Privacy Protocol</a></li>
+<li><a class="hover:text-cyber-cyan transition-colors" href="#disclaimer">Earnings Disclaimer</a></li>
+<li><a class="hover:text-cyber-cyan transition-colors" href="#support">Command Desk</a></li>
+<li><a class="text-cyber-green underline hover:text-white transition-colors" href="#consultation">Schedule Node Briefing</a></li>
+</ul>
+</div>
+</div>
+<div class="flex flex-col md:flex-row items-center justify-between text-[11px] text-slate-500 gap-2">
+<p>© 2025 Cluvex Technologies India. All rights reserved. Deployed for ambitious digital agency founders.</p>
+<p class="text-slate-400 uppercase">CLUSTER: CYBER CITY, GURUGRAM &amp; INDIRANAGAR, BENGALURU</p>
+</div>
+</div>
+</footer>
+<!-- Interactive Calculator Logic -->
+<script>
+  function updateCalculation(val) {
+    const clients = parseInt(val, 10);
+    const display = document.getElementById('client-display');
+    const yearlyVal = document.getElementById('yearly-val');
+    const monthlyVal = document.getElementById('monthly-val');
+    const range = document.getElementById('client-range');
+
+    if (display) display.innerText = clients + (clients === 1 ? ' Client' : ' Clients');
+    if (range) range.value = clients;
+
+    const yearlyGross = clients * 30000;
+    const monthlyPassive = Math.round(yearlyGross / 12);
+
+    if (yearlyVal) yearlyVal.innerText = '₹' + Number(yearlyGross).toLocaleString('en-IN');
+    if (monthlyVal) monthlyVal.innerText = '₹' + Number(monthlyPassive).toLocaleString('en-IN');
+
+    // Reset button states
+    const buttons = document.querySelectorAll('.calc-btn');
+    buttons.forEach(btn => {
+      btn.classList.remove('border-cyber-green', 'bg-cyber-green/10', 'text-cyber-green', 'font-bold', 'shadow-neon-green');
+      btn.classList.add('border-slate-700', 'bg-slate-900/60', 'text-slate-300');
+    });
+  }
+
+  function setClients(count) {
+    updateCalculation(count);
+    if (event && event.target) {
+      const target = event.target.closest('.calc-btn');
+      if (target) {
+        target.classList.add('border-cyber-green', 'bg-cyber-green/10', 'text-cyber-green', 'font-bold', 'shadow-neon-green');
+        target.classList.remove('border-slate-700', 'bg-slate-900/60', 'text-slate-300');
+      }
+    }
+  }
+</script>
+</body></html>

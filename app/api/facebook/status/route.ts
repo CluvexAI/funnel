@@ -12,7 +12,7 @@ export async function GET(): Promise<Response> {
   // Always reflect the current token state — never prerendered (cacheComponents).
   await connection();
   const cfg = getConfig();
-  const record = getRecord(currentUserId());
+  const record = getRecord((await currentUserId()));
   const gate = deriveGateStatus(record ? toPublic(record) : null, Date.now(), cfg.reauthWindowMinutes);
 
   const required = ["ads_management", "ads_read"];

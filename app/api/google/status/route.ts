@@ -13,7 +13,7 @@ export async function GET(): Promise<Response> {
   // Always reflect the current token state — never prerendered (cacheComponents).
   await connection();
   const cfg = getConfig();
-  const record = getRecord(currentUserId());
+  const record = getRecord((await currentUserId()));
   const gate = deriveGoogleStatus(record ? toPublic(record) : null, Date.now());
 
   const granted = record?.scopes ?? [];

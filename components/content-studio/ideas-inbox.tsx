@@ -13,6 +13,7 @@ const PLATFORM_LABEL: Record<string, string> = {
   facebook: "FB",
   instagram: "IG",
   gbp: "GBP",
+  linkedin: "LI",
 };
 
 export function IdeasInbox({
@@ -115,7 +116,7 @@ export function IdeasInbox({
               <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
                 <span className="badge badge-neutral">{idea.lens.replace(/_/g, " ")}</span>
                 <span className="badge badge-neutral">{idea.formatSuggestion}</span>
-                {["facebook", "instagram", "gbp"].map((p) => (
+                {["facebook", "instagram", "gbp", "linkedin"].map((p) => (
                   <button
                     key={p}
                     className={`badge ${platforms.includes(p as never) ? "badge-accent" : "badge-neutral"}`}
@@ -132,7 +133,7 @@ export function IdeasInbox({
                   <ul style={{ paddingLeft: "1rem", margin: "0.3rem 0 0" }}>
                     {idea.sourceUrls.map((u, i) => (
                       <li key={i}>
-                        <a href={u} target="_blank" rel="noreferrer" style={{ color: "#3B82F6" }}>
+                        <a href={u} target="_blank" rel="noreferrer" style={{ color: "var(--blue-500)" }}>
                           {u.slice(0, 70)}
                         </a>
                       </li>

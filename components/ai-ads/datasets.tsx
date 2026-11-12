@@ -50,7 +50,7 @@ const td: React.CSSProperties = {
   padding: "0.65rem 0.65rem",
   fontSize: "0.75rem",
   color: "var(--text-secondary)",
-  borderBottom: "1px solid rgba(255,255,255,0.05)",
+  borderBottom: "1px solid color-mix(in srgb, var(--white) 5%, transparent)",
   whiteSpace: "nowrap",
 };
 
@@ -226,7 +226,7 @@ export function DatasetsView() {
         </div>
 
         {error ? (
-          <div style={{ fontSize: "0.76rem", color: "#F87171", padding: "0.75rem 0" }}>{error}</div>
+          <div style={{ fontSize: "0.76rem", color: "var(--red-400)", padding: "0.75rem 0" }}>{error}</div>
         ) : rows == null ? (
           <div style={{ fontSize: "0.76rem", color: "var(--text-muted)", padding: "0.75rem 0" }}>Loading datasets from Facebook…</div>
         ) : !filtered.length ? (

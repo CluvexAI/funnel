@@ -1,17 +1,40 @@
 "use client";
 
+import { remoteKey } from "@/lib/sync/remote-key";
 import { useEffect, useRef, useState } from "react";
 import { can, markAlertsRead, setOrgAgentPause, useCrm } from "@/components/pipeline/store";
 import { deniedReason, roleOf } from "@/components/pipeline/permissions";
 import { timeAgo, toast } from "@/components/pipeline/ui";
+import { CalendarSettingsPanel } from "@/components/booking/settings-panel";
+import { DEFAULT_BRAND, readBrand, saveBrand, brandKey } from "@/lib/sync/brand";
+import { cleanPhone, validPhone } from "@/lib/ai-audit/contact";
+import { GatewayConnections, PaymentsHub } from "@/components/payments/settings";
 
 const LOGO_KEY = "cluvex:branding-logo";
+// Stored in InsForge (see lib/sync/remote-key.ts); the old localStorage key is read once to migrate it up.
+const logoKey = remoteKey("agency-logo", LOGO_KEY);
+
+// Browser extensions (e.g. ColorPick Eyedropper) inject nodes next to <input type="color"> before React hydrates,
+// which causes a hydration mismatch. Render the real input only after mount; until then an identical-size swatch.
+function ClientOnlyColorInput() {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const box: React.CSSProperties = { width: "2.5rem", height: "2.5rem", borderRadius: "50%", border: "none", flexShrink: 0 };
+  if (!mounted) return <span aria-hidden="true" style={{ ...box, display: "inline-block", background: "var(--accent)" }} />;
+  return <input type="color" defaultValue="#EC4899" style={{ ...box, cursor: "pointer" }} id="primary-color-input" aria-label="Primary accent color" />;
+}
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState("branding");
   const tabs = ["Branding", "Integrations", "AI Agents", "Lead Scoring", "Payments", "Calendar"];
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [brandName, setBrandName] = useState(DEFAULT_BRAND.name);
+  const [brandSlug, setBrandSlug] = useState(DEFAULT_BRAND.slug);
+  const [brandPerson, setBrandPerson] = useState("");
+  const [brandPhone, setBrandPhone] = useState("");
+  const [brandWhatsapp, setBrandWhatsapp] = useState("");
+  const brandEdited = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const db = useCrm();
   const orgPause = db.orgAgentPause;
@@ -20,14 +43,53 @@ export default function SettingsPage() {
   const unread = db.alerts.filter((a) => !a.read);
 
   useEffect(() => {
+    const h = window.location.hash.slice(1).toLowerCase();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- deep link: /settings#calendar
+    if (["branding", "integrations", "ai agents", "lead scoring", "payments", "calendar"].includes(decodeURIComponent(h))) setActiveTab(decodeURIComponent(h));
+  }, []);
+
+  useEffect(() => {
     try {
       /* eslint-disable react-hooks/set-state-in-effect -- syncing from localStorage */
-      setLogoUrl(localStorage.getItem(LOGO_KEY));
+      setLogoUrl(logoKey.get());
       /* eslint-enable react-hooks/set-state-in-effect */
     } catch {
       /* storage unavailable */
     }
+    // Pick up the saved logo once it arrives from the server, or when it changes on another device.
+    return logoKey.subscribe(() => setLogoUrl(logoKey.get()));
   }, []);
+
+  useEffect(() => {
+    const load = () => {
+      if (brandEdited.current) return; // never overwrite what the person is typing
+      const b = readBrand();
+      setBrandName(b.name);
+      setBrandSlug(b.slug);
+      setBrandPerson(b.contactPerson);
+      setBrandPhone(b.phone);
+      setBrandWhatsapp(b.whatsapp);
+    };
+    load();
+    return brandKey.subscribe(load);
+  }, []);
+
+  const saveBranding = () => {
+    const name = brandName.trim();
+    const slug = brandSlug.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+    if (!name) { toast("Brand name can't be empty.", "error"); return; }
+    if (!slug) { toast("Enter a domain slug (letters, numbers, dashes).", "error"); return; }
+    const phone = cleanPhone(brandPhone), whatsapp = cleanPhone(brandWhatsapp);
+    if (phone && !validPhone(phone)) { toast("Enter a valid phone number (8 to 15 digits).", "error"); return; }
+    if (whatsapp && !validPhone(whatsapp)) { toast("Enter a valid WhatsApp number (8 to 15 digits).", "error"); return; }
+    saveBrand({ name: name.slice(0, 60), slug: slug.slice(0, 40), contactPerson: brandPerson.trim().slice(0, 60), phone, whatsapp });
+    setBrandPhone(phone);
+    setBrandWhatsapp(whatsapp);
+    setBrandName(name.slice(0, 60));
+    setBrandSlug(slug.slice(0, 40));
+    brandEdited.current = false;
+    toast("Branding saved", "success");
+  };
 
   const applyFile = (file: File | undefined | null) => {
     if (!file) return;
@@ -43,29 +105,20 @@ export default function SettingsPage() {
     reader.onload = () => {
       const dataUrl = String(reader.result || "");
       setLogoUrl(dataUrl);
-      try {
-        localStorage.setItem(LOGO_KEY, dataUrl);
-        toast("Logo updated", "success");
-      } catch {
-        toast("Logo is too large to save in this browser.", "error");
-      }
+      logoKey.set(dataUrl);
+      toast("Logo updated", "success");
     };
     reader.readAsDataURL(file);
   };
 
   const removeLogo = () => {
     setLogoUrl(null);
-    try {
-      localStorage.removeItem(LOGO_KEY);
-    } catch {
-      /* ignore */
-    }
+    logoKey.set(null);
     if (fileRef.current) fileRef.current.value = "";
     toast("Logo removed", "info");
   };
 
   const paymentGateways = [
-    { name: "PayPal", icon: "🅿️", connected: false },
     { name: "Authorize.Net", icon: "🔐", connected: false },
     { name: "Adyen", icon: "💳", connected: false },
     { name: "Cybersource", icon: "🌐", connected: false },
@@ -96,7 +149,7 @@ export default function SettingsPage() {
           <h2 style={{ fontSize: "0.9375rem", fontWeight: 700, marginBottom: "1.25rem" }}>White-label Branding</h2>
           <div style={{ marginBottom: "1rem" }}>
             <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", marginBottom: "0.375rem" }}>Brand Name</label>
-            <input className="input" defaultValue="Cluvex Digital Solutions" id="brand-name-input" />
+            <input className="input" value={brandName} maxLength={60} onChange={(e) => { brandEdited.current = true; setBrandName(e.target.value); }} id="brand-name-input" />
           </div>
           <div style={{ marginBottom: "1rem" }}>
             <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", marginBottom: "0.375rem" }}>
@@ -163,7 +216,7 @@ export default function SettingsPage() {
                       type="button"
                       id="logo-remove-btn"
                       className="btn-ghost"
-                      style={{ fontSize: "0.75rem", color: "#F43F5E" }}
+                      style={{ fontSize: "0.75rem", color: "var(--rose-500)" }}
                       onClick={removeLogo}
                     >
                       Remove
@@ -187,35 +240,46 @@ export default function SettingsPage() {
           <div style={{ marginBottom: "1.25rem" }}>
             <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", marginBottom: "0.375rem" }}>Primary accent color</label>
             <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-              <input type="color" defaultValue="#EC4899" style={{ width: "2.5rem", height: "2.5rem", borderRadius: "50%", border: "none", cursor: "pointer" }} id="primary-color-input" />
-              <input className="input" defaultValue="#EC4899" style={{ flex: 1 }} id="primary-color-hex" />
+              <ClientOnlyColorInput />
+              <input className="input" defaultValue="var(--accent)" style={{ flex: 1 }} id="primary-color-hex" />
             </div>
           </div>
           <div style={{ marginBottom: "1.25rem" }}>
             <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", marginBottom: "0.375rem" }}>Custom domain slug</label>
-            <input className="input" defaultValue="cluvexdigital" id="domain-slug-input" />
-            <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "0.25rem" }}>Public pages will be at cluvexdigital.in/f/…</p>
+            <input className="input" value={brandSlug} maxLength={40} onChange={(e) => { brandEdited.current = true; setBrandSlug(e.target.value); }} id="domain-slug-input" />
+            <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "0.25rem" }}>Public pages will be at {brandSlug || "your-slug"}.in/f/…</p>
           </div>
-          <button className="btn-primary" style={{ fontSize: "0.875rem" }} id="save-branding-btn">Save Branding</button>
+          <div style={{ marginBottom: "1.25rem", paddingTop: "1rem", borderTop: "1px solid var(--border)" }}>
+            <h3 style={{ fontSize: "0.85rem", fontWeight: 700, margin: "0 0 0.25rem" }}>Contact details on AI Audit reports</h3>
+            <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", margin: "0 0 0.75rem" }}>Printed at the end of every report, with Chat on WhatsApp and Call buttons, so the business owner can reach you. The brand name above is the company name.</p>
+            <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", marginBottom: "0.375rem" }} htmlFor="contact-person-input">Contact person</label>
+            <input className="input" value={brandPerson} maxLength={60} onChange={(e) => { brandEdited.current = true; setBrandPerson(e.target.value); }} id="contact-person-input" />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem", marginTop: "0.75rem" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", marginBottom: "0.375rem" }} htmlFor="contact-whatsapp-input">WhatsApp number</label>
+                <input className="input" inputMode="tel" placeholder="e.g. 98310 12129" value={brandWhatsapp} maxLength={24} onChange={(e) => { brandEdited.current = true; setBrandWhatsapp(e.target.value); }} id="contact-whatsapp-input" />
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", marginBottom: "0.375rem" }} htmlFor="contact-phone-input">Phone number</label>
+                <input className="input" inputMode="tel" placeholder="e.g. 98310 12129" value={brandPhone} maxLength={24} onChange={(e) => { brandEdited.current = true; setBrandPhone(e.target.value); }} id="contact-phone-input" />
+              </div>
+            </div>
+            <p style={{ fontSize: "0.68rem", color: "var(--text-muted)", margin: "0.4rem 0 0" }}>Indian numbers without a country code get +91.</p>
+          </div>
+          <button className="btn-primary" style={{ fontSize: "0.875rem" }} id="save-branding-btn" onClick={saveBranding}>Save Branding</button>
         </div>
       )}
 
       {activeTab === "integrations" && (
-        <div className="animate-fade-up">
-          <h2 style={{ fontSize: "0.9375rem", fontWeight: 700, marginBottom: "1rem" }}>Payment Gateways</h2>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "1rem" }}>
-            {paymentGateways.map((g, i) => (
-              <div key={g.name} className={`card animate-delay-${(i + 1) * 100}`} style={{ display: "flex", alignItems: "center", gap: "0.875rem" }}>
-                <span style={{ fontSize: "1.5rem" }}>{g.icon}</span>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 600, fontSize: "0.85rem" }}>{g.name}</div>
-                  <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Not connected</div>
-                </div>
-                <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.3rem 0.625rem" }} id={`connect-${g.name.toLowerCase().replace(".", "").replace(" ", "-")}`}>
-                  Connect
-                </button>
-              </div>
-            ))}
+        <div className="animate-fade-up" style={{ display: "grid", gap: "1.25rem" }}>
+          <GatewayConnections />
+          <div style={{ maxWidth: 760 }}>
+            <h2 style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--text-muted)", marginBottom: "0.5rem" }}>More gateways — coming soon</h2>
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              {paymentGateways.map((g) => (
+                <span key={g.name} className="badge" style={{ fontSize: "0.72rem", opacity: 0.7 }}>{g.icon} {g.name}</span>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -225,8 +289,8 @@ export default function SettingsPage() {
           <h2 style={{ fontSize: "0.9375rem", fontWeight: 700, marginBottom: "0.75rem" }}>AI agent master switch</h2>
           <div
             style={{
-              border: `1px solid ${orgPause ? "rgba(244,63,94,0.4)" : "rgba(16,185,129,0.35)"}`,
-              background: orgPause ? "rgba(244,63,94,0.08)" : "rgba(16,185,129,0.07)",
+              border: `1px solid ${orgPause ? "color-mix(in srgb, var(--rose-500) 40%, transparent)" : "color-mix(in srgb, var(--emerald-500) 35%, transparent)"}`,
+              background: orgPause ? "color-mix(in srgb, var(--rose-500) 8%, transparent)" : "color-mix(in srgb, var(--emerald-500) 7%, transparent)",
               borderRadius: "var(--radius-md, 12px)",
               padding: "0.875rem",
               marginBottom: "1.25rem",
@@ -313,8 +377,8 @@ export default function SettingsPage() {
                       display: "flex",
                       gap: "0.5rem",
                       alignItems: "baseline",
-                      border: `1px solid ${a.read ? "var(--border)" : a.severity === "critical" ? "rgba(244,63,94,0.4)" : "rgba(245,158,11,0.4)"}`,
-                      background: a.read ? "transparent" : a.severity === "critical" ? "rgba(244,63,94,0.07)" : "rgba(245,158,11,0.07)",
+                      border: `1px solid ${a.read ? "var(--border)" : a.severity === "critical" ? "color-mix(in srgb, var(--rose-500) 40%, transparent)" : "color-mix(in srgb, var(--amber-500) 40%, transparent)"}`,
+                      background: a.read ? "transparent" : a.severity === "critical" ? "color-mix(in srgb, var(--rose-500) 7%, transparent)" : "color-mix(in srgb, var(--amber-500) 7%, transparent)",
                       borderRadius: "var(--radius-md)",
                       padding: "0.5rem 0.6rem",
                       opacity: a.read ? 0.65 : 1,
@@ -362,50 +426,9 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {activeTab === "payments" && (
-        <div className="card animate-fade-up" style={{ maxWidth: "540px" }}>
-          <h2 style={{ fontSize: "0.9375rem", fontWeight: 700, marginBottom: "1rem" }}>Billing Settings</h2>
-          <div
-            style={{
-              background: "rgba(239,68,68,0.08)",
-              border: "1px solid rgba(239,68,68,0.25)",
-              borderRadius: "var(--radius-md)",
-              padding: "0.875rem",
-              fontSize: "0.8rem",
-              color: "#FCA5A5",
-              marginBottom: "1.25rem",
-            }}
-          >
-            ⚠ You don&apos;t have any billing integrations enabled yet. Connect a gateway in Integrations first.
-          </div>
-          <div style={{ marginBottom: "1rem" }}>
-            <label style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", display: "block", marginBottom: "0.5rem" }}>Cancel plan refund policy</label>
-            {["No Refund", "Prorated Refund", "Full Refund"].map((opt) => (
-              <label key={opt} style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.375rem", fontSize: "0.8rem", cursor: "pointer" }}>
-                <input type="radio" name="refund-policy" value={opt.toLowerCase().replace(" ", "_")} defaultChecked={opt === "No Refund"} />
-                {opt}
-              </label>
-            ))}
-          </div>
-          <div style={{ marginBottom: "1rem" }}>
-            <label style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", display: "block", marginBottom: "0.5rem" }}>Payment authorization mode</label>
-            {["Auto-capture (instant)", "Manual capture (authorize then capture)"].map((opt) => (
-              <label key={opt} style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.375rem", fontSize: "0.8rem", cursor: "pointer" }}>
-                <input type="radio" name="auth-mode" value={opt} defaultChecked={opt.startsWith("Auto")} />
-                {opt}
-              </label>
-            ))}
-          </div>
-          <button className="btn-primary" id="save-billing-btn">Save Settings</button>
-        </div>
-      )}
+      {activeTab === "payments" && <PaymentsHub onGoIntegrations={() => setActiveTab("integrations")} />}
 
-      {activeTab === "calendar" && (
-        <div className="card animate-fade-up" style={{ textAlign: "center", padding: "3rem" }}>
-          <div style={{ fontSize: "2rem", marginBottom: "0.75rem" }}>📅</div>
-          <p style={{ color: "var(--text-muted)", fontSize: "0.875rem" }}>Calendar integration settings — navigate to the Calendar page for full setup</p>
-        </div>
-      )}
+      {activeTab === "calendar" && <CalendarSettingsPanel />}
     </>
   );
 }

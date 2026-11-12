@@ -296,3 +296,38 @@ The easiest way to deploy your Next.js app is to use the [Vercel Platform](https
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
 # funnel
+
+## Client Portal parity (Kaltivater Groups is the reference)
+
+Every client portal — from the "describe the business" flow or the snapshot wizard — must come out
+with the same 26 modules the reference portal has (`PARITY_MANIFEST` in
+`lib/client-portals/parity.ts`). A portal is only `active` (and its links only sent) when
+`checkParity` passes; otherwise it is `setup_incomplete` and **Retry setup**
+(`POST /api/client-portals/:id/repair`) finishes it.
+
+Rules for any change to Client Portals:
+
+- A new owner/studio feature needs a **manifest row, a provisioner (if eager) and a check**.
+  Provisioners are idempotent and **fill only what is missing** — never overwrite owner edits.
+- Keep `lib/client-portals/__tests__/parity.test.ts` and `catalogue-probe.test.ts` green (`npm test`).
+- Run `npm run e2e:parity` — Before / During / After for all 11 categories at 1366×768 and 390×844, against a production build with **isolated data** (`.data/e2e`, port 3100; it never touches a running `next dev` or the real store). Baselines live in `e2e/__screenshots__/`; a diff above 2 % fails. After an intentional UI change run `npm run e2e:parity:update` and review the new images. First run builds the app (≈4 min); `E2E_SKIP_BUILD=1` reuses `.next-e2e`.
+- `GET /api/client-portals/:id/parity?live=1` adds live route probes (GET-only, internal short-lived owner session, audit-logged `parity.probe`); `POST …/repair` re-runs data + live checks.
+- Category decisions (classifier, snapshot, sell mode, copy, step labels) live only in
+  `lib/client-portals/categories.ts`.
+- After a deploy, run `POST /api/client-portals/parity/backfill` so existing portals gain new modules.
+  It only fills missing records; the reference portal should report 26/26.
+
+## Hosting notes: secrets, uploads, instances
+
+**Secrets (required in production).** Set `TOKEN_ENC_KEY`, `PORTAL_ENC_KEY` and `SESSION_SECRET` (random, e.g. `openssl rand -base64 32`).
+In production the app refuses to start encrypting/signing without them. Data written before real keys existed is re-encrypted with
+`npm run secrets:rotate` (dry run) then `npm run secrets:rotate -- --apply` — stop the app first.
+
+**Uploads.** With `INSFORGE_URL` + `INSFORGE_API_KEY` set, uploaded files live in a private InsForge Storage bucket (`UPLOADS_BUCKET`,
+default `uploads`, created on first use). The browser uploads straight to storage via `/api/upload/sign` → storage → `/api/upload/confirm`;
+`/api/uploads/<name>` URLs are unchanged (served from disk if present, otherwise redirected to a signed storage URL). Set
+`UPLOADS_BACKEND=local` to keep files in `./uploads`. Move existing files with `npm run uploads:migrate` (dry run) / `-- --apply`.
+Android build outputs (`.data/app-builds`, keys, SDK) still need local disk.
+
+**One instance.** Stores are whole documents cached in memory. `migrations/008_app_documents_version.sql` adds a version column so a second
+instance's stale write is refused (and logged) instead of overwriting data — but run exactly one instance until the stores move to row-level tables.

@@ -1,6 +1,7 @@
 // Facebook Login popup — minimal signed session cookie (httpOnly + secure + SameSite) that
 // carries only the CSRF `state`. No tokens are ever stored in cookies.
 
+import { sessionSecret } from "@/lib/security/secrets";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
 
@@ -15,10 +16,12 @@ export interface SessionPayload {
   identity?: "agency" | "owner";
   /** Only set with identity "owner" — the portal id the grant belongs to (never the slug). */
   portalId?: string;
+  /** "social" = Content Studio: list the Pages / Instagram accounts the user manages so they can pick what to post to. */
+  purpose?: "social";
 }
 
 function secret(): string {
-  return process.env.SESSION_SECRET || process.env.TOKEN_ENC_KEY || "cluvex-dev-session-secret";
+  return sessionSecret(["SESSION_SECRET", "TOKEN_ENC_KEY"]);
 }
 
 function sign(payload: string): string {
@@ -42,6 +45,7 @@ export function parseSession(raw: string | undefined | null): SessionPayload | n
     const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as SessionPayload;
     if (!parsed.state) return null;
     if (parsed.identity === "owner" && !parsed.portalId) return null;
+    if (parsed.purpose === "social" && !parsed.portalId) return null;
     if (Date.now() - parsed.issuedAt > MAX_AGE_SECONDS * 1000) return null;
     return parsed;
   } catch {

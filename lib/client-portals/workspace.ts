@@ -17,6 +17,7 @@ import type {
   PortalApp,
   PortalCategory,
   PortalCustomer,
+  PortalInquiry,
   PortalOrder,
   PortalProduct,
   PortalSettings,
@@ -52,6 +53,8 @@ export interface OwnerWorkspace {
   products: PortalProduct[];
   orders: OwnerOrderView[];
   customers: PortalCustomer[];
+  /** Enquiries sent from the shop's enquiry form, newest first. */
+  inquiries: PortalInquiry[];
   whatsapp: {
     status: PortalWhatsappStore["status"];
     waNumber: string;
@@ -111,6 +114,9 @@ export function ownerWorkspaceData(db: PortalsDb, portal: ClientPortal): OwnerWo
     orders,
     customers: db.customers
       .filter((c) => c.portalId === portal.id)
+      .sort((a, b) => b.createdAt - a.createdAt),
+    inquiries: db.inquiries
+      .filter((q) => q.portalId === portal.id)
       .sort((a, b) => b.createdAt - a.createdAt),
     whatsapp: wa
       ? {

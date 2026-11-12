@@ -14,6 +14,8 @@ import { ownerUserId } from "@/lib/facebook/owner";
 import { exchangeCode, exchangeLongLived, FacebookApiError, fetchAdAccounts, fetchMe } from "@/lib/facebook/graph";
 import { getConfig, isRealOAuth } from "@/lib/facebook/config";
 import { resultPage } from "@/lib/facebook/result-page";
+import { createGrant } from "@/lib/content-studio/social-grants";
+import { facebookCandidates } from "@/lib/content-studio/social-oauth";
 
 export async function GET(request: NextRequest): Promise<Response> {
   const cfg = getConfig();
@@ -60,12 +62,37 @@ export async function GET(request: NextRequest): Promise<Response> {
     );
   }
 
+  // Content Studio flow: keep the Page / Instagram tokens server-side, hand the browser only the pick list.
+  if (session?.purpose === "social" && session.portalId) {
+    try {
+      const short = await exchangeCode(query.code as string, cfg.redirectUri);
+      const long = await exchangeLongLived(short.token);
+      const me = await fetchMe(long.token);
+      const candidates = await facebookCandidates(long.token);
+      const { grantId, options } = createGrant(session.portalId, "facebook", candidates);
+      return done(
+        {
+          type: "fb-auth-success",
+          social: true,
+          grantId,
+          options,
+          fbUser: { id: me.id, name: me.name },
+          note: candidates.length === 0 ? "This Facebook account manages no Pages it can post to. Make sure you are an admin of the Page and tick the Page when Facebook asks." : undefined,
+        },
+        "Facebook sign-in complete",
+      );
+    } catch (e) {
+      const info = e instanceof FacebookApiError ? e.info : null;
+      return done({ type: "fb-auth-error", reason: info?.message ?? "Unexpected error during Facebook sign-in.", code: info?.permissionLost ? "permission_missing" : "error" }, "Facebook sign-in failed");
+    }
+  }
+
   try {
     // Owner-portal flow: the start route tagged the session cookie with the portal id
     // (verified there) — the grant is filed under the PORTAL's key so the agency vault
     // grant ("u_admin") is never touched. Otherwise this is the agency flow.
     const isOwnerFlow = session?.identity === "owner" && !!session.portalId;
-    const userId = isOwnerFlow ? ownerUserId(session!.portalId!) : currentUserId();
+    const userId = isOwnerFlow ? ownerUserId(session!.portalId!) : (await currentUserId());
 
     const short = await exchangeCode(query.code as string, cfg.redirectUri);
     const long = await exchangeLongLived(short.token);
@@ -95,7 +122,7 @@ export async function GET(request: NextRequest): Promise<Response> {
       // Marketing API 190/102: expired or revoked — clear the stored token so the client
       // can immediately reopen the popup for a fresh authentication.
       const isOwnerFlow = session?.identity === "owner" && !!session.portalId;
-      deleteToken(isOwnerFlow ? ownerUserId(session!.portalId!) : currentUserId());
+      deleteToken(isOwnerFlow ? ownerUserId(session!.portalId!) : (await currentUserId()));
     }
     return done(
       {

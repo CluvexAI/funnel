@@ -333,7 +333,7 @@ export function LaunchWizard({ presetId, seedPlan, onDone, onGoToHub }: { preset
 
   const issueList = (list: Issue[], field: string) =>
     list.filter((i) => i.field === field).map((i) => (
-      <div key={i.message} style={{ fontSize: "0.68rem", color: i.level === "error" ? "#F87171" : "#FACC15", marginTop: "0.25rem" }}>
+      <div key={i.message} style={{ fontSize: "0.68rem", color: i.level === "error" ? "var(--red-400)" : "var(--yellow-400)", marginTop: "0.25rem" }}>
         {i.level === "error" ? "✕ " : "⚠ "}
         {i.message}
       </div>
@@ -512,7 +512,7 @@ export function LaunchWizard({ presetId, seedPlan, onDone, onGoToHub }: { preset
                   })}
                 </div>
                 {plan.platforms.some((p) => !connectedPlatforms.has(p)) ? (
-                  <div style={{ fontSize: "0.68rem", color: "#FACC15", marginTop: "0.35rem" }}>
+                  <div style={{ fontSize: "0.68rem", color: "var(--yellow-400)", marginTop: "0.35rem" }}>
                     One or more platforms are not connected —{" "}
                     <button className="btn-ghost" style={{ fontSize: "0.68rem", padding: "0 0.25rem", color: "var(--accent-light)" }} onClick={onGoToHub}>
                       connect in the hub
@@ -665,7 +665,7 @@ export function LaunchWizard({ presetId, seedPlan, onDone, onGoToHub }: { preset
 
               <Field label="Tracking template" hint="Auto-applied to every destination (plan §5.1 step 2)">
                 <input className="input" value={plan.tracking.utmTemplate} onChange={(e) => setPlan((p) => ({ ...p, tracking: { ...p.tracking, utmTemplate: e.target.value } }))} />
-                <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.45rem", fontSize: "0.68rem", color: "#4ADE80" }}>
+                <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.45rem", fontSize: "0.68rem", color: "var(--green-400)" }}>
                   ✔ UTM template set · ✔ click IDs (fbclid / gclid / wbraid / gbraid) captured with the lead
                   {plan.platforms.includes("google") ? " · ✔ auto-tagging enabled" : ""}
                 </div>
@@ -878,8 +878,8 @@ export function LaunchWizard({ presetId, seedPlan, onDone, onGoToHub }: { preset
                     <div
                       key={`${f.ruleId}-${f.phrase}`}
                       style={{
-                        padding: "0.75rem 0.95rem", borderRadius: 12, border: `1px solid ${f.severity === "block" ? "rgba(239,68,68,0.35)" : "rgba(234,179,8,0.35)"}`,
-                        background: f.severity === "block" ? "rgba(239,68,68,0.08)" : "rgba(234,179,8,0.08)",
+                        padding: "0.75rem 0.95rem", borderRadius: 12, border: `1px solid ${f.severity === "block" ? "color-mix(in srgb, var(--red-500) 35%, transparent)" : "color-mix(in srgb, var(--yellow-500) 35%, transparent)"}`,
+                        background: f.severity === "block" ? "color-mix(in srgb, var(--red-500) 8%, transparent)" : "color-mix(in srgb, var(--yellow-500) 8%, transparent)",
                       }}
                     >
                       <div style={{ display: "flex", gap: "0.55rem", alignItems: "center", flexWrap: "wrap" }}>
@@ -888,12 +888,12 @@ export function LaunchWizard({ presetId, seedPlan, onDone, onGoToHub }: { preset
                         </span>
                         <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--text-primary)" }}>{f.category}</span>
                         <span style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>triggered by</span>
-                        <code style={{ fontSize: "0.72rem", color: "#F87171", background: "rgba(0,0,0,0.25)", padding: "0.1rem 0.35rem", borderRadius: 6 }}>{f.phrase}</code>
+                        <code style={{ fontSize: "0.72rem", color: "var(--red-400)", background: "color-mix(in srgb, var(--black) 25%, transparent)", padding: "0.1rem 0.35rem", borderRadius: 6 }}>{f.phrase}</code>
                       </div>
                       <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "0.35rem" }}>{f.message}</div>
                       <div style={{ display: "flex", gap: "0.55rem", alignItems: "center", marginTop: "0.45rem", flexWrap: "wrap" }}>
                         <span style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Suggested rewrite:</span>
-                        <code style={{ fontSize: "0.72rem", color: "#4ADE80", background: "rgba(0,0,0,0.25)", padding: "0.1rem 0.35rem", borderRadius: 6 }}>{f.suggestion}</code>
+                        <code style={{ fontSize: "0.72rem", color: "var(--green-400)", background: "color-mix(in srgb, var(--black) 25%, transparent)", padding: "0.1rem 0.35rem", borderRadius: 6 }}>{f.suggestion}</code>
                         {f.field !== "destination.url" && f.field !== "destination.consentText" && f.field !== "destination.privacyUrl" ? (
                           <button
                             className="btn-secondary"
@@ -912,7 +912,7 @@ export function LaunchWizard({ presetId, seedPlan, onDone, onGoToHub }: { preset
                   ))}
                 </div>
               ) : flags.length === 0 && submitted ? (
-                <div style={{ marginTop: "1rem", fontSize: "0.76rem", color: "#4ADE80" }}>✔ Policy Guard passed</div>
+                <div style={{ marginTop: "1rem", fontSize: "0.76rem", color: "var(--green-400)" }}>✔ Policy Guard passed</div>
               ) : null}
             </div>
           ) : (
@@ -958,17 +958,17 @@ export function LaunchWizard({ presetId, seedPlan, onDone, onGoToHub }: { preset
                 <div style={{ marginTop: "0.95rem" }}>
                   <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--text-label)", marginBottom: "0.45rem" }}>VALIDATION</div>
                   {errors.map((i) => (
-                    <div key={i.message} style={{ fontSize: "0.75rem", color: "#F87171" }}>✕ {i.message}</div>
+                    <div key={i.message} style={{ fontSize: "0.75rem", color: "var(--red-400)" }}>✕ {i.message}</div>
                   ))}
                   {warnings.map((i) => (
-                    <div key={i.message} style={{ fontSize: "0.75rem", color: "#FACC15" }}>⚠ {i.message}</div>
+                    <div key={i.message} style={{ fontSize: "0.75rem", color: "var(--yellow-400)" }}>⚠ {i.message}</div>
                   ))}
                 </div>
               )}
 
               {approval.required ? (
-                <div style={{ marginTop: "0.95rem", padding: "0.85rem 1rem", borderRadius: 12, background: "rgba(234,179,8,0.08)", border: "1px solid rgba(234,179,8,0.3)" }}>
-                  <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "#FACC15" }}>Approval required (plan §5.3 LC-4)</div>
+                <div style={{ marginTop: "0.95rem", padding: "0.85rem 1rem", borderRadius: 12, background: "color-mix(in srgb, var(--yellow-500) 8%, transparent)", border: "1px solid color-mix(in srgb, var(--yellow-500) 30%, transparent)" }}>
+                  <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "var(--yellow-400)" }}>Approval required (plan §5.3 LC-4)</div>
                   {approval.reasons.map((r) => (
                     <div key={r} style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "0.2rem" }}>· {r}</div>
                   ))}
@@ -1012,7 +1012,7 @@ export function LaunchWizard({ presetId, seedPlan, onDone, onGoToHub }: { preset
               {/* Facebook re-auth gate notices (popup blocked, denial, missing permission…) */}
               <FbGateNoticeBanner notice={gate.notice} onRetry={onLaunchClick} />
               {blocking ? (
-                <div style={{ fontSize: "0.72rem", color: "#F87171", marginTop: "0.65rem" }}>
+                <div style={{ fontSize: "0.72rem", color: "var(--red-400)", marginTop: "0.65rem" }}>
                   Fix the blocking issues above before launching — nothing is created on the platforms.
                 </div>
               ) : null}

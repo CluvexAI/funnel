@@ -13,6 +13,8 @@ import { getConfig, isRealOAuth } from "@/lib/facebook/config";
 import { resultPage } from "@/lib/facebook/result-page";
 import { findPortalByPreviousSlug, findPortalBySlug, getPortalsDb } from "@/lib/client-portals/store";
 import { verifyOwnerSession } from "@/lib/client-portals/sessions";
+import { requireRole } from "@/lib/content-studio/rbac";
+import { fbSocialConfigId, fbSocialScopes } from "@/lib/content-studio/social-oauth";
 
 export async function GET(request: NextRequest): Promise<Response> {
   const cfg = getConfig();
@@ -38,6 +40,24 @@ export async function GET(request: NextRequest): Promise<Response> {
   // agency vault. The portal must exist and the visitor must be its signed-in
   // owner (code-gate session) — otherwise we refuse rather than mis-file a grant.
   const url = new URL(request.url);
+
+  // Content Studio flow ("Connect Facebook & Instagram"): asks for the POSTING permissions and, in the
+  // callback, lists the Pages / Instagram accounts to pick from. Needs the studio's connections permission.
+  if (url.searchParams.get("purpose") === "social") {
+    const studioPortal = url.searchParams.get("portalId") ?? "";
+    const allowed = requireRole(request, "connections.manage");
+    if (!studioPortal || !allowed.ok) {
+      return new NextResponse(
+        resultPage(cfg.appOrigin, { type: "fb-auth-error", code: "forbidden", reason: "You are not allowed to connect accounts for this client." }, "Facebook sign-in unavailable"),
+        { headers: { "Content-Type": "text/html; charset=utf-8" } },
+      );
+    }
+    const social: SessionPayload = { state: randomToken(24), issuedAt: Date.now(), purpose: "social", portalId: studioPortal };
+    const res = NextResponse.redirect(buildDialogUrl(social.state, fbSocialScopes(), fbSocialConfigId()));
+    setSessionCookie(res, social);
+    return res;
+  }
+
   const rawPortal = url.searchParams.get("portal");
   const session: SessionPayload = { state: randomToken(24), issuedAt: Date.now() };
 

@@ -12,13 +12,15 @@ export async function POST(
   _request: NextRequest,
   { params }: { params: Promise<{ portalId: string }> },
 ): Promise<Response> {
+  const actorAgencyId = await currentAgencyId();
+  const actorUserId = await currentUserId();
   await connection();
   const { portalId } = await params;
   let result!: ReturnType<typeof savePortalAsSnapshot>;
   mutatePortalsDb((db) => {
     result = savePortalAsSnapshot(db, portalId, {
-      agencyId: currentAgencyId(),
-      actorId: currentUserId(),
+      agencyId: actorAgencyId,
+      actorId: actorUserId,
       now: Date.now(),
     });
   });

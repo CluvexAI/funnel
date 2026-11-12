@@ -182,7 +182,7 @@ export async function revokePermissions(accessToken: string): Promise<void> {
  * logged in, Facebook's own login form inside the popup when not. We never add
  * auth_type=reauthenticate and never render or collect anything from Facebook's screens.
  */
-export function buildDialogUrl(state: string): string {
+export function buildDialogUrl(state: string, scopes?: string[], configId?: string | null): string {
   const cfg = getConfig();
   const url = new URL(`https://www.facebook.com/${cfg.graphVersion}/dialog/oauth`);
   url.searchParams.set("client_id", cfg.appId ?? "");
@@ -190,7 +190,13 @@ export function buildDialogUrl(state: string): string {
   url.searchParams.set("response_type", "code");
   url.searchParams.set("display", "popup");
   url.searchParams.set("state", state);
-  if (cfg.configId) {
+  if (configId) {
+    // Facebook Login for Business: the configuration (made in the Meta dashboard) carries the permissions.
+    url.searchParams.set("config_id", configId);
+  } else if (scopes) {
+    // Explicit scopes (Content Studio posting) always win over the ads-only business configuration.
+    url.searchParams.set("scope", scopes.join(","));
+  } else if (cfg.configId) {
     url.searchParams.set("config_id", cfg.configId);
   } else {
     url.searchParams.set("scope", cfg.scopes.join(","));

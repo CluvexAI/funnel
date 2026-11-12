@@ -11,6 +11,9 @@ import { chargeCredits, initBilling } from "./billing";
 import { pushAudit } from "./audit";
 import { queuePortalNotifications } from "./notifications";
 import { applySnapshot, findSnapshot } from "./snapshots";
+import { categoryById } from "./categories";
+import type { PreparedCatalogue } from "./catalogue";
+import { checkParity, provisionAll, type ParityExternal, type ParityReport } from "./parity";
 import { pruneSlugs, retireSlug, slugify, uniqueSlug, validateSlug } from "./slugs";
 import {
   activePricing,
@@ -40,6 +43,12 @@ export interface CreatePortalInput {
   zip: string;
   includeSampleData: boolean;
   accountType: string;
+  /** Create-flow category id (lib/client-portals/categories.ts). */
+  category?: string;
+  /** Hold the portal-ready links back (the caller queues them after its own live checks). */
+  deferNotifications?: boolean;
+  /** AI-prepared catalogue (magic create) — replaces the snapshot's template catalogue. */
+  preparedCatalogue?: PreparedCatalogue | null;
   /** Optional explicit link name; defaults to the slugified business name. */
   slug?: string;
   /** 4 or 6 digits (agency setting) — default 6 (D5). */
@@ -47,6 +56,8 @@ export interface CreatePortalInput {
   idempotencyKey: string;
   agencyId: string;
   actorId: string;
+  /** Never draw Build Credits: the portal is created as Due (a reseller does not spend the admin's credit pool). */
+  dueOnly?: boolean;
   ip?: string;
   now?: number;
 }
@@ -72,7 +83,7 @@ export function validateCreateInput(input: CreatePortalInput): string[] {
 }
 
 export type CreateResult =
-  | { ok: true; portal: ClientPortal; card: PortalCard; replay: boolean; charged: number; billingState: string }
+  | { ok: true; portal: ClientPortal; card: PortalCard; replay: boolean; charged: number; billingState: string; parity: ParityReport }
   | { ok: false; errors: string[] };
 
 /** In-mutation creation — returns the fresh portal or throws via ok:false. */
@@ -93,12 +104,14 @@ export function createPortal(db: PortalsDb, input: CreatePortalInput): CreateRes
         replay: true,
         charged: 0,
         billingState: findBilling(db, existing.id)?.state ?? "paid",
+        parity: checkParity(db, existing),
       };
     }
   }
 
   const snapshot = findSnapshot(db, input.snapshotId);
-  if (!snapshot) return { ok: false, errors: ["Snapshot not found or not accessible."] };
+  // Template snapshots are shared; imported / saved snapshots belong to the agency that made them.
+  if (!snapshot || (snapshot.type !== "system" && snapshot.ownerId !== input.agencyId)) return { ok: false, errors: ["Snapshot not found or not accessible."] };
 
   const pricing = activePricing(db, now);
   const digits = input.codeDigits ?? DEFAULT_CODE_DIGITS;
@@ -106,15 +119,17 @@ export function createPortal(db: PortalsDb, input: CreatePortalInput): CreateRes
   // 1. Credits — deduct when the balance covers the price, otherwise create Due (D1).
   //    The charge is idempotent on `create:<key>` so a retry can never double-charge.
   let charged = false;
-  const charge = chargeCredits(db, {
-    agencyId: input.agencyId,
-    portalId: null,
-    amount: pricing.credits,
-    type: "charge",
-    actorId: input.actorId,
-    idempotencyKey: `create:${input.idempotencyKey}`,
-    now,
-  });
+  const charge = input.dueOnly
+    ? ({ ok: false, error: "Insufficient Build Credits." } as ReturnType<typeof chargeCredits>)
+    : chargeCredits(db, {
+        agencyId: input.agencyId,
+        portalId: null,
+        amount: pricing.credits,
+        type: "charge",
+        actorId: input.actorId,
+        idempotencyKey: `create:${input.idempotencyKey}`,
+        now,
+      });
   if (charge.ok && !charge.existing) charged = true;
   if (!charge.ok && charge.error !== "Insufficient Build Credits.") {
     return { ok: false, errors: [charge.error] };
@@ -157,6 +172,7 @@ export function createPortal(db: PortalsDb, input: CreatePortalInput): CreateRes
     includeSampleData: Boolean(input.includeSampleData),
     accountType: input.accountType || "business",
     slug,
+    category: categoryById(input.category)?.id,
     previousSlugs: [],
     status: "active",
     accessCodeHash: hashCode(code),
@@ -182,7 +198,9 @@ export function createPortal(db: PortalsDb, input: CreatePortalInput): CreateRes
     // Re-key the ledger row to the portal now that it exists.
     charge.entry.portalId = portal.id;
   }
-  applySnapshot(db, portal, snapshot);
+  applySnapshot(db, portal, snapshot, input.preparedCatalogue ?? null);
+  // Parity: every module the reference portal has (idempotent, fill-missing only).
+  provisionAll(db, portal, now);
 
   // 5. Audit + notification queue — all inside the same commit (CP-1, CP-10).
   pushAudit(db, {
@@ -213,7 +231,23 @@ export function createPortal(db: PortalsDb, input: CreatePortalInput): CreateRes
       now,
     });
   }
-  queuePortalNotifications(db, portal, now, originOf());
+  // The gate runs after the audit entries exist (F-05) — a portal is only ready when all 26 pass.
+  const parity = checkParity(db, portal);
+  if (!parity.ready) portal.status = "setup_incomplete";
+  if (!parity.ready) {
+    pushAudit(db, {
+      portalId: portal.id,
+      agencyId: portal.agencyId,
+      actorType: "system",
+      actorId: "parity",
+      action: "portal.setup_incomplete",
+      details: { failures: parity.failures },
+      now,
+    });
+  } else if (!input.deferNotifications) {
+    // Links go out only once the portal is genuinely complete.
+    queuePortalNotifications(db, portal, now, originOf());
+  }
 
   db.idempotency[input.idempotencyKey] = { portalId: portal.id, createdAt: now };
 
@@ -224,7 +258,33 @@ export function createPortal(db: PortalsDb, input: CreatePortalInput): CreateRes
     replay: false,
     charged: paid && charged ? pricing.credits : 0,
     billingState: billing.state,
+    parity,
   };
+}
+
+/**
+ * Re-runs the idempotent provisioners and the parity check. A `setup_incomplete`
+ * portal that now passes becomes active and its portal-ready links are queued
+ * (once). Safe to call any number of times.
+ */
+export function repairPortal(db: PortalsDb, portalId: string, now: number, ext: ParityExternal = { brandProfile: true }, extraFailures: { id: string; reason: string }[] = []): { ok: true; portal: ClientPortal; parity: ParityReport; activated: boolean } | { ok: false; error: string } {
+  const portal = findPortal(db, portalId);
+  if (!portal || portal.status === "deleted") return { ok: false, error: "Portal not found." };
+  provisionAll(db, portal, now);
+  const base = checkParity(db, portal, ext);
+  // Live-probe failures count like data failures: they block activation until fixed.
+  const parity: ParityReport = extraFailures.length === 0 ? base : { ...base, ready: false, passed: Math.max(0, base.passed - extraFailures.length), failures: [...base.failures, ...extraFailures.map((f) => ({ id: f.id as ParityReport["failures"][number]["id"], reason: f.reason }))] };
+  let activated = false;
+  if (parity.ready && portal.status === "setup_incomplete") {
+    portal.status = "active";
+    portal.updatedAt = now;
+    activated = true;
+    pushAudit(db, { portalId, agencyId: portal.agencyId, actorType: "system", actorId: "parity", action: "portal.repaired", details: { features: parity.total }, now });
+    if (!db.notifications.some((n) => n.portalId === portalId && n.template === "portal_ready_links")) {
+      queuePortalNotifications(db, portal, now, originOf());
+    }
+  }
+  return { ok: true, portal, parity, activated };
 }
 
 export function createPortalStandalone(input: CreatePortalInput): CreateResult {

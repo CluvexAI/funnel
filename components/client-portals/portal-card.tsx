@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { confirmDialog, Modal, toast } from "@/components/pipeline/ui";
+import { sameBusinessName } from "@/lib/client-portals/slugs";
 import {
   codeAction,
   lifecycleAction,
@@ -25,10 +26,13 @@ export function PortalCardView({
   card,
   onChanged,
   onEdit,
+  onRemoved,
 }: {
   card: PortalCard;
   onChanged: (next: PortalCard | null, message?: string) => void;
   onEdit: (card: PortalCard) => void;
+  /** Called the moment a delete is confirmed, so the card disappears at once (the server catches up). */
+  onRemoved?: (id: string) => void;
 }) {
   const [revealed, setRevealed] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -369,8 +373,8 @@ export function PortalCardView({
             id={`delete-${card.id}`}
             className="btn-danger"
             style={{ fontSize: "0.72rem" }}
-            disabled={(card.status !== "paused" && card.status !== "archived") || busy != null}
-            title={card.status === "paused" || card.status === "archived" ? "Delete (soft, 30-day recovery)" : "Pause the portal before deleting"}
+            disabled={busy != null}
+            title="Move to Bin (restore within 30 days)"
             onClick={() => setCodeModal("delete")}
           >
             Delete
@@ -463,12 +467,17 @@ export function PortalCardView({
           busy={busy != null}
           onCancel={() => setCodeModal(null)}
           onConfirm={async (name) => {
-            await run("delete", async () => {
-              const res = await lifecycleAction(card.id, "delete", name);
-              toast(res.message, "info");
-              onChanged(null, res.message);
-            });
+            // Instant feedback: close the dialog and drop the card now; the request finishes in the background.
             setCodeModal(null);
+            onRemoved?.(card.id);
+            toast("Moving to Bin…", "info");
+            try {
+              const res = await lifecycleAction(card.id, "delete", name);
+              onChanged(null, res.message);
+            } catch (e) {
+              toast(e instanceof Error ? e.message : "Delete failed.", "error");
+              onChanged(null); // reload the list — the card comes back if the server refused
+            }
           }}
         />
       ) : null}
@@ -506,7 +515,7 @@ function DeleteModal({
     <Modal
       id="delete-modal"
       title={`Delete ${card.businessName}?`}
-      subtitle="Soft delete — data is kept for 30 days; credits are not refunded"
+      subtitle="Moves to the Bin for 30 days, then it is removed for good; credits are not refunded"
       onClose={onCancel}
       width={440}
       footer={
@@ -516,7 +525,7 @@ function DeleteModal({
             type="button"
             id="delete-modal-confirm"
             className="btn-danger"
-            disabled={name !== card.businessName || busy}
+            disabled={!sameBusinessName(name, card.businessName) || busy}
             onClick={() => onConfirm(name)}
           >
             Delete portal
@@ -528,7 +537,18 @@ function DeleteModal({
         Links stop working immediately. The shop and owner dashboard go offline. Type{" "}
         <strong style={{ color: "var(--text-primary)" }}>{card.businessName}</strong> to confirm.
       </p>
-      <input id="delete-confirm-name" className="input" value={name} placeholder={card.businessName} onChange={(e) => setName(e.target.value)} />
+      <input
+        id="delete-confirm-name"
+        className="input"
+        value={name}
+        placeholder={card.businessName}
+        autoFocus
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && sameBusinessName(name, card.businessName) && !busy) onConfirm(name); }}
+      />
+      {name && !sameBusinessName(name, card.businessName) ? (
+        <div style={{ fontSize: "0.68rem", color: "var(--red-400, #f87171)", marginTop: 4 }}>The name doesn&apos;t match yet.</div>
+      ) : null}
     </Modal>
   );
 }

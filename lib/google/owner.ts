@@ -1,7 +1,7 @@
 // Owner-portal Google connection — token scoping.
 //
 // The agency vault (lib/google/store.ts) stores ONE grant for the whole server
-// under currentUserId() ("u_admin") — used by the AI Ads console and the launch
+// under (await currentUserId()) ("u_admin") — used by the AI Ads console and the launch
 // gate. A business owner connecting their own Google Ads account from their
 // portal must NEVER overwrite that grant (it would replace the agency token for
 // every portal), so owner grants are stored UNDER A DIFFERENT KEY in the same

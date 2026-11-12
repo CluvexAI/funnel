@@ -24,6 +24,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  const actorUserId = await currentUserId();
   await connection();
   const { id } = await params;
   const body = await readJsonBody<DomainBody>(request);
@@ -52,7 +53,7 @@ export async function POST(
         portalId: id,
         agencyId: portal.agencyId,
         actorType: "agency",
-        actorId: currentUserId(),
+        actorId: actorUserId,
         action: "domain.verified",
         details: { hostname: domain.hostname },
         now: Date.now(),
@@ -87,7 +88,7 @@ export async function POST(
       portalId: id,
       agencyId: portal.agencyId,
       actorType: "agency",
-      actorId: currentUserId(),
+      actorId: actorUserId,
       action: "domain.added",
       details: { hostname },
       now: Date.now(),

@@ -26,7 +26,7 @@ interface SettingsPatch {
 }
 
 const AUTONOMY: AutonomyLevel[] = ["draft_only", "approve_then_publish", "autonomous"];
-const PLATFORMS: Platform[] = ["facebook", "instagram", "gbp"];
+const PLATFORMS: Platform[] = ["facebook", "instagram", "gbp", "linkedin"];
 
 export async function GET(
   request: NextRequest,

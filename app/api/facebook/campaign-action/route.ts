@@ -37,7 +37,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     );
   }
 
-  const record = getRecord(currentUserId());
+  const record = getRecord((await currentUserId()));
   const pub = record ? toPublic(record) : null;
   if (!pub || !isTokenValid(pub.expiresAt, Date.now())) {
     return NextResponse.json(
@@ -105,7 +105,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   } catch (e) {
     const info = e instanceof FacebookApiError ? e.info : null;
     if (info?.tokenDead) {
-      deleteToken(currentUserId());
+      deleteToken((await currentUserId()));
       return NextResponse.json({ error: info.message, code: "token_expired" }, { status: 401 });
     }
     return NextResponse.json(

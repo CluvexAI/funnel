@@ -52,8 +52,8 @@ export default function MyTasksPage() {
           display: "flex",
           alignItems: "flex-start",
           gap: "0.6rem",
-          border: `1px solid ${overdue ? "rgba(244,63,94,0.45)" : "var(--border)"}`,
-          background: overdue ? "rgba(244,63,94,0.06)" : "var(--bg-panel)",
+          border: `1px solid ${overdue ? "color-mix(in srgb, var(--rose-500) 45%, transparent)" : "var(--border)"}`,
+          background: overdue ? "color-mix(in srgb, var(--rose-500) 6%, transparent)" : "var(--bg-panel)",
           borderRadius: "var(--radius-md)",
           padding: "0.7rem 0.8rem",
           marginBottom: "0.5rem",
@@ -69,7 +69,7 @@ export default function MyTasksPage() {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: "0.84rem", fontWeight: 700, color: "var(--text-primary)" }}>{t.title}</div>
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center", marginTop: "0.2rem" }}>
-            <span style={{ fontSize: "0.68rem", color: overdue ? "#F87171" : "var(--text-muted)" }}>
+            <span style={{ fontSize: "0.68rem", color: overdue ? "var(--red-400)" : "var(--text-muted)" }}>
               {overdue ? `Overdue · due ${timeAgo(t.dueAt)}` : `Due ${timeAgo(t.dueAt)}`}
             </span>
             {lead ? (
@@ -77,7 +77,7 @@ export default function MyTasksPage() {
                 href={`/pipeline/${lead.pipelineId}?lead=${lead.id}`}
                 style={{ fontSize: "0.68rem", color: "var(--accent-light)", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
               >
-                <StageDot color={lane?.color ?? "#666"} size={6} />
+                <StageDot color={lane?.color ?? "var(--c-666666)"} size={6} />
                 {lead.name || "Unnamed lead"} →
               </Link>
             ) : (
@@ -165,7 +165,7 @@ export default function MyTasksPage() {
         <div className="animate-fade-up" style={{ maxWidth: 720 }}>
           {groups.overdue.length > 0 ? (
             <section style={{ marginBottom: "1.25rem" }}>
-              <div style={{ fontSize: "0.7rem", fontWeight: 800, color: "#F87171", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "0.5rem" }}>
+              <div style={{ fontSize: "0.7rem", fontWeight: 800, color: "var(--red-400)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "0.5rem" }}>
                 Overdue ({groups.overdue.length})
               </div>
               {groups.overdue.map(renderTask)}

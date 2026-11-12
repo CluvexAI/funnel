@@ -40,6 +40,9 @@ import { AiContentAgentModal, type AiContentResult } from "./ai-content-modal";
 import { MobileAppPanel } from "./mobile-app-panel";
 import { GoogleReviewFlow } from "./google-review-flow";
 import { DomainPanel } from "./domain-panel";
+import { DEFAULT_INQUIRY_FIELDS } from "@/lib/client-portals/defaults-shared";
+import { lookFor } from "@/lib/client-portals/shop-look";
+import { STUDIO_DRAFT_MSG, STUDIO_READY_MSG, type StudioDraft } from "@/lib/client-portals/studio-draft";
 import { CheckoutPanel, DEFAULT_CHECKOUT } from "./checkout-panel";
 import { InstallGuide, promptInstall, useInstallState } from "./pwa-install";
 import {
@@ -119,12 +122,6 @@ const TYPE_LABEL: Record<AiGeneratedProduct["type"], string> = {
 
 // Default enquiry-form fields (Sell / Inquiry → Form fields). The product name
 // is always included automatically and is not part of this list.
-const DEFAULT_INQUIRY_FIELDS: InquiryField[] = [
-  { id: "name", label: "Name", type: "name", required: true, enabled: true },
-  { id: "phone", label: "Phone", type: "phone", required: true, enabled: true },
-  { id: "email", label: "Email", type: "email", required: false, enabled: true },
-  { id: "date", label: "Preferred date", type: "date", required: false, enabled: true },
-];
 
 // Small hints under each Form-fields row (Sell / Inquiry).
 const INQUIRY_FIELD_HINT: Record<InquiryField["type"], string> = {
@@ -132,6 +129,7 @@ const INQUIRY_FIELD_HINT: Record<InquiryField["type"], string> = {
   phone: "Phone",
   email: "Email",
   date: "Preferred date",
+  time: "Preferred time",
   text: "Short text",
   textarea: "Long text",
 };
@@ -142,6 +140,7 @@ const INQUIRY_FIELD_ICON: Record<InquiryField["type"], string> = {
   phone: "📞",
   email: "✉️",
   date: "📅",
+  time: "🕒",
   text: "🔤",
   textarea: "📝",
 };
@@ -1548,6 +1547,98 @@ export function StoreStudio({
       frame: t.mode === "light" ? "#E2E8F0" : t.surface,
     };
   }, [resolved]);
+
+  // ── Live Preview = the REAL customer shop ────────────────────────────────────
+  // The preview is /shop/<slug> in an iframe, so it can't drift from what buyers see. Edits that aren't
+  // published yet are laid over the saved shop as a "draft" (see lib/client-portals/studio-draft.ts).
+  // Stores that never touched Appearance keep the shop's standard design; the first change switches the look on.
+  const [appearanceTouched, setAppearanceTouched] = useState(false);
+  useEffect(() => {
+    if (appearanceDirty) setAppearanceTouched(true);
+  }, [appearanceDirty]);
+  const useAppearanceLook = appearanceTouched || appearanceDirty || Boolean(workspace.settings?.appearance);
+  const lookInfo = useMemo(
+    // hovering a gallery template previews it, exactly like the studio always did
+    () => (useAppearanceLook ? lookFor(appearance, hoveredTemplate ?? selectedTemplate) : null),
+    [useAppearanceLook, appearance, hoveredTemplate, selectedTemplate],
+  );
+  const shopDraft = useMemo<StudioDraft>(() => {
+    // Single source of truth (plan §1): Studio preview reflects all products in the studio workspace
+    const live = [...products].sort((a, b) => a.position - b.position);
+    const liveCategoryIds = new Set(live.map((p) => p.categoryId).filter(Boolean));
+    return {
+      businessName,
+      tagline: cleanText(tagline),
+      // Once Appearance is in use, the colours AND the whole look come from the same function the live shop uses.
+      theme: lookInfo
+        ? lookInfo.theme
+        : {
+            primary: appearance.accent === "template" ? previewTemplate.primary : appearance.accent,
+            background: canvas.css,
+            mode: canvas.mode,
+          },
+      look: lookInfo?.look,
+      contact: { phone, address, city },
+      delivery: { fee: Number(deliveryFee) || 0 },
+      payments: { cod: codEnabled, upi: upiEnabled, upiId, links: payLinksEnabled, card: cardEnabled, gateway: payGateway },
+      ordering: { mode: sellMode, whatsappOneTap: whatsappOrderEnabled },
+      about: { story: aboutStory, highlights: contentHighlights, coverImageUrl, videoUrl },
+      inquiry: {
+        buttonLabel: inqButtonLabel,
+        formTitle: inqFormTitle,
+        formSubtitle: inqFormSubtitle,
+        submitLabel: inqSubmitLabel,
+        successMessage: inqSuccessMessage,
+        fields: inqFields.filter((f) => f.enabled).map((f) => ({ id: f.id, label: f.label, type: f.type, required: f.required })),
+      },
+      categories: categories
+        .filter((c) => liveCategoryIds.size === 0 || liveCategoryIds.has(c.id))
+        .sort((a, b) => a.position - b.position)
+        .map((c) => ({ id: c.id, name: c.name })),
+      items: live.map((p) => ({
+        id: p.id,
+        categoryId: p.categoryId,
+        name: p.name,
+        description: p.description,
+        price: p.price,
+        compareAtPrice: p.compareAtPrice ?? null,
+        type: p.type ?? "menu_item",
+        badges: p.badges ?? [],
+        currency: p.currency,
+        imageUrl: p.imageUrl,
+        tags: p.tags,
+        isAvailable: p.isAvailable,
+      })),
+      openForOrders,
+    };
+  }, [
+    products, categories, businessName, tagline, lookInfo, appearance.accent, previewTemplate.primary, canvas.css, canvas.mode, phone, address, city,
+    deliveryFee, codEnabled, upiEnabled, upiId, payLinksEnabled, cardEnabled, payGateway, sellMode, whatsappOrderEnabled,
+    aboutStory, contentHighlights, coverImageUrl, videoUrl, openForOrders,
+    inqButtonLabel, inqFormTitle, inqFormSubtitle, inqSubmitLabel, inqSuccessMessage, inqFields,
+  ]);
+  const previewFrame = useRef<HTMLIFrameElement>(null);
+  const latestDraft = useRef(shopDraft);
+  latestDraft.current = shopDraft;
+  const [previewReady, setPreviewReady] = useState(false);
+  const sendDraft = () => {
+    previewFrame.current?.contentWindow?.postMessage({ type: STUDIO_DRAFT_MSG, draft: latestDraft.current }, window.location.origin);
+  };
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || e.source !== previewFrame.current?.contentWindow) return;
+      if ((e.data as { type?: string } | null)?.type === STUDIO_READY_MSG) {
+        setPreviewReady(true);
+        sendDraft(); // first load, and again after any reload of the preview
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+  // Every edit flows into the preview straight away.
+  useEffect(() => {
+    if (previewReady) sendDraft();
+  }, [previewReady, shopDraft]);
 
   // Typography tokens: the chosen heading/body fonts (plan §3), falling back
   // to the template's own heading face.
@@ -3367,6 +3458,7 @@ export function StoreStudio({
                                 <option value="phone">Phone</option>
                                 <option value="email">Email</option>
                                 <option value="date">Date</option>
+                                <option value="time">Time</option>
                                 <option value="text">Short text</option>
                                 <option value="textarea">Long text</option>
                               </select>
@@ -3437,19 +3529,31 @@ export function StoreStudio({
                   type="button"
                   onClick={surpriseMe}
                   style={{
-                    flex: 1,
-                    minWidth: 160,
-                    background: "linear-gradient(135deg, #EC4899, #8B5CF6)",
+                    // Full width on its own row; Undo / Revert / Saved sit underneath.
+                    flex: "1 1 100%",
+                    // Gold on the left sliding into purple on the right (the approved look for this button).
+                    background: "linear-gradient(90deg, #BF9B3A 0%, #A855F7 100%)",
                     color: "#FFFFFF",
                     border: "none",
-                    borderRadius: 10,
-                    padding: "0.7rem 1rem",
-                    fontSize: "0.78rem",
+                    borderRadius: 12,
+                    padding: "0.72rem 1rem",
+                    fontSize: "0.8rem",
                     fontWeight: 800,
+                    letterSpacing: "0.01em",
                     cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 8,
+                    boxShadow: "0 6px 22px rgba(168,85,247,0.28)",
                   }}
                 >
-                  ✨ Surprise me — new store look
+                  <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 17 13 7" />
+                    <path d="m12 4 1.2-1.7L14.4 4l1.7 1.2-1.7 1.2L13.2 8l-1.2-1.6L10.3 5.2 12 4Z" />
+                    <path d="M16.5 10.5v2M15.5 11.5h2M5 5v1.6M4.2 5.8h1.6" />
+                  </svg>
+                  Surprise me — new store look
                 </button>
                 {undoAppearance ? (
                   <button
@@ -4413,1059 +4517,31 @@ export function StoreStudio({
             </div>
           </div>
 
-          {/* Interactive Device Mockup — owner's chosen canvas background */}
+          {/* The real customer shop (same page buyers open), with your unpublished edits laid over it. */}
           <div
             data-store-bg=""
             style={{
               width: "100%",
               maxWidth: previewWidth,
-              minHeight: 740,
-              background: canvas.css,
-              animation: backgroundAnimation(appearance.background),
-              fontFamily: bodyFont,
+              height: previewDevice === "mobile" ? 780 : 720,
+              background: "#000",
               borderRadius: previewDevice === "mobile" ? 36 : 16,
               border: `10px solid ${chrome.frame}`,
               boxShadow: "0 25px 60px rgba(0,0,0,0.8), 0 0 40px rgba(0,0,0,0.4)",
               overflow: "hidden",
               position: "relative",
-              display: "flex",
-              flexDirection: "column",
             }}
           >
-            {/* Animated-background keyframes + reduced-motion guard (plan §3) */}
-            <style dangerouslySetInnerHTML={{ __html: backgroundMotionCss() }} />
-            {/* Sliding Offer Ribbon Bar (Matching Screenshot 2) */}
-            {slidingOfferEnabled && (
-              <div
-                style={{
-                  background: "#F59E0B",
-                  color: "#0F172A",
-                  padding: "6px 0",
-                  fontSize: "0.68rem",
-                  fontWeight: 800,
-                  overflow: "hidden",
-                  whiteSpace: "nowrap",
-                  textAlign: "center",
-                  letterSpacing: "0.02em",
-                }}
-              >
-                ✨ {slidingOfferText} ✨ {slidingOfferText} ✨
-              </div>
-            )}
-
-            {/* Inner scroll area — the phone content scrolls independently of the
-                studio panes (plan §5.6), while the cart pill stays pinned below. */}
-            <div
-              style={{
-                flex: 1,
-                minHeight: 0,
-                overflowY: "auto",
-                overflowX: "hidden",
+            <iframe
+              ref={previewFrame}
+              title="Live preview of your customer shop"
+              src={`/shop/${workspace.portal.slug}?studio=1`}
+              onLoad={() => {
+                setPreviewReady(true);
+                sendDraft();
               }}
-            >
-            {/* Hero banner — a background photo behind the store header (Image 4):
-                catalogue photo, cover image, or per-kind default photography */}
-            <div
-              style={{
-                height: 260,
-                position: "relative",
-                background: heroBackground,
-              }}
+              style={{ width: "100%", height: "100%", border: 0, display: "block", background: "#000" }}
             />
-
-            {/* Storefront Header Card — sits over the hero photo's scrim (Image 4) */}
-            <div
-              style={{
-                padding: "0 1.25rem",
-                marginTop: -120,
-                position: "relative",
-                zIndex: 2,
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "flex-end", gap: "0.85rem" }}>
-                {/* Accent Avatar Badge */}
-                <div
-                  style={{
-                    width: 58,
-                    height: 58,
-                    borderRadius: 16,
-                    background: accentColor,
-                    color: "#0F172A",
-                    display: "grid",
-                    placeItems: "center",
-                    fontWeight: 900,
-                    fontSize: "1.6rem",
-                    boxShadow: "0 8px 20px rgba(0,0,0,0.4)",
-                    flexShrink: 0,
-                  }}
-                >
-                  {businessName.charAt(0).toUpperCase()}
-                </div>
-
-                <div style={{ overflow: "hidden" }}>
-                  <h2
-                    style={{
-                      fontSize: "1.3rem",
-                      fontWeight: 800,
-                      color: chrome.heading,
-                      margin: 0,
-                      lineHeight: 1.2,
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {businessName}
-                  </h2>
-                  <div
-                    style={{
-                      fontSize: "0.72rem",
-                      color: chrome.subtext,
-                      marginTop: 2,
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {tagline}
-                  </div>
-                </div>
-              </div>
-
-              {/* Rating & Location Row */}
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  fontSize: "0.68rem",
-                  color: chrome.body,
-                  marginTop: "0.75rem",
-                  flexWrap: "wrap",
-                }}
-              >
-                <span style={{ color: "#F59E0B", fontWeight: 700 }}>
-                  ★★★★★ {ratingScore}
-                </span>
-                <span>📍 {city}</span>
-                {openForOrders ? (
-                  <span style={{ color: "#34D399" }}>● Open now</span>
-                ) : (
-                  <span style={{ color: "#F87171" }}>● Closed for orders</span>
-                )}
-              </div>
-              <div style={{ fontSize: "0.66rem", color: chrome.subtext, marginTop: 2 }}>
-                📞 {phone}
-              </div>
-
-              {/* Real Category Pills (No stray S or B letter prefixes!) */}
-              <div
-                style={{
-                  display: "flex",
-                  gap: 6,
-                  overflowX: "auto",
-                  padding: "0.85rem 0 0.5rem",
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setSelectedCategory("All")}
-                  style={{
-                    background: selectedCategory === "All" ? accentColor : chrome.chip,
-                    color: selectedCategory === "All" ? "#0F172A" : chrome.chipText,
-                    border: "none",
-                    borderRadius: 9999,
-                    padding: "0.35rem 0.85rem",
-                    fontSize: "0.7rem",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  All
-                </button>
-                {categories.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setSelectedCategory(cat.name)}
-                    style={{
-                      background: selectedCategory === cat.name ? accentColor : chrome.chip,
-                      color: selectedCategory === cat.name ? "#0F172A" : chrome.chipText,
-                      border: "none",
-                      borderRadius: 9999,
-                      padding: "0.35rem 0.85rem",
-                      fontSize: "0.7rem",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {cat.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Hero Messaging — owner's headline & subheading */}
-            {(heroHeading.trim() || heroSubheading.trim()) && (
-              <div style={{ padding: "1.15rem 1.25rem 0.15rem" }}>
-                <h1
-                  style={{
-                    fontFamily: headingFont,
-                    fontSize: `${1.55 * resolved.headingScale}rem`,
-                    fontWeight: 800,
-                    color: chrome.heading,
-                    margin: 0,
-                    lineHeight: 1.15,
-                    letterSpacing: "-0.01em",
-                  }}
-                >
-                  {heroHeading}
-                </h1>
-                {heroSubheading.trim() ? (
-                  <p
-                    style={{
-                      fontSize: `${0.82 * resolved.textScale}rem`,
-                      color: chrome.body,
-                      margin: "0.55rem 0 0",
-                      lineHeight: 1.55,
-                    }}
-                  >
-                    {heroSubheading}
-                  </p>
-                ) : null}
-              </div>
-            )}
-
-            {/* Menu Items Section — Rendered from Real Store Products (One Source of Truth!) */}
-            <div style={{ padding: "0.75rem 1.25rem 5rem", flex: 1 }}>
-              {/* Product Cards — grouped by category ("Popular", "Bundles"…)
-                  and arranged by the chosen layout (plan §5 LayoutRenderer). */}
-              {filteredProducts.length === 0 ? (
-                <div
-                  style={{
-                    background: chrome.card,
-                    border: `1px dashed ${chrome.cardBorder}`,
-                    borderRadius: 16,
-                    padding: "2rem 1rem",
-                    textAlign: "center",
-                    color: chrome.subtext,
-                  }}
-                >
-                  <div style={{ fontSize: "1.5rem", marginBottom: 6 }}>
-                    {previewKind === "restaurant" ? "🍽️" : previewKind === "services" ? "💼" : "🛍️"}
-                  </div>
-                  <div style={{ fontSize: "0.85rem", fontWeight: 700, color: chrome.heading }}>
-                    No items in {selectedCategory} yet
-                  </div>
-                  <div style={{ fontSize: "0.72rem", marginTop: 4 }}>
-                    Click &quot;+ Add Product&quot; or &quot;✨ Generate with AI&quot; on the left to add items.
-                  </div>
-                </div>
-              ) : (
-                (() => {
-                  // Group into category sections while keeping the catalog order.
-                  const groups: { id: string; name: string; items: PortalProduct[] }[] = [];
-                  for (const p of filteredProducts) {
-                    const catId = p.categoryId ?? "";
-                    let g = groups.find((x) => x.id === catId);
-                    if (!g) {
-                      g = {
-                        id: catId,
-                        name: categories.find((c) => c.id === catId)?.name || "More",
-                        items: [],
-                      };
-                      groups.push(g);
-                    }
-                    g.items.push(p);
-                  }
-                  const layout = resolved.layout;
-                  const cols =
-                    previewDevice === "laptop" ? layout.columns.laptop : layout.columns.mobile;
-                  return groups.map((g) => (
-                    <div key={g.id || "uncategorized"} style={{ marginBottom: "1.75rem" }}>
-                      <div
-                        style={{
-                          fontFamily: headingFont,
-                          fontSize: `${1.3 * resolved.headingScale}rem`,
-                          fontWeight: 700,
-                          color: chrome.heading,
-                          letterSpacing: "-0.01em",
-                          marginBottom: "0.85rem",
-                        }}
-                      >
-                        {g.name}
-                      </div>
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-                          gap: layout.gap,
-                        }}
-                      >
-                        {g.items.map((p, i) => (
-                          <div
-                            key={p.id}
-                            style={{
-                              gridColumn:
-                                layout.bigFirst && i === 0 && cols > 1 ? "1 / -1" : undefined,
-                            }}
-                          >
-                            <TargetProductCard
-                              product={p}
-                              industry={industry}
-                              accentColor={accentColor}
-                              chrome={chrome}
-                              businessName={businessName}
-                              shopUrl={workspace.links.shopUrl}
-                              orderingMode={sellMode}
-                              inquiryLabel={inqButtonLabel || "Inquire"}
-                              layout={layout}
-                              onAdd={addToPreviewCart}
-                              onInquire={openInquiryForm}
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ));
-                })()
-              )}
-
-              {/* About / Story — AI Content Agent video, highlight chips & story */}
-              <div style={{ marginTop: "1.75rem" }}>
-                {videoUrl ? (
-                  <video
-                    src={videoUrl}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    style={{ width: "100%", borderRadius: 14, marginBottom: "0.75rem", background: "#000", display: "block" }}
-                  />
-                ) : null}
-                <div
-                  style={{
-                    padding: "1rem",
-                    background: chrome.card,
-                    borderRadius: 14,
-                    fontSize: "0.72rem",
-                    color: chrome.subtext,
-                    lineHeight: 1.5,
-                  }}
-                >
-                  {contentHighlights.length > 0 && (
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
-                      {contentHighlights.map((h) => (
-                        <span
-                          key={h}
-                          style={{
-                            background: `${accentColor}22`,
-                            color: accentColor,
-                            border: `1px solid ${accentColor}55`,
-                            borderRadius: 999,
-                            padding: "2px 8px",
-                            fontSize: "0.62rem",
-                            fontWeight: 700,
-                          }}
-                        >
-                          ✦ {h}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {aboutStory}
-                </div>
-              </div>
-
-              {/* Reviews Card matching Screenshot 1 */}
-              {googleReviewsEnabled && (
-                <div style={{ marginTop: "1.5rem" }}>
-                  <div
-                    style={{
-                      fontFamily: headingFont,
-                      fontSize: "1.25rem",
-                      fontWeight: 700,
-                      color: chrome.heading,
-                    }}
-                  >
-                    Reviews
-                  </div>
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                      fontSize: "0.72rem",
-                      color: chrome.subtext,
-                      marginTop: 2,
-                      marginBottom: "0.75rem",
-                    }}
-                  >
-                    <span style={{ fontWeight: 700, color: "#4285F4" }}>G</span>
-                    <span>Reviews on Google</span>
-                    {gbState?.connected && gbState.place?.rating != null && (
-                      <span style={{ color: "#F59E0B", fontWeight: 700 }}>
-                        ★ {gbState.place.rating.toFixed(1)}
-                        {gbState.place.reviewCount != null ? (
-                          <span style={{ color: chrome.subtext, fontWeight: 400 }}>
-                            {" "}({gbState.place.reviewCount})
-                          </span>
-                        ) : null}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Auto-posted 5-star reviews — filtered from the connected listing. */}
-                  {gbState?.connected && (gbState.reviews ?? []).length > 0 && (
-                    <div
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "0.55rem",
-                        marginBottom: "0.75rem",
-                      }}
-                    >
-                      {(gbState.reviews ?? []).map((r, i) => (
-                        <div
-                          key={`${r.author}-${i}`}
-                          style={{
-                            background: chrome.card,
-                            border: `1px solid ${chrome.cardSolidBorder}`,
-                            borderRadius: 12,
-                            padding: "0.6rem 0.7rem",
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 6,
-                              fontSize: "0.68rem",
-                            }}
-                          >
-                            <span
-                              style={{
-                                width: 20,
-                                height: 20,
-                                borderRadius: "50%",
-                                background: accentColor,
-                                color: "#0F172A",
-                                display: "grid",
-                                placeItems: "center",
-                                fontWeight: 800,
-                                fontSize: "0.6rem",
-                                flexShrink: 0,
-                              }}
-                            >
-                              {(r.author || "G").charAt(0).toUpperCase()}
-                            </span>
-                            <span style={{ fontWeight: 700, color: chrome.heading }}>
-                              {r.author}
-                            </span>
-                            <span style={{ color: "#F59E0B", marginLeft: "auto" }}>
-                              ★★★★★
-                            </span>
-                          </div>
-                          {r.text ? (
-                            <div
-                              style={{
-                                fontSize: "0.66rem",
-                                color: chrome.subtext,
-                                lineHeight: 1.45,
-                                marginTop: 4,
-                              }}
-                            >
-                              {r.text.length > 140 ? `${r.text.slice(0, 140).trimEnd()}…` : r.text}
-                            </div>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => setReviewFlowOpen(true)}
-                    style={{
-                      width: "100%",
-                      background: accentColor,
-                      color: "#0F172A",
-                      border: "none",
-                      borderRadius: 12,
-                      padding: "0.7rem",
-                      fontSize: "0.8rem",
-                      fontWeight: 700,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 6,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <span>✎</span> Write a review
-                  </button>
-
-                  <div
-                    style={{
-                      fontSize: "0.68rem",
-                      color: chrome.subtext,
-                      marginTop: "0.5rem",
-                      textAlign: "center",
-                      lineHeight: 1.4,
-                    }}
-                  >
-                    {gbState?.connected
-                      ? `Reviews are pulled from Google — only 5-star reviews are shown here.`
-                      : `Connect your Google Business Profile to show real 5-star reviews. Be the first to review ${businessName}.`}
-                  </div>
-                </div>
-              )}
-
-              {/* Install App button matching Screenshot 1 — downloads the store's
-                  Android APK, exactly what the shop's button does for customers (§4) */}
-              <div style={{ marginTop: "1.5rem", textAlign: "center" }}>
-                <button
-                  type="button"
-                  onClick={() => void onInstallApp()}
-                  style={{
-                    background: accentColor,
-                    color: "#0F172A",
-                    border: "none",
-                    borderRadius: 12,
-                    padding: "0.65rem 1.5rem",
-                    fontSize: "0.78rem",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                  }}
-                >
-                  <span>📥</span> Install App
-                </button>
-                {(refundPolicy.trim() || termsPolicy.trim() || privacyPolicy.trim()) && (
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "center",
-                      gap: 10,
-                      flexWrap: "wrap",
-                      marginTop: "0.75rem",
-                      fontSize: "0.62rem",
-                      color: chrome.subtext,
-                    }}
-                  >
-                    {refundPolicy.trim() ? (
-                      <span style={{ textDecoration: "underline", cursor: "pointer" }}>Refund Policy</span>
-                    ) : null}
-                    {termsPolicy.trim() ? (
-                      <span style={{ textDecoration: "underline", cursor: "pointer" }}>
-                        Terms &amp; Conditions
-                      </span>
-                    ) : null}
-                    {privacyPolicy.trim() ? (
-                      <span style={{ textDecoration: "underline", cursor: "pointer" }}>Privacy Policy</span>
-                    ) : null}
-                  </div>
-                )}
-                <div
-                  style={{
-                    fontSize: "0.65rem",
-                    color: chrome.subtext,
-                    marginTop: "0.75rem",
-                  }}
-                >
-                  © 2026 {businessName}
-                </div>
-              </div>
-            </div>
-            </div>
-
-            {/* Bottom Floating Cart Pill matching Screenshot 1 */}
-            <div
-              style={{
-                padding: "0 1rem 12px",
-                display: "flex",
-                justifyContent: "center",
-                flexShrink: 0,
-                zIndex: 10,
-              }}
-            >
-              <div
-                onClick={() => {
-                  if (cartCount === 0) {
-                    toast("Your cart is empty — tap “Tap to add” on an item first.", "warn");
-                    return;
-                  }
-                  setCartSheetOpen(true);
-                }}
-                style={{
-                  background: accentColor,
-                  color: "#0F172A",
-                  borderRadius: 9999,
-                  padding: "0.55rem 1.25rem",
-                  fontSize: "0.76rem",
-                  fontWeight: 700,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  boxShadow: "0 8px 25px rgba(0,0,0,0.5)",
-                  cursor: "pointer",
-                }}
-              >
-                <span>🛍️</span> View cart
-                <span
-                  style={{
-                    background: "rgba(0,0,0,0.15)",
-                    padding: "2px 7px",
-                    borderRadius: 9999,
-                    fontSize: "0.65rem",
-                  }}
-                >
-                  {cartCount} item{cartCount === 1 ? "" : "s"}
-                </span>
-              </div>
-            </div>
-
-            {/* Inquiry form — designed under Sell / Inquiry, opened by the
-                "Inquire" CTA on a product card (Inquiry mode) */}
-            {inquiryProduct && (
-              <div
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  zIndex: 25,
-                  background: "rgba(0,0,0,0.55)",
-                  display: "flex",
-                  alignItems: "flex-end",
-                }}
-                onClick={() => setInquiryProduct(null)}
-              >
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  style={{
-                    width: "100%",
-                    maxHeight: "88%",
-                    overflowY: "auto",
-                    background: chrome.sheet,
-                    borderRadius: "18px 18px 0 0",
-                    padding: "1.15rem 1.15rem 1.25rem",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "0.85rem",
-                  }}
-                >
-                  {inquirySent ? (
-                    <>
-                      <div
-                        style={{
-                          fontSize: "1.05rem",
-                          fontWeight: 800,
-                          color: chrome.heading,
-                          lineHeight: 1.4,
-                        }}
-                      >
-                        {inqSuccessMessage}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setInquiryProduct(null)}
-                        style={{
-                          width: "100%",
-                          background: accentColor,
-                          color: "#0F172A",
-                          border: "none",
-                          borderRadius: 9999,
-                          padding: "0.65rem 1rem",
-                          fontSize: "0.8rem",
-                          fontWeight: 800,
-                          cursor: "pointer",
-                        }}
-                      >
-                        Done
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "flex-start",
-                          gap: 8,
-                        }}
-                      >
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: "1.05rem", fontWeight: 800, color: chrome.heading }}>
-                            {inqFormTitle}
-                          </div>
-                          {inqFormSubtitle ? (
-                            <div
-                              style={{
-                                fontSize: "0.72rem",
-                                color: chrome.subtext,
-                                marginTop: 4,
-                                lineHeight: 1.5,
-                              }}
-                            >
-                              {inqFormSubtitle}
-                            </div>
-                          ) : null}
-                        </div>
-                        <button
-                          type="button"
-                          aria-label="Close form"
-                          onClick={() => setInquiryProduct(null)}
-                          style={{
-                            background: "none",
-                            border: "none",
-                            color: chrome.subtext,
-                            fontSize: "1rem",
-                            cursor: "pointer",
-                            flexShrink: 0,
-                          }}
-                        >
-                          ✕
-                        </button>
-                      </div>
-
-                      {/* The product name is always included automatically */}
-                      <div
-                        style={{
-                          fontSize: "0.68rem",
-                          color: chrome.body,
-                          background: chrome.card,
-                          border: `1px solid ${chrome.cardBorder}`,
-                          borderRadius: 8,
-                          padding: "0.45rem 0.65rem",
-                        }}
-                      >
-                        Regarding: <b style={{ color: chrome.heading }}>{inquiryProduct.name}</b>
-                      </div>
-
-                      {inqFields
-                        .filter((f) => f.enabled)
-                        .map((f) => (
-                          <div key={f.id}>
-                            <label
-                              style={{
-                                fontSize: "0.62rem",
-                                fontWeight: 800,
-                                letterSpacing: "0.06em",
-                                textTransform: "uppercase",
-                                color: chrome.subtext,
-                                display: "block",
-                                marginBottom: 4,
-                              }}
-                            >
-                              {f.label}
-                              {f.required ? <span style={{ color: "#F87171" }}> *</span> : null}
-                            </label>
-                            {f.type === "textarea" ? (
-                              <textarea
-                                rows={2}
-                                value={inquiryValues[f.id] ?? ""}
-                                onChange={(e) =>
-                                  setInquiryValues((v) => ({ ...v, [f.id]: e.target.value }))
-                                }
-                                style={{ ...cartFieldStyle, width: "100%", resize: "vertical", fontSize: "0.75rem" }}
-                              />
-                            ) : (
-                              <input
-                                type={
-                                  f.type === "date"
-                                    ? "date"
-                                    : f.type === "email"
-                                      ? "email"
-                                      : f.type === "phone"
-                                        ? "tel"
-                                        : "text"
-                                }
-                                value={inquiryValues[f.id] ?? ""}
-                                onChange={(e) =>
-                                  setInquiryValues((v) => ({ ...v, [f.id]: e.target.value }))
-                                }
-                                style={{ ...cartFieldStyle, width: "100%", fontSize: "0.75rem" }}
-                                placeholder={
-                                  f.type === "name"
-                                    ? "Your name"
-                                    : f.type === "phone"
-                                      ? "Your phone number"
-                                      : f.type === "email"
-                                        ? "you@email.com"
-                                        : ""
-                                }
-                              />
-                            )}
-                          </div>
-                        ))}
-
-                      <button
-                        type="button"
-                        onClick={submitInquiryForm}
-                        style={{
-                          width: "100%",
-                          marginTop: "0.25rem",
-                          background: accentColor,
-                          color: "#0F172A",
-                          border: "none",
-                          borderRadius: 9999,
-                          padding: "0.65rem 1rem",
-                          fontSize: "0.8rem",
-                          fontWeight: 800,
-                          cursor: "pointer",
-                        }}
-                      >
-                        {inqSubmitLabel}
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Cart Sheet — item list, quantities, total & customer name (plan §4) */}
-            {cartSheetOpen && (
-              <div
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  zIndex: 20,
-                  background: chrome.sheet,
-                  display: "flex",
-                  flexDirection: "column",
-                  padding: "1.1rem 1.1rem 1rem",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    paddingBottom: "0.75rem",
-                    borderBottom: `1px solid ${chrome.cardSolidBorder}`,
-                  }}
-                >
-                  <div>
-                    <div
-                      style={{
-                        fontFamily: headingFont,
-                        fontSize: "1.15rem",
-                        fontWeight: 700,
-                        color: chrome.heading,
-                      }}
-                    >
-                      Your cart
-                    </div>
-                    <div style={{ fontSize: "0.68rem", color: chrome.subtext, marginTop: 1 }}>
-                      {cartCount} item{cartCount === 1 ? "" : "s"} · Review before sending
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setCartSheetOpen(false)}
-                    style={{
-                      background: chrome.chip,
-                      border: "none",
-                      color: chrome.body,
-                      borderRadius: "50%",
-                      width: 30,
-                      height: 30,
-                      cursor: "pointer",
-                    }}
-                  >
-                    ✕
-                  </button>
-                </div>
-
-                <div
-                  style={{
-                    flex: 1,
-                    overflowY: "auto",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "0.6rem",
-                    padding: "0.85rem 0",
-                  }}
-                >
-                  {cartLines.length === 0 ? (
-                    <div style={{ fontSize: "0.75rem", color: chrome.subtext, textAlign: "center", padding: "2rem 0" }}>
-                      Your cart is empty.
-                    </div>
-                  ) : (
-                    cartLines.map(({ product, qty }) => (
-                      <div
-                        key={product.id}
-                        style={{
-                          background: chrome.card,
-                          border: `1px solid ${chrome.cardBorder}`,
-                          borderRadius: 12,
-                          padding: "0.6rem 0.7rem",
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 8,
-                        }}
-                      >
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div
-                            style={{
-                              fontSize: "0.76rem",
-                              fontWeight: 700,
-                              color: chrome.heading,
-                              whiteSpace: "nowrap",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                            }}
-                          >
-                            {product.name}
-                          </div>
-                          <div style={{ fontSize: "0.66rem", color: chrome.subtext, marginTop: 1 }}>
-                            ₹{product.price} each
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPreviewCart((c) => {
-                              const next = { ...c, [product.id]: qty - 1 };
-                              if (next[product.id] <= 0) delete next[product.id];
-                              return next;
-                            })
-                          }
-                          style={{
-                            background: chrome.chip,
-                            border: "none",
-                            color: chrome.heading,
-                            borderRadius: 6,
-                            width: 24,
-                            height: 24,
-                            cursor: "pointer",
-                            fontSize: "0.8rem",
-                          }}
-                        >
-                          −
-                        </button>
-                        <span style={{ fontSize: "0.78rem", fontWeight: 800, color: chrome.heading, minWidth: 14, textAlign: "center" }}>
-                          {qty}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setPreviewCart((c) => ({ ...c, [product.id]: qty + 1 }))}
-                          style={{
-                            background: chrome.chip,
-                            border: "none",
-                            color: chrome.heading,
-                            borderRadius: 6,
-                            width: 24,
-                            height: 24,
-                            cursor: "pointer",
-                            fontSize: "0.8rem",
-                          }}
-                        >
-                          +
-                        </button>
-                        <div style={{ fontSize: "0.76rem", fontWeight: 800, color: accentColor, minWidth: 52, textAlign: "right" }}>
-                          ₹{product.price * qty}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                <div style={{ borderTop: `1px solid ${chrome.cardSolidBorder}`, paddingTop: "0.8rem", display: "flex", flexDirection: "column", gap: "0.6rem" }}>
-                  {/* Order-time contact details: the buyer's name, WhatsApp
-                      number and phone travel with the pre-filled order message. */}
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
-                    <input
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="Your name *"
-                      aria-label="Your name"
-                      autoComplete="name"
-                      style={cartFieldStyle}
-                    />
-                    <input
-                      value={customerWhatsApp}
-                      onChange={(e) => setCustomerWhatsApp(e.target.value)}
-                      placeholder="WhatsApp number (if different from phone)"
-                      aria-label="WhatsApp number"
-                      inputMode="tel"
-                      autoComplete="tel"
-                      style={cartFieldStyle}
-                    />
-                    <input
-                      value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="Phone number *"
-                      aria-label="Phone number"
-                      inputMode="tel"
-                      autoComplete="tel"
-                      style={cartFieldStyle}
-                    />
-                    <div style={{ fontSize: "0.64rem", color: chrome.subtext, lineHeight: 1.45 }}>
-                      Your name, WhatsApp number and phone are sent with the order so {businessName} can confirm it.
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                    <span style={{ fontSize: "0.7rem", color: chrome.subtext, textTransform: "uppercase", letterSpacing: "0.06em", fontWeight: 700 }}>
-                      Total
-                    </span>
-                    <span style={{ fontSize: "1.15rem", fontWeight: 800, color: chrome.heading }}>₹{cartTotal}</span>
-                  </div>
-                  {whatsappOrderEnabled && phone ? (
-                    <button
-                      type="button"
-                      disabled={cartLines.length === 0 || !hasCustomerDetails()}
-                      title={
-                        cartLines.length === 0
-                          ? "Add an item first"
-                          : hasCustomerDetails()
-                            ? sellMode === "instant" && payLinksEnabled
-                              ? "Opens WhatsApp with your items, total, contact details and the payment link pre-filled"
-                              : "Opens WhatsApp with your items, quantities, total and contact details pre-filled"
-                            : "Enter your name and phone to send the order"
-                      }
-                      onClick={() => void sendOrderOnWhatsApp(cartLines)}
-                      style={{
-                        background: "#10B981",
-                        color: "#06281C",
-                        border: "none",
-                        borderRadius: 10,
-                        padding: "0.65rem 1rem",
-                        fontSize: "0.8rem",
-                        fontWeight: 800,
-                        cursor: cartLines.length === 0 || !hasCustomerDetails() ? "not-allowed" : "pointer",
-                        opacity: cartLines.length === 0 || !hasCustomerDetails() ? 0.5 : 1,
-                      }}
-                    >
-                      {sellMode === "inquiry"
-                        ? "💬 Send inquiry on WhatsApp"
-                        : payLinksEnabled
-                          ? "💳 Send order + payment link on WhatsApp"
-                          : "💬 Send order on WhatsApp"}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => window.open(workspace.links.shopUrl, "_blank")}
-                      style={{
-                        background: accentColor,
-                        color: "#0F172A",
-                        border: "none",
-                        borderRadius: 10,
-                        padding: "0.65rem 1rem",
-                        fontSize: "0.8rem",
-                        fontWeight: 800,
-                        cursor: "pointer",
-                      }}
-                    >
-                      Go to checkout ↗
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
           </div>
         </div>
       </div>

@@ -115,7 +115,7 @@ export function RulesTab({ config, patch }: { config: AgentConfig; patch: Patch 
         {offers.map((o, i) => {
           const expired = o.expired;
           return (
-            <div key={i} id={`offer-${i}`} style={{ border: `1px solid ${expired ? "rgba(244,63,94,0.4)" : "var(--border)"}`, background: expired ? "rgba(244,63,94,0.06)" : "var(--bg-elevated)", borderRadius: "var(--radius-md)", padding: "0.5rem 0.55rem", marginBottom: "0.45rem" }}>
+            <div key={i} id={`offer-${i}`} style={{ border: `1px solid ${expired ? "color-mix(in srgb, var(--rose-500) 40%, transparent)" : "var(--border)"}`, background: expired ? "color-mix(in srgb, var(--rose-500) 6%, transparent)" : "var(--bg-elevated)", borderRadius: "var(--radius-md)", padding: "0.5rem 0.55rem", marginBottom: "0.45rem" }}>
               <div style={{ display: "flex", gap: "0.4rem", marginBottom: "0.4rem", flexWrap: "wrap" }}>
                 <input
                   className="input"
@@ -151,7 +151,7 @@ export function RulesTab({ config, patch }: { config: AgentConfig; patch: Patch 
                   type="button"
                   className="btn-ghost"
                   aria-label="Remove offer"
-                  style={{ color: "#F43F5E", padding: "0.2rem 0.5rem" }}
+                  style={{ color: "var(--rose-500)", padding: "0.2rem 0.5rem" }}
                   onClick={() => patch({ allowedOffers: config.allowedOffers.filter((_, j) => j !== i) })}
                 >
                   ✕
@@ -167,7 +167,7 @@ export function RulesTab({ config, patch }: { config: AgentConfig; patch: Patch 
                   onChange={(e) => patch({ allowedOffers: config.allowedOffers.map((x, j) => (j === i ? { ...x, validUntil: e.target.value } : x)) })}
                   style={{ width: 150, fontSize: "0.72rem", padding: "0.25rem 0.4rem" }}
                 />
-                <span style={{ fontSize: "0.64rem", color: expired ? "#F43F5E" : "var(--text-muted)" }}>
+                <span style={{ fontSize: "0.64rem", color: expired ? "var(--rose-500)" : "var(--text-muted)" }}>
                   {expired ? "Expired — the gate blocks this quote" : "Leave empty for no expiry"}
                 </span>
               </div>
@@ -207,7 +207,7 @@ export function RulesTab({ config, patch }: { config: AgentConfig; patch: Patch 
                 <span>Email {config.dailyCaps.email}/d → {fmtMoney(config.dailyCaps.email * UNIT_COSTS.email * 30)}</span>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", fontSize: "0.74rem" }}>
-                <strong style={{ color: over ? "#F43F5E" : "var(--text-primary)" }}>
+                <strong style={{ color: over ? "var(--rose-500)" : "var(--text-primary)" }}>
                   {fmtMoney(perMonth)} / month at full caps
                 </strong>
                 <span style={{ color: "var(--text-muted)" }}>vs budget {fmtMoney(budget)}</span>
@@ -217,10 +217,10 @@ export function RulesTab({ config, patch }: { config: AgentConfig; patch: Patch 
                 {days ? <span style={{ fontSize: "0.66rem", color: "var(--text-muted)" }}>· caps last ~{days} days</span> : null}
               </div>
               <div style={{ height: 6, borderRadius: 3, background: "var(--border)", marginTop: "0.45rem", overflow: "hidden" }}>
-                <div style={{ height: "100%", width: `${pct}%`, background: over ? "#F43F5E" : "#10B981" }} />
+                <div style={{ height: "100%", width: `${pct}%`, background: over ? "var(--rose-500)" : "var(--emerald-500)" }} />
               </div>
               {over ? (
-                <div style={{ fontSize: "0.66rem", color: "#F43F5E", marginTop: "0.35rem" }}>
+                <div style={{ fontSize: "0.66rem", color: "var(--rose-500)", marginTop: "0.35rem" }}>
                   Full caps cost more than the monthly budget — the agent pauses itself when spend reaches {fmtMoney(budget)}.
                 </div>
               ) : null}
@@ -254,7 +254,7 @@ export function RulesTab({ config, patch }: { config: AgentConfig; patch: Patch 
                   type="button"
                   aria-label={`Remove seeded claim ${p}`}
                   disabled={!canOverride}
-                  style={{ background: "none", border: "none", color: canOverride ? "#F43F5E" : "var(--text-muted)", cursor: canOverride ? "pointer" : "not-allowed", padding: 0, fontSize: "0.7rem", lineHeight: 1, opacity: canOverride ? 1 : 0.5 }}
+                  style={{ background: "none", border: "none", color: canOverride ? "var(--rose-500)" : "var(--text-muted)", cursor: canOverride ? "pointer" : "not-allowed", padding: 0, fontSize: "0.7rem", lineHeight: 1, opacity: canOverride ? 1 : 0.5 }}
                   onClick={async () => {
                     const ok = await confirmDialog(
                       `“${p}” is a seeded default the Policy Gate blocks everywhere. Removing it weakens the guardrail for every lead — record the override?`,
@@ -319,7 +319,7 @@ export function StagesTab({ config, patch, pipelineId }: { config: AgentConfig; 
       </div>
 
       {!hasWon || !hasLost ? (
-        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", border: "1px solid rgba(244,63,94,0.35)", background: "rgba(244,63,94,0.06)", borderRadius: "var(--radius-md)", padding: "0.55rem 0.7rem", marginBottom: "0.7rem", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", border: "1px solid color-mix(in srgb, var(--rose-500) 35%, transparent)", background: "color-mix(in srgb, var(--rose-500) 6%, transparent)", borderRadius: "var(--radius-md)", padding: "0.55rem 0.7rem", marginBottom: "0.7rem", flexWrap: "wrap" }}>
           <span style={{ fontSize: "0.74rem", color: "var(--text-primary)", fontWeight: 700 }}>R1: Won / Lost terminal stages missing</span>
           <div style={{ flex: 1 }} />
           <button
@@ -337,7 +337,7 @@ export function StagesTab({ config, patch, pipelineId }: { config: AgentConfig; 
         </div>
       ) : null}
       {dangling.length > 0 ? (
-        <div style={{ fontSize: "0.72rem", color: "#F43F5E", marginBottom: "0.6rem" }}>
+        <div style={{ fontSize: "0.72rem", color: "var(--rose-500)", marginBottom: "0.6rem" }}>
           R11 broken: {dangling.map(([k]) => STAGE_MAP_LABELS[k as StageMapKey] ?? k).join(", ")} points at a deleted stage.
         </div>
       ) : null}

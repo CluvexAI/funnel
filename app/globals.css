@@ -42,14 +42,121 @@
   --transition-slow: 0.35s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* ---------- Colour palette (primitives) ----------
+   Generated from lib/theme/palette.json: edit that file, then run `node scripts/theme/sync-palette.mjs`.
+   Primitives carry no meaning; components should use the semantic tokens above or, until Phase 6.2 names them, these. */
+:root {
+  /* palette:begin */
+  --white: #ffffff;
+  --black: #000000;
+  --rose-100: #ffe4e6;
+  --rose-200: #fecdd3;
+  --rose-400: #fb7185;
+  --rose-500: #f43f5e;
+  --red-300: #fca5a5;
+  --red-400: #f87171;
+  --red-500: #ef4444;
+  --red-600: #dc2626;
+  --orange-500: #f97316;
+  --amber-300: #fcd34d;
+  --amber-400: #fbbf24;
+  --amber-500: #f59e0b;
+  --yellow-400: #facc15;
+  --yellow-500: #eab308;
+  --green-300: #86efac;
+  --green-400: #4ade80;
+  --green-500: #22c55e;
+  --emerald-400: #34d399;
+  --emerald-500: #10b981;
+  --emerald-600: #059669;
+  --teal-500: #14b8a6;
+  --sky-400: #38bdf8;
+  --sky-500: #0ea5e9;
+  --blue-300: #93c5fd;
+  --blue-500: #3b82f6;
+  --blue-600: #2563eb;
+  --indigo-500: #6366f1;
+  --violet-400: #a78bfa;
+  --violet-500: #8b5cf6;
+  --violet-900: #4c1d95;
+  --purple-500: #a855f7;
+  --pink-200: #fbcfe8;
+  --pink-300: #f9a8d4;
+  --pink-400: #f472b6;
+  --pink-500: #ec4899;
+  --pink-700: #be185d;
+  --gray-200: #e5e7eb;
+  --gray-400: #9ca3af;
+  --gray-500: #6b7280;
+  --slate-400: #94a3b8;
+  --slate-500: #64748b;
+  --slate-900: #0f172a;
+  --zinc-100: #f4f4f5;
+  --zinc-200: #e4e4e7;
+  --zinc-400: #a1a1aa;
+  --zinc-500: #71717a;
+  --zinc-600: #52525b;
+  --zinc-700: #3f3f46;
+  --zinc-900: #18181b;
+  --brand-facebook: #1877f2;
+  --brand-google-blue: #4285f4;
+  --brand-google-green: #34a853;
+  --brand-google-yellow: #fbbc05;
+  --brand-google-red: #ea4335;
+  --brand-linkedin: #0a66c2;
+  --brand-tiktok: #25f4ee;
+  --brand-instagram: #e1306c;
+  --c-0a0a0f: #0a0a0f;
+  --c-0b0b10: #0b0b10;
+  --c-0b0c14: #0b0c14;
+  --c-0d0d14: #0d0d14;
+  --c-0f0e1c: #0f0e1c;
+  --c-0f0f13: #0f0f13;
+  --c-111118: #111118;
+  --c-12131c: #12131c;
+  --c-14121c: #14121c;
+  --c-16161b: #16161b;
+  --c-171226: #171226;
+  --c-171722: #171722;
+  --c-1a1724: #1a1724;
+  --c-1e1b4b: #1e1b4b;
+  --c-1e1e24: #1e1e24;
+  --c-1f1b2c: #1f1b2c;
+  --c-241b3f: #241b3f;
+  --c-25252d: #25252d;
+  --c-27272d: #27272d;
+  --c-2a1230: #2a1230;
+  --c-2a2438: #2a2438;
+  --c-2a3550: #2a3550;
+  --c-311042: #311042;
+  --c-050505: #050505;
+  --c-33333f: #33333f;
+  --c-3a3a44: #3a3a44;
+  --c-5b9cf6: #5b9cf6;
+  --c-666666: #666666;
+  --c-7c7c88: #7c7c88;
+  --c-888888: #888888;
+  --c-9a9aa6: #9a9aa6;
+  --c-b4b4be: #b4b4be;
+  --c-b9aecb: #b9aecb;
+  --c-e53e3e: #e53e3e;
+  --c-ec398e: #ec398e;
+  --c-02020a: #02020a;
+  --c-5b5a78: #5b5a78;
+  --c-15141f: #15141f;
+  --c-7a79a0: #7a79a0;
+  --c-0d0e17: #0d0e17;
+  /* palette:end */
+}
+
 /* ---------- Accent presets ---------- */
 [data-accent="purple"]  { --accent: #8B5CF6; --accent-light: #A78BFA; --accent-dark: #6D28D9; --accent-glow: rgba(139,92,246,0.35); --border-accent: rgba(139,92,246,0.25); --border-focus: rgba(139,92,246,0.6); }
 [data-accent="pink"]    { --accent: #EC4899; --accent-light: #F472B6; --accent-dark: #BE185D; --accent-glow: rgba(236,72,153,0.35);  --border-accent: rgba(236,72,153,0.25);  --border-focus: rgba(236,72,153,0.6); }
-[data-accent="red"]     { --accent: #EF4444; --accent-light: #F87171; --accent-dark: #B91C1C; --accent-glow: rgba(239,68,68,0.35);   --border-accent: rgba(239,68,68,0.25);   --border-focus: rgba(239,68,68,0.6); }
+[data-accent="red"]     { --accent: #F43F5E; --accent-light: #FB7185; --accent-dark: #BE123C; --accent-glow: rgba(244,63,94,0.35); --border-accent: rgba(244,63,94,0.25); --border-focus: rgba(244,63,94,0.6); }
 [data-accent="orange"]  { --accent: #F97316; --accent-light: #FB923C; --accent-dark: #C2410C; --accent-glow: rgba(249,115,22,0.35);  --border-accent: rgba(249,115,22,0.25);  --border-focus: rgba(249,115,22,0.6); }
 [data-accent="yellow"]  { --accent: #EAB308; --accent-light: #FACC15; --accent-dark: #A16207; --accent-glow: rgba(234,179,8,0.35);   --border-accent: rgba(234,179,8,0.25);   --border-focus: rgba(234,179,8,0.6); }
-[data-accent="green"]   { --accent: #22C55E; --accent-light: #4ADE80; --accent-dark: #15803D; --accent-glow: rgba(34,197,94,0.35);   --border-accent: rgba(34,197,94,0.25);   --border-focus: rgba(34,197,94,0.6); }
-[data-accent="teal"]    { --accent: #14B8A6; --accent-light: #2DD4BF; --accent-dark: #0F766E; --accent-glow: rgba(20,184,166,0.35);  --border-accent: rgba(20,184,166,0.25);  --border-focus: rgba(20,184,166,0.6); }
+[data-accent="green"]   { --accent: #10B981; --accent-light: #34D399; --accent-dark: #047857; --accent-glow: rgba(16,185,129,0.35); --border-accent: rgba(16,185,129,0.25); --border-focus: rgba(16,185,129,0.6); }
+[data-accent="teal"]    { --accent: #06B6D4; --accent-light: #22D3EE; --accent-dark: #0E7490; --accent-glow: rgba(6,182,212,0.35); --border-accent: rgba(6,182,212,0.25); --border-focus: rgba(6,182,212,0.6); }
 [data-accent="blue"]    { --accent: #3B82F6; --accent-light: #60A5FA; --accent-dark: #1D4ED8; --accent-glow: rgba(59,130,246,0.35);  --border-accent: rgba(59,130,246,0.25);  --border-focus: rgba(59,130,246,0.6); }
 [data-accent="violet"]  { --accent: #A855F7; --accent-light: #C084FC; --accent-dark: #7E22CE; --accent-glow: rgba(168,85,247,0.35);  --border-accent: rgba(168,85,247,0.25);  --border-focus: rgba(168,85,247,0.6); }
 [data-accent="neutral"] { --accent: #111114; --accent-light: #27272A; --accent-dark: #09090B; --accent-glow: rgba(17,17,20,0.35);   --border-accent: rgba(255,255,255,0.08); --border-focus: rgba(255,255,255,0.2); }
@@ -58,6 +165,22 @@
 @theme inline {
   --font-sans: "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", monospace;
+  /* Public front page (app/welcome) */
+  --font-display: "Space Grotesk", sans-serif;
+  --font-jakarta: "Plus Jakarta Sans", sans-serif;
+  --color-obsidian: #06070a;
+  --color-terminal: #0b0d13;
+  --color-terminal-card: #10141f;
+  --color-terminal-border: #1c2438;
+  --color-cyber-green: #00ff66;
+  --color-cyber-cyan: #00f0ff;
+  --color-cyber-amber: #ffb300;
+  --color-cyber-danger: #ff3366;
+  --color-matrix-dim: #1e293b;
+  --shadow-neon-green: 0 0 20px -3px rgba(0, 255, 102, 0.4);
+  --shadow-neon-cyan: 0 0 25px -3px rgba(0, 240, 255, 0.4);
+  --shadow-hud-sm: 0 0 0 1px rgba(0, 240, 255, 0.25), 0 8px 24px -4px rgba(0, 0, 0, 0.8);
+  --shadow-hud-glow: 0 0 35px -5px rgba(0, 240, 255, 0.15);
 }
 
 /* ---------- Base Reset ---------- */
@@ -79,8 +202,8 @@ body {
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: var(--bg-panel); }
-::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--white) 12%, transparent); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--white) 20%, transparent); }
 
 /* ---------- Aurora Background ---------- */
 .aurora-overlay {
@@ -137,13 +260,15 @@ body {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
   padding: 0.625rem 1.25rem; border-radius: var(--radius-pill);
   background: linear-gradient(135deg, var(--accent), var(--accent-dark));
-  color: #fff; font-weight: 600; font-size: 0.875rem; letter-spacing: 0.01em;
+  color: var(--accent-text, var(--white)); font-weight: 600; font-size: 0.875rem; letter-spacing: 0.01em;
   box-shadow: var(--shadow-button); border: none; cursor: pointer;
   transition: opacity var(--transition), transform var(--transition), box-shadow var(--transition);
   position: relative; overflow: hidden;
+  /* New stacking context so the hover overlay below can sit BEHIND the label (it used to paint over the text on hover). */
+  isolation: isolate;
 }
 .btn-primary::before {
-  content: ""; position: absolute; inset: 0;
+  content: ""; position: absolute; inset: 0; z-index: -1;
   background: linear-gradient(135deg, var(--accent-light), var(--accent));
   opacity: 0; transition: opacity var(--transition);
 }
@@ -158,7 +283,7 @@ body {
   border: 1px solid var(--border); cursor: pointer;
   transition: background var(--transition), border-color var(--transition);
 }
-.btn-secondary:hover { background: var(--bg-hover); border-color: rgba(255,255,255,0.15); }
+.btn-secondary:hover { background: var(--bg-hover); border-color: color-mix(in srgb, var(--white) 15%, transparent); }
 
 .btn-ghost {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
@@ -171,11 +296,11 @@ body {
 .btn-danger {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
   padding: 0.625rem 1.25rem; border-radius: var(--radius-pill);
-  background: #EF4444; color: #fff; font-weight: 600; font-size: 0.875rem;
+  background: var(--red-500); color: var(--white); font-weight: 600; font-size: 0.875rem;
   border: none; cursor: pointer;
   transition: background var(--transition), transform var(--transition);
 }
-.btn-danger:hover { background: #DC2626; transform: translateY(-1px); }
+.btn-danger:hover { background: var(--red-600); transform: translateY(-1px); }
 
 /* ---------- Badges ---------- */
 .badge {
@@ -184,23 +309,23 @@ body {
   font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
 }
 .badge-accent { background: var(--accent-glow); color: var(--accent-light); border: 1px solid var(--border-accent); }
-.badge-success { background: rgba(34,197,94,0.15); color: #4ADE80; border: 1px solid rgba(34,197,94,0.25); }
-.badge-warning { background: rgba(234,179,8,0.15); color: #FACC15; border: 1px solid rgba(234,179,8,0.25); }
-.badge-danger { background: rgba(239,68,68,0.15); color: #F87171; border: 1px solid rgba(239,68,68,0.25); }
-.badge-neutral { background: rgba(255,255,255,0.06); color: var(--text-secondary); border: 1px solid var(--border); }
+.badge-success { background: color-mix(in srgb, var(--green-500) 15%, transparent); color: var(--green-400); border: 1px solid color-mix(in srgb, var(--green-500) 25%, transparent); }
+.badge-warning { background: color-mix(in srgb, var(--yellow-500) 15%, transparent); color: var(--yellow-400); border: 1px solid color-mix(in srgb, var(--yellow-500) 25%, transparent); }
+.badge-danger { background: color-mix(in srgb, var(--red-500) 15%, transparent); color: var(--red-400); border: 1px solid color-mix(in srgb, var(--red-500) 25%, transparent); }
+.badge-neutral { background: color-mix(in srgb, var(--white) 6%, transparent); color: var(--text-secondary); border: 1px solid var(--border); }
 
 /* ---------- Toggle Switch ---------- */
 .toggle-track {
   position: relative; display: inline-flex; width: 2.5rem; height: 1.375rem;
-  border-radius: var(--radius-pill); background: rgba(255,255,255,0.12);
+  border-radius: var(--radius-pill); background: color-mix(in srgb, var(--white) 12%, transparent);
   cursor: pointer; transition: background var(--transition); flex-shrink: 0;
 }
 .toggle-track.on { background: var(--accent); }
 .toggle-knob {
   position: absolute; top: 3px; left: 3px; width: 1rem; height: 1rem; border-radius: 50%;
-  background: rgba(255,255,255,0.5); transition: transform var(--transition), background var(--transition);
+  background: color-mix(in srgb, var(--white) 50%, transparent); transition: transform var(--transition), background var(--transition);
 }
-.toggle-track.on .toggle-knob { transform: translateX(1.125rem); background: #fff; }
+.toggle-track.on .toggle-knob { transform: translateX(1.125rem); background: var(--white); }
 
 /* ---------- Sidebar ---------- */
 .sidebar {
@@ -233,7 +358,7 @@ body {
   width: 2rem; height: 2rem; border-radius: 8px;
   background: linear-gradient(135deg, var(--accent), var(--accent-dark));
   display: flex; align-items: center; justify-content: center;
-  font-size: 0.875rem; font-weight: 800; color: #fff; flex-shrink: 0;
+  font-size: 0.875rem; font-weight: 800; color: var(--white); flex-shrink: 0;
   box-shadow: 0 2px 8px var(--accent-glow);
 }
 .sidebar-logo-text { font-size: 0.8rem; font-weight: 700; color: var(--text-primary); line-height: 1.2; }
@@ -266,7 +391,7 @@ body {
 /* ---------- Topbar ---------- */
 .topbar {
   position: fixed; top: 0; left: 240px; right: 0; height: 56px;
-  background: rgba(10, 10, 15, 0.85); backdrop-filter: blur(12px);
+  background: color-mix(in srgb, var(--c-0a0a0f) 85%, transparent); backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
   display: flex; align-items: center; padding: 0 1.5rem; gap: 1rem; z-index: 40;
   transition: left 180ms ease-out;
@@ -285,17 +410,17 @@ body {
 
 /* ---------- Renewal Banner ---------- */
 .renewal-banner {
-  background: linear-gradient(135deg, rgba(239,68,68,0.12), rgba(239,68,68,0.06));
-  border: 1px solid rgba(239,68,68,0.3); border-radius: var(--radius-md);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--red-500) 12%, transparent), color-mix(in srgb, var(--red-500) 6%, transparent));
+  border: 1px solid color-mix(in srgb, var(--red-500) 30%, transparent); border-radius: var(--radius-md);
   padding: 0.75rem 1rem; display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1.5rem;
   animation: pulse-border 2.5s ease-in-out infinite;
 }
 @keyframes pulse-border {
-  0%, 100% { border-color: rgba(239,68,68,0.3); }
-  50%       { border-color: rgba(239,68,68,0.6); }
+  0%, 100% { border-color: color-mix(in srgb, var(--red-500) 30%, transparent); }
+  50%       { border-color: color-mix(in srgb, var(--red-500) 60%, transparent); }
 }
-.renewal-banner-text { font-size: 0.8125rem; color: #FCA5A5; flex: 1; }
-.renewal-banner-text strong { color: #F87171; }
+.renewal-banner-text { font-size: 0.8125rem; color: var(--red-300); flex: 1; }
+.renewal-banner-text strong { color: var(--red-400); }
 
 /* ---------- Metric Cards ---------- */
 .metric-card {
@@ -324,6 +449,30 @@ body {
 .tool-card:hover::after { opacity: 1; }
 .tool-card.locked { opacity: 0.55; cursor: not-allowed; filter: grayscale(0.5); }
 .tool-card.locked:hover { transform: none; border-color: var(--border); box-shadow: var(--shadow-card); }
+.tool-open-btn {
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  margin-top: auto;
+  pointer-events: none;
+}
+.tool-open-btn span {
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+.tool-card:hover .tool-open-btn {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+.tool-card:hover .tool-open-btn span {
+  transform: translateX(3px);
+}
 .tool-icon-wrap {
   width: 2.5rem; height: 2.5rem; border-radius: 10px;
   display: flex; align-items: center; justify-content: center;
@@ -347,7 +496,7 @@ body {
   white-space: nowrap;
   transition: background var(--transition), color var(--transition);
 }
-.cat-tab.active { background: var(--accent); color: #fff; font-weight: 600; }
+.cat-tab.active { background: var(--accent); color: var(--white); font-weight: 600; }
 .cat-tab:hover:not(.active) { background: var(--bg-hover); color: var(--text-primary); }
 
 /* ---------- Customer shop (public /shop/:slug) — mobile polish ---------- */
@@ -397,15 +546,15 @@ body {
   container-name: builder-canvas;
 }
 .funnel-card {
-  background: linear-gradient(150deg, color-mix(in srgb, #ffffff 10%, transparent), color-mix(in srgb, #ffffff 4%, transparent));
+  background: linear-gradient(150deg, color-mix(in srgb, var(--white) 10%, transparent), color-mix(in srgb, var(--white) 4%, transparent));
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
 }
 .funnel-card.glass {
-  background: color-mix(in srgb, #ffffff 7%, transparent);
-  border-color: color-mix(in srgb, #ffffff 16%, transparent);
+  background: color-mix(in srgb, var(--white) 7%, transparent);
+  border-color: color-mix(in srgb, var(--white) 16%, transparent);
 }
 .funnel-card.tinted {
   background: color-mix(in srgb, var(--bg-base) 75%, transparent);
@@ -440,7 +589,7 @@ body {
   width: 2rem; height: 2rem; border-radius: 50%;
   background: linear-gradient(135deg, var(--accent), var(--accent-dark));
   display: flex; align-items: center; justify-content: center;
-  font-size: 0.75rem; font-weight: 700; color: #fff; flex-shrink: 0;
+  font-size: 0.75rem; font-weight: 700; color: var(--white); flex-shrink: 0;
 }
 
 /* ---------- Step Tracker ---------- */
@@ -450,7 +599,7 @@ body {
   font-size: 0.7rem; font-weight: 700; color: var(--text-muted);
   background: var(--bg-panel); flex-shrink: 0; transition: all var(--transition);
 }
-.step-dot.completed { background: var(--accent); border-color: var(--accent); color: #fff; }
+.step-dot.completed { background: var(--accent); border-color: var(--accent); color: var(--white); }
 .step-dot.active { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 4px var(--accent-glow); }
 
 /* ---------- Skeleton ---------- */
@@ -464,7 +613,7 @@ body {
 }
 
 /* ---------- Glass Panel ---------- */
-.glass-panel { background: rgba(17, 17, 20, 0.7); backdrop-filter: blur(12px); border: 1px solid var(--border); }
+.glass-panel { background: color-mix(in srgb, var(--bg-panel) 70%, transparent); backdrop-filter: blur(12px); border: 1px solid var(--border); }
 
 /* ---------- Text utilities ---------- */
 .text-accent { color: var(--accent); }
@@ -523,7 +672,7 @@ body {
     background: color-mix(in srgb, var(--bg-panel) 92%, transparent);
     backdrop-filter: blur(10px);
     border-top: 1px solid var(--border);
-    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.25);
+    box-shadow: 0 -8px 24px color-mix(in srgb, var(--black) 25%, transparent);
   }
 }
 .funnel-faq-item summary::-webkit-details-marker { display: none; }
@@ -577,7 +726,7 @@ body {
 path.wf-sim-path {
   stroke-dasharray: 12 6;
   animation: wf-flow 0.9s linear infinite;
-  filter: drop-shadow(0 0 4px rgba(99, 102, 241, 0.65));
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--indigo-500) 65%, transparent));
 }
 @media (prefers-reduced-motion: reduce) {
   /* §15 — no flowing-dash animation; the path stays statically highlighted */
@@ -587,6 +736,13 @@ path.wf-sim-path {
     stroke-width: 4;
     filter: none;
   }
+}
+
+/* Customer shop product grid — the standard design (an Appearance look overrides columns/gap, see the shop page). */
+.shop-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(244px, 100%), 244px));
 }
 
 /* --- Snapshot template cards (Select Snapshot Template gallery) ------------- */
@@ -601,58 +757,56 @@ path.wf-sim-path {
   pointer-events: auto;
 }
 
-/* Light scrollbars for the white template gallery — the global dark-theme
-   scrollbar styling is invisible on the white panel (right: vertical,
-   bottom: horizontal). White thumb on a slate track so it is clearly visible. */
+/* Scrollbars for the dark template gallery — a lighter thumb on a dark track so it stays visible. */
 .snap-gallery {
   scrollbar-width: auto;
-  scrollbar-color: #ffffff #cbd5e1;
+  scrollbar-color: var(--c-5b5a78) var(--c-15141f);
 }
 .snap-gallery::-webkit-scrollbar {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
 }
 .snap-gallery::-webkit-scrollbar-track {
-  background: #cbd5e1;
+  background: var(--c-15141f);
 }
 .snap-gallery::-webkit-scrollbar-thumb {
-  background: #ffffff;
+  background: var(--c-5b5a78);
   border-radius: 10px;
-  border: 3px solid #cbd5e1;
+  border: 3px solid var(--c-15141f);
   background-clip: padding-box;
 }
 .snap-gallery::-webkit-scrollbar-thumb:hover {
-  background: #f1f5f9;
+  background: var(--c-7a79a0);
   background-clip: padding-box;
 }
 .snap-gallery::-webkit-scrollbar-corner {
-  background: #cbd5e1;
+  background: var(--c-15141f);
 }
 
 /* Visible scrollbars for the Store Studio options panel (left column). The
-   global 6px 12%-white thumb is invisible on the dark #0D0E17 panel, so the
+   global 6px 12%-white thumb is invisible on the dark var(--c-0d0e17) panel, so the
    owner could not see how to scroll to the Background/Template swatches. A
    wider, higher-contrast thumb makes the scroll affordance obvious. */
 .studio-panel {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.42) rgba(255, 255, 255, 0.07);
+  scrollbar-color: color-mix(in srgb, var(--white) 42%, transparent) color-mix(in srgb, var(--white) 7%, transparent);
 }
 .studio-panel::-webkit-scrollbar {
   width: 12px;
 }
 .studio-panel::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.06);
+  background: color-mix(in srgb, var(--white) 6%, transparent);
   border-radius: 8px;
   margin: 8px 0;
 }
 .studio-panel::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.34);
+  background: color-mix(in srgb, var(--white) 34%, transparent);
   border-radius: 8px;
   border: 3px solid transparent;
   background-clip: padding-box;
 }
 .studio-panel::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.55);
+  background: color-mix(in srgb, var(--white) 55%, transparent);
   background-clip: padding-box;
 }
 .studio-panel::-webkit-scrollbar-corner {
@@ -666,31 +820,31 @@ path.wf-sim-path {
    chaining into the outer panel once the section bottom is reached. */
 .appearance-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.55) rgba(255, 255, 255, 0.10);
+  scrollbar-color: color-mix(in srgb, var(--white) 55%, transparent) color-mix(in srgb, var(--white) 10%, transparent);
 }
 .appearance-scroll::-webkit-scrollbar {
   width: 12px;
 }
 .appearance-scroll::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--border);
   border-radius: 8px;
   margin: 6px 0;
 }
 .appearance-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.55);
+  background: color-mix(in srgb, var(--white) 55%, transparent);
   border-radius: 8px;
   border: 3px solid transparent;
   background-clip: padding-box;
 }
 .appearance-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.75);
+  background: color-mix(in srgb, var(--white) 75%, transparent);
   background-clip: padding-box;
 }
 .appearance-scroll::-webkit-scrollbar-corner {
   background: transparent;
 }
 .appearance-scroll:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.4);
+  outline: 2px solid color-mix(in srgb, var(--white) 40%, transparent);
   outline-offset: -2px;
 }
 
@@ -701,7 +855,7 @@ path.wf-sim-path {
 .product-list-scroll,
 .studio-modal {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.55) rgba(255, 255, 255, 0.10);
+  scrollbar-color: color-mix(in srgb, var(--white) 55%, transparent) color-mix(in srgb, var(--white) 10%, transparent);
 }
 .product-list-scroll::-webkit-scrollbar,
 .studio-modal::-webkit-scrollbar {
@@ -709,20 +863,20 @@ path.wf-sim-path {
 }
 .product-list-scroll::-webkit-scrollbar-track,
 .studio-modal::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--border);
   border-radius: 8px;
   margin: 6px 0;
 }
 .product-list-scroll::-webkit-scrollbar-thumb,
 .studio-modal::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.55);
+  background: color-mix(in srgb, var(--white) 55%, transparent);
   border-radius: 8px;
   border: 3px solid transparent;
   background-clip: padding-box;
 }
 .product-list-scroll::-webkit-scrollbar-thumb:hover,
 .studio-modal::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.75);
+  background: color-mix(in srgb, var(--white) 75%, transparent);
   background-clip: padding-box;
 }
 .product-list-scroll::-webkit-scrollbar-corner,
@@ -731,6 +885,32 @@ path.wf-sim-path {
 }
 .product-list-scroll:focus-visible,
 .studio-modal:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.4);
+  outline: 2px solid color-mix(in srgb, var(--white) 40%, transparent);
   outline-offset: -2px;
 }
+
+/* Country-code list (AI Ads sign-up): always-visible scrollbar on the right */
+.country-list { scrollbar-width: thin; scrollbar-color: var(--accent) var(--bg-elevated); }
+.country-list::-webkit-scrollbar { width: 8px; }
+.country-list::-webkit-scrollbar-track { background: var(--bg-elevated); border-radius: 8px; }
+.country-list::-webkit-scrollbar-thumb { background: var(--accent); border-radius: 8px; }
+
+
+/* Content Studio inside the client portal's light (#FAF7F2) workspace: cards are #FAF7F2 with dark, readable text.
+   Only the theme variables are overridden, so every .card / .badge / .btn-* in the studio follows. */
+.cs-light {
+  --bg-panel:     #FAF7F2;
+  --bg-elevated:  #F3EEE6;
+  --bg-hover:     #EBE4D8;
+  --border:       rgba(17, 17, 20, 0.16);
+  --text-primary:   #1A1A1F;
+  --text-secondary: #44444C;
+  --text-muted:     #6B6B73;
+  --text-label:     #33333A;
+  --shadow-card:    0 2px 14px rgba(17, 17, 20, 0.08);
+}
+.cs-light .badge-neutral { background: rgba(17, 17, 20, 0.06); color: var(--text-secondary); }
+.cs-light .badge-accent { color: var(--accent-dark); }
+.cs-light .badge-warning { color: #92400e; }
+.cs-light .btn-secondary:hover { border-color: rgba(17, 17, 20, 0.3); }
+.cs-light .card:hover { border-color: rgba(17, 17, 20, 0.28); }

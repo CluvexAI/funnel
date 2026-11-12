@@ -55,7 +55,7 @@ export function GuardrailsView() {
         className="card"
         style={{
           padding: "1.15rem 1.25rem",
-          borderColor: state.killSwitch ? "rgba(239,68,68,0.4)" : undefined,
+          borderColor: state.killSwitch ? "color-mix(in srgb, var(--red-500) 40%, transparent)" : undefined,
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", flexWrap: "wrap" }}>

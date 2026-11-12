@@ -1,12 +1,20 @@
 "use client";
 
-import { useState, Suspense } from "react";
+import { useEffect, useState, Suspense } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AgentTicker } from "@/components/pipeline/agent";
 import { ConfirmHost, fmtMoney, ToastHost } from "@/components/pipeline/ui";
 import { setUiState, useUiState } from "@/components/builder/ui-state";
 import { resellingMetrics, useReselling } from "@/components/reselling/store";
+import { useUnlockFacts } from "@/components/nav/use-unlock-facts";
+import { buildNavGroups, type UnlockFacts } from "@/lib/nav/registry";
+import { useMe } from "@/components/auth/use-me";
+import { formatCredits, useCredits } from "@/components/credits/use-credits";
+import { AccountMenu, initialOf, signOut } from "@/components/auth/account-menu";
+import { DEFAULT_BRAND, useBrand } from "@/lib/sync/brand";
+import { NotificationBell } from "@/components/notifications/bell";
+import { TotalIncomeChip } from "@/components/dashboard/reseller-dashboard";
 
 // ─── Icons (inline SVGs for zero-dep) ───────────────────────────────────────
 
@@ -102,6 +110,23 @@ const icons = {
       <path d="M7 9V7a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" strokeWidth="1.6" />
     </svg>
   ),
+  link: (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-[18px] h-[18px]">
+      <path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.6-2.6a3 3 0 0 0-4.2-4.2l-.9.9" strokeLinecap="round" />
+      <path d="M11.5 8.5a3 3 0 0 0-4.2 0l-2.6 2.6a3 3 0 0 0 4.2 4.2l.9-.9" strokeLinecap="round" />
+    </svg>
+  ),
+  box: (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-[18px] h-[18px]">
+      <path d="M3 6.5 10 3l7 3.5v7L10 17l-7-3.5v-7Z" strokeLinejoin="round" />
+      <path d="M3 6.5 10 10l7-3.5M10 10v7" strokeLinejoin="round" />
+    </svg>
+  ),
+  funnel: (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-[18px] h-[18px]">
+      <path d="M3 4h14l-5 6v5l-4 1.5V10L3 4Z" strokeLinejoin="round" />
+    </svg>
+  ),
   shield: (
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-[18px] h-[18px]">
       <path d="M10 2l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V5l7-3Z" />
@@ -117,6 +142,26 @@ const icons = {
       <path d="M5 5l10 10M15 5L5 15" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   ),
+  course: (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-[18px] h-[18px]">
+      <path d="M2 7.5 10 4l8 3.5-8 3.5-8-3.5Z" strokeLinejoin="round" />
+      <path d="M5.5 9.3V13c0 1.2 2 2.3 4.5 2.3s4.5-1.1 4.5-2.3V9.3M18 7.5V12" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  webinar: (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-[18px] h-[18px]">
+      <circle cx="10" cy="10" r="2" />
+      <path d="M5.5 5.5a6.4 6.4 0 0 0 0 9M14.5 5.5a6.4 6.4 0 0 1 0 9M3 3a10 10 0 0 0 0 14M17 3a10 10 0 0 1 0 14" strokeLinecap="round" />
+    </svg>
+  ),
+  headset: (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-[18px] h-[18px]">
+      <path d="M3 11V9a7 7 0 0 1 14 0v2" strokeLinecap="round" />
+      <rect x="2" y="11" width="3.5" height="5" rx="1.2" />
+      <rect x="14.5" y="11" width="3.5" height="5" rx="1.2" />
+      <path d="M16 16c0 1.5-1.5 2.5-4 2.5" strokeLinecap="round" />
+    </svg>
+  ),
   portal: (
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-[18px] h-[18px]">
       <rect x="3" y="3" width="14" height="14" rx="3" />
@@ -128,46 +173,30 @@ const icons = {
 
 // ─── Navigation config ───────────────────────────────────────────────────────
 
-const navGroups = [
-  {
-    label: "Platform",
-    items: [
-      { href: "/", icon: icons.grid, label: "Apps" },
-      { href: "/lead-magnets", icon: icons.magnet, label: "Lead Magnets" },
-      { href: "/pipeline", icon: icons.pipeline, label: "Pipeline CRM" },
-      { href: "/analytics", icon: icons.chart, label: "Analytics" },
-    ],
-  },
-  {
-    label: "Engagement",
-    items: [
-      { href: "/inbox", icon: icons.inbox, label: "Inbox", badge: "3" },
-      { href: "/tasks", icon: icons.check, label: "My Tasks" },
-      { href: "/automation", icon: icons.zap, label: "Automation" },
-      { href: "/calendar", icon: icons.calendar, label: "Calendar" },
-    ],
-  },
-  {
-    label: "Business",
-    items: [
-      { href: "/reselling", icon: icons.money, label: "Reselling Program" },
-      { href: "/client-portals", icon: icons.portal, label: "Client Portals" },
-      { href: "/contacts", icon: icons.users, label: "Contacts / CRM" },
-      { href: "/ai-ads", icon: icons.ads, label: "AI Ads Portal" },
-    ],
-  },
-  {
-    label: "Settings",
-    items: [
-      { href: "/settings", icon: icons.settings, label: "Settings" },
-    ],
-  },
-];
+/** Sidebar groups come from the shared registry (lib/nav/registry.ts); tools still locked are left out. */
+function groupsFor(facts: UnlockFacts, isAdmin = false) {
+  return buildNavGroups(facts, isAdmin).map((group) => ({
+    label: group.label,
+    items: group.items.map((item) => ({ ...item, icon: icons[item.icon as keyof typeof icons] ?? icons.grid })),
+  }));
+}
+
+const NO_FACTS: UnlockFacts = { leads: 0, audits: 0 };
 
 // ─── Sidebar ─────────────────────────────────────────────────────────────────
 
 function SidebarNav() {
-  const pathname = usePathname();
+  const livePathname = usePathname();
+  // The server HTML for a dynamic route (e.g. /webinars/[id]) is rendered before the real URL is
+  // known, so the active item could differ from the client's first render → hydration mismatch.
+  // Render "nothing active" first, then switch to the live path once mounted.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const pathname = mounted ? livePathname : "";
+  // Unlock facts live in this browser (CRM leads), so they only apply after mount to keep hydration identical.
+  const facts = useUnlockFacts();
+  const me = useMe();
+  const navGroups = groupsFor(mounted ? facts : NO_FACTS, me?.kind === "admin");
 
   return (
     <nav className="sidebar-nav">
@@ -175,7 +204,7 @@ function SidebarNav() {
         <div key={group.label}>
           <div className="sidebar-section-label">{group.label}</div>
           {group.items.map((item) => {
-            const active = pathname === item.href;
+            const active = pathname === item.href || (item.href !== "/" && item.href !== "/control" && pathname.startsWith(item.href + "/"));
             return (
               <Link
                 key={item.href}
@@ -198,6 +227,7 @@ function SidebarNav() {
 }
 
 function SidebarNavFallback() {
+  const navGroups = groupsFor(NO_FACTS);
   return (
     <nav className="sidebar-nav">
       {navGroups.map((group) => (
@@ -226,15 +256,19 @@ function SidebarNavFallback() {
 function Sidebar() {
   const ui = useUiState();
   const collapsed = ui.appNavCollapsed;
+  const brand = useBrand();
+  const me = useMe();
+  const { info: credits } = useCredits();
+  const custom = brand.name !== DEFAULT_BRAND.name;
 
   return (
     <aside className={`sidebar${collapsed ? " collapsed" : ""}`}>
       {/* Logo / Org Branding */}
       <div className="sidebar-logo">
-        <div className="sidebar-logo-icon">C</div>
+        <div className="sidebar-logo-icon">{(brand.name[0] ?? "C").toUpperCase()}</div>
         <div>
-          <div className="sidebar-logo-text">Cluvex Digital</div>
-          <div className="sidebar-logo-sub">Solutions</div>
+          <div className="sidebar-logo-text">{custom ? brand.name : "Cluvex Digital"}</div>
+          {custom ? null : <div className="sidebar-logo-sub">Solutions</div>}
         </div>
         <button
           type="button"
@@ -247,6 +281,9 @@ function Sidebar() {
           {collapsed ? "»" : "«"}
         </button>
       </div>
+
+      {/* Total income (resellers) — opens the Income Breakdown */}
+      <TotalIncomeChip />
 
       {/* Navigation */}
       <Suspense fallback={<SidebarNavFallback />}>
@@ -278,7 +315,7 @@ function Sidebar() {
             className="badge badge-accent"
             style={{ fontSize: "0.65rem" }}
           >
-            1,240
+            {formatCredits(credits)}
           </span>
         </div>
         <div
@@ -289,7 +326,7 @@ function Sidebar() {
           }}
         >
           <div className="avatar" style={{ width: "1.75rem", height: "1.75rem", fontSize: "0.7rem" }}>
-            T
+            {initialOf(me?.name ?? "Tanmoy")}
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div
@@ -302,10 +339,10 @@ function Sidebar() {
                 whiteSpace: "nowrap",
               }}
             >
-              Tanmoy
+              {me?.name ?? "Tanmoy"}
             </div>
             <div style={{ fontSize: "0.65rem", color: "var(--text-muted)" }}>
-              Owner
+              {me?.kind === "admin" ? "Admin" : me?.kind === "reseller" ? "Reseller" : "Owner"}
             </div>
           </div>
           <button
@@ -314,6 +351,18 @@ function Sidebar() {
             aria-label="Settings"
           >
             {icons.settings}
+          </button>
+          <button
+            className="btn-ghost"
+            style={{ padding: "0.25rem", borderRadius: "6px" }}
+            aria-label="Sign out"
+            title="Sign out"
+            onClick={() => void signOut(me?.kind)}
+          >
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-[18px] h-[18px]" aria-hidden="true">
+              <path d="M8 3H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3" strokeLinecap="round" />
+              <path d="M13 6l4 4-4 4M17 10H8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </button>
         </div>
       </div>
@@ -369,29 +418,11 @@ function Topbar() {
           </span>
         </div>
 
-        {/* Notifications */}
-        <button
-          className="btn-ghost"
-          style={{ padding: "0.375rem", position: "relative" }}
-          aria-label="Notifications"
-          id="notifications-btn"
-        >
-          {icons.bell}
-          <span
-            style={{
-              position: "absolute",
-              top: "4px",
-              right: "4px",
-              width: "6px",
-              height: "6px",
-              borderRadius: "50%",
-              background: "var(--accent)",
-            }}
-          />
-        </button>
+        {/* Notifications: the bell opens the reseller's notifications (admins: the send page) */}
+        <NotificationBell icon={icons.bell} />
 
         {/* Avatar */}
-        <div className="avatar">T</div>
+        <AccountMenu />
       </div>
     </header>
   );
@@ -438,7 +469,7 @@ function RenewalModal({
         position: "fixed",
         inset: 0,
         zIndex: 9999,
-        background: "rgba(0, 0, 0, 0.78)",
+        background: "color-mix(in srgb, var(--black) 78%, transparent)",
         backdropFilter: "blur(8px)",
         display: "flex",
         alignItems: "center",
@@ -458,7 +489,7 @@ function RenewalModal({
           padding: "1.75rem",
           background: "var(--bg-card)",
           border: "1px solid var(--border-accent)",
-          boxShadow: "0 25px 60px rgba(0, 0, 0, 0.6), 0 0 35px var(--accent-glow)",
+          boxShadow: "0 25px 60px color-mix(in srgb, var(--black) 60%, transparent), 0 0 35px var(--accent-glow)",
           position: "relative",
         }}
         onClick={(e) => e.stopPropagation()}
@@ -487,9 +518,9 @@ function RenewalModal({
                 width: "3.5rem",
                 height: "3.5rem",
                 borderRadius: "50%",
-                background: "rgba(34, 197, 94, 0.15)",
-                border: "1px solid rgba(34, 197, 94, 0.4)",
-                color: "#22C55E",
+                background: "color-mix(in srgb, var(--green-500) 15%, transparent)",
+                border: "1px solid color-mix(in srgb, var(--green-500) 40%, transparent)",
+                color: "var(--green-500)",
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -517,8 +548,8 @@ function RenewalModal({
                 display: "inline-flex",
                 alignItems: "center",
                 gap: "0.5rem",
-                background: "rgba(34, 197, 94, 0.12)",
-                color: "#4ADE80",
+                background: "color-mix(in srgb, var(--green-500) 12%, transparent)",
+                color: "var(--green-400)",
                 padding: "0.4rem 0.85rem",
                 borderRadius: "var(--radius-pill)",
                 fontSize: "0.75rem",
@@ -532,7 +563,7 @@ function RenewalModal({
           <>
             {/* Urgency Badge */}
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem" }}>
-              <span className="badge badge-accent" style={{ fontSize: "0.62rem", letterSpacing: "0.04em", background: "rgba(239, 68, 68, 0.2)", color: "#F87171", border: "1px solid rgba(239, 68, 68, 0.4)" }}>
+              <span className="badge badge-accent" style={{ fontSize: "0.62rem", letterSpacing: "0.04em", background: "color-mix(in srgb, var(--red-500) 20%, transparent)", color: "var(--red-400)", border: "1px solid color-mix(in srgb, var(--red-500) 40%, transparent)" }}>
                 ⚠ RENEWAL DEADLINE: 7 DAYS REMAINING
               </span>
             </div>
@@ -576,7 +607,7 @@ function RenewalModal({
               </div>
               <div>
                 <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Commissions Protected</div>
-                <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "#4ADE80" }}>{fmtMoney(projected)} / yr</div>
+                <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--green-400)" }}>{fmtMoney(projected)} / yr</div>
               </div>
               <div style={{ gridColumn: "span 2", paddingTop: "0.5rem", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-secondary)" }}>License Due / Settlement:</span>
@@ -688,16 +719,16 @@ function RenewalBanner({
         className="renewal-banner"
         role="alert"
         style={{
-          background: "rgba(34, 197, 94, 0.12)",
-          borderColor: "rgba(34, 197, 94, 0.3)",
-          color: "#4ADE80",
+          background: "color-mix(in srgb, var(--green-500) 12%, transparent)",
+          borderColor: "color-mix(in srgb, var(--green-500) 30%, transparent)",
+          color: "var(--green-400)",
         }}
       >
-        <span style={{ color: "#4ADE80", flexShrink: 0 }}>
+        <span style={{ color: "var(--green-400)", flexShrink: 0 }}>
           {icons.check}
         </span>
-        <p className="renewal-banner-text" style={{ color: "#86EFAC" }}>
-          <strong style={{ color: "#4ADE80" }}>✓ Reseller License Protected!</strong>{" "}
+        <p className="renewal-banner-text" style={{ color: "var(--green-300)" }}>
+          <strong style={{ color: "var(--green-400)" }}>✓ Reseller License Protected!</strong>{" "}
           {clientCount > 0
             ? `${clientCount} client${clientCount === 1 ? "" : "s"} secured & future commissions preserved.`
             : "Future commissions preserved."}{" "}
@@ -706,7 +737,7 @@ function RenewalBanner({
         <button
           onClick={onDismiss}
           className="btn-secondary"
-          style={{ fontSize: "0.75rem", padding: "0.3rem 0.75rem", flexShrink: 0, borderColor: "rgba(34, 197, 94, 0.4)", color: "#86EFAC" }}
+          style={{ fontSize: "0.75rem", padding: "0.3rem 0.75rem", flexShrink: 0, borderColor: "color-mix(in srgb, var(--green-500) 40%, transparent)", color: "var(--green-300)" }}
         >
           Dismiss
         </button>
@@ -716,7 +747,7 @@ function RenewalBanner({
 
   return (
     <div className="renewal-banner" role="alert">
-      <span style={{ color: "#F87171", flexShrink: 0 }}>
+      <span style={{ color: "var(--red-400)", flexShrink: 0 }}>
         {icons.lock}
       </span>
       <p className="renewal-banner-text">

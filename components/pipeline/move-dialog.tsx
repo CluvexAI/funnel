@@ -213,7 +213,7 @@ export function useMoveAction(): MoveAction {
                 />
               )}
               {fieldError ? (
-                <div style={{ color: "#F43F5E", fontSize: "0.72rem", marginTop: "0.3rem" }}>{fieldError}</div>
+                <div style={{ color: "var(--rose-500)", fontSize: "0.72rem", marginTop: "0.3rem" }}>{fieldError}</div>
               ) : null}
             </Field>
             {pending.needs === "datetime" && (

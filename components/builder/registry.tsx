@@ -6,7 +6,7 @@
  * the editor canvas and the published page.
  */
 import { createElement, useEffect, useRef, useState, type ReactNode } from "react";
-import { captureLead } from "@/components/pipeline/store";
+import { submitLead } from "@/components/pipeline/store";
 import { recordLead } from "@/components/funnel/storage";
 import { IMAGE_ACCEPT, isInstagramPostUrl, isVideoFileUrl, placeholderImage, uploadMedia } from "./media";
 import type { ElementTypeName, NodeStyle, Props } from "./model";
@@ -131,7 +131,7 @@ function FormWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
     }
     recordLead(values.name);
     if (ctx.pipelineId) {
-      captureLead({
+      submitLead({
         pipelineId: ctx.pipelineId,
         name: values.name,
         email: props.showEmail ? values.email : "",
@@ -565,7 +565,7 @@ function SubscribeWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
     }
     recordLead(email);
     if (ctx.pipelineId) {
-      captureLead({
+      submitLead({
         pipelineId: ctx.pipelineId,
         name: email,
         email,
@@ -963,7 +963,7 @@ function QuestionnaireWidget({ props, ctx, scored }: { props: Props; ctx: Render
   const finish = (leadEmail: string) => {
     // Preview mode is sandboxed — no lead is created (plan §8).
     if (ctx.mode === "live" && ctx.pipelineId && leadEmail) {
-      captureLead({
+      submitLead({
         pipelineId: ctx.pipelineId,
         name: leadEmail,
         email: leadEmail,
@@ -1995,7 +1995,7 @@ function OrderFormWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
     }
     recordLead(values.name);
     if (ctx.pipelineId) {
-      captureLead({
+      submitLead({
         pipelineId: ctx.pipelineId,
         name: values.name,
         email: values.email,
@@ -2108,22 +2108,18 @@ function CartWidget({ props }: { props: Props }) {
           <span style={{ color: "var(--accent)" }}>{String(props.total)}</span>
         </div>
       )}
-      <button
-        type="button"
-        style={{
-          marginTop: 12,
-          width: "100%",
-          padding: "12px 18px",
-          borderRadius: "var(--radius)",
-          border: "none",
-          background: "var(--btn-bg)",
-          color: "var(--btn-text)",
-          fontWeight: 900,
-          cursor: "pointer",
-        }}
-      >
-        {String(props.buttonText ?? "Checkout")}
-      </button>
+      {(() => {
+        // "Payment link" = a link created in Settings → Payments (slug, /pay/slug or a full URL). Opens the secure pay page.
+        const raw = String(props.payLink ?? "").trim();
+        const payHref = !raw ? "" : /^https?:\/\//i.test(raw) ? raw : `/pay/${raw.replace(/^\/?pay\//, "").replace(/^\/+/, "")}`;
+        const style: React.CSSProperties = {
+          marginTop: 12, display: "block", textAlign: "center", textDecoration: "none", boxSizing: "border-box", width: "100%", padding: "12px 18px",
+          borderRadius: "var(--radius)", border: "none", background: "var(--btn-bg)", color: "var(--btn-text)", fontWeight: 900, cursor: "pointer",
+        };
+        return payHref
+          ? <a href={payHref} target="_blank" rel="noopener noreferrer" style={style}>{String(props.buttonText ?? "Checkout")}</a>
+          : <button type="button" style={style}>{String(props.buttonText ?? "Checkout")}</button>;
+      })()}
     </div>
   );
 }
@@ -3549,12 +3545,14 @@ export const WIDGETS: Record<ElementTypeName, WidgetDef> = {
       items: ["Starter Kit | 2 | ₹4,999", "Onboarding call | 1 | Free"],
       total: "₹9,998",
       buttonText: "Checkout",
+      payLink: "",
     },
     fields: [
       { key: "title", label: "Title", type: "text" },
       { key: "items", label: "Items (Product | Qty | Price)", type: "list" },
       { key: "total", label: "Total", type: "text" },
       { key: "buttonText", label: "Button text", type: "text" },
+      { key: "payLink", label: "Payment link (from Settings → Payments)", type: "text" },
     ],
     render: (props) => <CartWidget props={props} />,
   },

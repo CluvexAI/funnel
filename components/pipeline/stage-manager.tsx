@@ -88,7 +88,7 @@ export function StageManager({
 
   return (
     <>
-      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 850, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)" }} />
+      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 850, background: "color-mix(in srgb, var(--black) 60%, transparent)", backdropFilter: "blur(4px)" }} />
       <div
         id="stage-manager"
         className="animate-fade-up"
@@ -103,7 +103,7 @@ export function StageManager({
           zIndex: 860,
           background: "var(--bg-panel)",
           borderLeft: "1px solid var(--border)",
-          boxShadow: "-20px 0 60px rgba(0,0,0,0.5)",
+          boxShadow: "-20px 0 60px color-mix(in srgb, var(--black) 50%, transparent)",
           display: "flex",
           flexDirection: "column",
         }}
@@ -209,7 +209,7 @@ export function StageManager({
                           height: 16,
                           borderRadius: "50%",
                           background: c,
-                          border: lane.color === c ? "2px solid #fff" : "2px solid transparent",
+                          border: lane.color === c ? "2px solid var(--white)" : "2px solid transparent",
                           cursor: "pointer",
                           padding: 0,
                         }}
@@ -244,7 +244,7 @@ export function StageManager({
                     type="button"
                     className="btn-ghost"
                     aria-label={`Delete ${lane.name}`}
-                    style={{ padding: "0.2rem 0.4rem", fontSize: "0.8rem", color: "#F43F5E" }}
+                    style={{ padding: "0.2rem 0.4rem", fontSize: "0.8rem", color: "var(--rose-500)" }}
                     onClick={() => {
                       setDeleteTarget(lane);
                       setDeleteMoveTo("");
@@ -339,7 +339,7 @@ export function StageManager({
                       height: 18,
                       borderRadius: "50%",
                       background: c,
-                      border: newColor === c ? "2px solid #fff" : "2px solid transparent",
+                      border: newColor === c ? "2px solid var(--white)" : "2px solid transparent",
                       cursor: "pointer",
                       padding: 0,
                     }}

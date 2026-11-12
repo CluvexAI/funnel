@@ -306,8 +306,8 @@ export function TestTab({ config, pipelineId }: { config: AgentConfig; pipelineI
               display: "flex",
               gap: "0.55rem",
               alignItems: "flex-start",
-              border: `1px solid ${c.ok ? "rgba(34,197,94,0.3)" : "rgba(244,63,94,0.35)"}`,
-              background: c.ok ? "rgba(34,197,94,0.07)" : "rgba(244,63,94,0.06)",
+              border: `1px solid ${c.ok ? "color-mix(in srgb, var(--green-500) 30%, transparent)" : "color-mix(in srgb, var(--rose-500) 35%, transparent)"}`,
+              background: c.ok ? "color-mix(in srgb, var(--green-500) 7%, transparent)" : "color-mix(in srgb, var(--rose-500) 6%, transparent)",
               borderRadius: "var(--radius-md)",
               padding: "0.5rem 0.65rem",
             }}
@@ -372,7 +372,7 @@ export function TestTab({ config, pipelineId }: { config: AgentConfig; pipelineI
           {persona.blurb} · consent for this run: <strong>{persona.simConsent}</strong> — you play the lead, the agent replies through the real Policy Gate.
         </div>
 
-        <div id="sim-transcript" style={{ display: "flex", flexDirection: "column", gap: "0.45rem", maxHeight: 280, overflowY: "auto", padding: "0.3rem", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", background: "rgba(0,0,0,0.15)", marginBottom: "0.55rem" }}>
+        <div id="sim-transcript" style={{ display: "flex", flexDirection: "column", gap: "0.45rem", maxHeight: 280, overflowY: "auto", padding: "0.3rem", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", background: "color-mix(in srgb, var(--black) 15%, transparent)", marginBottom: "0.55rem" }}>
           {transcript.length === 0 ? <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", textAlign: "center", padding: "1rem" }}>No messages yet — send the canned line below to start.</div> : null}
           {transcript.map((e, i) => (
             <div key={i} style={{ alignSelf: e.role === "lead" ? "flex-end" : "flex-start", maxWidth: "85%" }}>
@@ -381,8 +381,8 @@ export function TestTab({ config, pipelineId }: { config: AgentConfig; pipelineI
                   fontSize: "0.74rem",
                   padding: "0.45rem 0.6rem",
                   borderRadius: "var(--radius-md)",
-                  background: e.role === "lead" ? "rgba(99,102,241,0.18)" : "var(--bg-elevated)",
-                  border: `1px solid ${e.role === "lead" ? "rgba(99,102,241,0.4)" : "var(--border)"}`,
+                  background: e.role === "lead" ? "color-mix(in srgb, var(--indigo-500) 18%, transparent)" : "var(--bg-elevated)",
+                  border: `1px solid ${e.role === "lead" ? "color-mix(in srgb, var(--indigo-500) 40%, transparent)" : "var(--border)"}`,
                   color: "var(--text-primary)",
                   whiteSpace: "pre-wrap",
                 }}
@@ -403,7 +403,7 @@ export function TestTab({ config, pipelineId }: { config: AgentConfig; pipelineI
                   </span>
                   {e.kb ? <span className="badge badge-neutral" style={{ fontSize: "0.56rem" }}>{e.kb}</span> : null}
                   {e.cost ? <span className="badge badge-neutral" style={{ fontSize: "0.56rem" }}>{fmtMoney(e.cost)}</span> : null}
-                  {e.reason ? <span style={{ fontSize: "0.62rem", color: "#F59E0B" }}>{e.reason}</span> : null}
+                  {e.reason ? <span style={{ fontSize: "0.62rem", color: "var(--amber-500)" }}>{e.reason}</span> : null}
                 </div>
               ) : null}
             </div>
@@ -456,7 +456,7 @@ export function TestTab({ config, pipelineId }: { config: AgentConfig; pipelineI
           </button>
         </div>
         {dryResult ? (
-          <div id="dry-result" style={{ fontSize: "0.72rem", color: "var(--text-secondary)", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.5rem 0.6rem", background: "rgba(0,0,0,0.15)" }}>
+          <div id="dry-result" style={{ fontSize: "0.72rem", color: "var(--text-secondary)", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.5rem 0.6rem", background: "color-mix(in srgb, var(--black) 15%, transparent)" }}>
             {dryResult.step ? (
               <>
                 <div style={{ marginBottom: "0.3rem" }}>
@@ -472,7 +472,7 @@ export function TestTab({ config, pipelineId }: { config: AgentConfig; pipelineI
                     <span className={`badge ${dryResult.gate.decision === "allowed" ? "badge-success" : dryResult.gate.decision === "needs_approval" ? "badge-warning" : "badge-danger"}`} style={{ fontSize: "0.58rem" }}>
                       {dryResult.gate.decision}
                     </span>{" "}
-                    <span style={{ color: "#F59E0B" }}>{dryResult.gate.reason ?? ""}</span>
+                    <span style={{ color: "var(--amber-500)" }}>{dryResult.gate.reason ?? ""}</span>
                     {dryResult.gate.rescheduleAt ? <span style={{ color: "var(--text-muted)" }}> → rescheduled {new Date(dryResult.gate.rescheduleAt).toLocaleString()}</span> : null}
                   </div>
                 ) : null}
@@ -512,21 +512,21 @@ export function TestTab({ config, pipelineId }: { config: AgentConfig; pipelineI
                   display: "flex",
                   gap: "0.5rem",
                   alignItems: "baseline",
-                  border: `1px solid ${r.pass ? "rgba(34,197,94,0.3)" : "rgba(244,63,94,0.4)"}`,
-                  background: r.pass ? "rgba(34,197,94,0.06)" : "rgba(244,63,94,0.07)",
+                  border: `1px solid ${r.pass ? "color-mix(in srgb, var(--green-500) 30%, transparent)" : "color-mix(in srgb, var(--rose-500) 40%, transparent)"}`,
+                  background: r.pass ? "color-mix(in srgb, var(--green-500) 6%, transparent)" : "color-mix(in srgb, var(--rose-500) 7%, transparent)",
                   borderRadius: "var(--radius-md)",
                   padding: "0.35rem 0.5rem",
                   flexWrap: "wrap",
                 }}
               >
-                <span style={{ fontSize: "0.7rem", color: r.pass ? "var(--text-primary)" : "#F43F5E", flex: 1, minWidth: 160 }}>{r.name}</span>
+                <span style={{ fontSize: "0.7rem", color: r.pass ? "var(--text-primary)" : "var(--rose-500)", flex: 1, minWidth: 160 }}>{r.name}</span>
                 <span className={`badge ${r.pass ? "badge-success" : "badge-danger"}`} style={{ fontSize: "0.55rem" }}>
                   {r.pass ? "pass" : "fail"}
                 </span>
                 <span style={{ fontSize: "0.62rem", color: "var(--text-muted)" }}>
                   expected {r.expected} · got {r.actual}
                 </span>
-                {r.reason ? <span style={{ fontSize: "0.62rem", color: "#F59E0B" }}>{r.reason}</span> : null}
+                {r.reason ? <span style={{ fontSize: "0.62rem", color: "var(--amber-500)" }}>{r.reason}</span> : null}
               </div>
             ))}
           </div>

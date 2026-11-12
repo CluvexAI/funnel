@@ -6,6 +6,7 @@ import type { NextRequest } from "next/server";
 import { jsonError, readJsonBody } from "@/lib/client-portals/api-helpers";
 import { runLifecycleAction } from "@/lib/client-portals/lifecycle";
 import { flushNotificationQueue } from "@/lib/client-portals/notifications";
+import { sameBusinessName } from "@/lib/client-portals/slugs";
 import { getPortalsDb, toPortalCard } from "@/lib/client-portals/store";
 import { currentUserId } from "@/lib/client-portals/user";
 
@@ -14,7 +15,7 @@ interface LifecycleBody {
   confirmName?: string;
 }
 
-const ACTIONS = new Set(["pause", "resume", "archive", "restore", "delete"]);
+const ACTIONS = new Set(["pause", "resume", "archive", "restore", "delete", "purge"]);
 
 export async function POST(
   request: NextRequest,
@@ -31,13 +32,15 @@ export async function POST(
   const db = getPortalsDb();
   const portal = db.portals.find((p) => p.id === id);
   if (!portal) return jsonError("Portal not found.", "not_found", 404);
-  if (action === "delete" && body.body.confirmName !== portal.businessName) {
+  if (action === "delete" && !sameBusinessName(body.body.confirmName ?? "", portal.businessName)) {
     return jsonError("Type the business name exactly to confirm deletion.", "confirm_required", 400);
   }
 
-  const result = runLifecycleAction(action as "pause", id, currentUserId(), Date.now());
+  const result = runLifecycleAction(action as "pause", id, (await currentUserId()), Date.now());
   if (!result.ok) return jsonError(result.error, "lifecycle_failed", 400);
-  flushNotificationQueue(Date.now());
+  // A portal deleted forever no longer exists — there is no card to return.
+  if (action === "purge") return NextResponse.json({ ok: true, message: result.message, portal: null });
+  if (action !== "delete") flushNotificationQueue(Date.now());
   return NextResponse.json({
     ok: true,
     message: result.message,

@@ -22,7 +22,7 @@ export async function GET(): Promise<Response> {
     );
   }
 
-  const record = getRecord(currentUserId());
+  const record = getRecord((await currentUserId()));
   if (!record) {
     return NextResponse.json({ error: "Facebook sign-in required.", code: "disconnected" }, { status: 401 });
   }
@@ -56,7 +56,7 @@ export async function GET(): Promise<Response> {
     if (info?.tokenDead) {
       // Marketing API 190/102 — expired or revoked: clear the token so the client can
       // reopen the sign-in popup.
-      deleteToken(currentUserId());
+      deleteToken((await currentUserId()));
       return NextResponse.json({ error: info.message, code: "token_expired" }, { status: 401 });
     }
     console.error("[facebook/connect-data]", e);

@@ -36,10 +36,10 @@ export function ToastHost(): ReactNode {
   }, []);
   if (items.length === 0) return null;
   const colors: Record<ToastItem["kind"], string> = {
-    info: "#6366F1",
-    success: "#10B981",
-    error: "#F43F5E",
-    warn: "#F59E0B",
+    info: "var(--indigo-500)",
+    success: "var(--emerald-500)",
+    error: "var(--rose-500)",
+    warn: "var(--amber-500)",
   };
   return (
     <div
@@ -67,7 +67,7 @@ export function ToastHost(): ReactNode {
             padding: "0.65rem 0.9rem",
             fontSize: "0.8rem",
             color: "var(--text-primary)",
-            boxShadow: "0 10px 30px rgba(0,0,0,0.5)",
+            boxShadow: "0 10px 30px color-mix(in srgb, var(--black) 50%, transparent)",
           }}
         >
           {t.message}
@@ -90,6 +90,8 @@ export function Modal({
   maximizable = false,
   maximized = false,
   onToggleMaximize,
+  maxHeight = "90vh",
+  avoidSidebar = false,
 }: {
   title: string;
   subtitle?: string;
@@ -102,7 +104,22 @@ export function Modal({
   maximizable?: boolean;
   maximized?: boolean;
   onToggleMaximize?: () => void;
+  /** Height cap of the dialog when not maximized. */
+  maxHeight?: string;
+  /** Centre the dialog in the space beside the app sidebar instead of the whole window (the sidebar sits above dialogs). */
+  avoidSidebar?: boolean;
 }) {
+  const [sidebarW, setSidebarW] = useState(0);
+  useEffect(() => {
+    if (!avoidSidebar) return;
+    const measure = () => {
+      const el = document.querySelector("aside.sidebar");
+      setSidebarW(el ? Math.max(0, Math.round(el.getBoundingClientRect().right)) : 0);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [avoidSidebar]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -121,12 +138,13 @@ export function Modal({
         position: "fixed",
         inset: 0,
         zIndex: 9000,
-        background: "rgba(0,0,0,0.78)",
+        background: "color-mix(in srgb, var(--black) 78%, transparent)",
         backdropFilter: "blur(8px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         padding: "1rem",
+        paddingLeft: avoidSidebar && sidebarW ? `${sidebarW + 16}px` : undefined,
       }}
     >
       <div
@@ -137,11 +155,11 @@ export function Modal({
           width: maximized ? "calc(100vw - 2rem)" : `min(100%, ${width}px)`,
           ...(maximized
             ? { height: "calc(100vh - 2rem)", maxHeight: "none", display: "flex", flexDirection: "column" }
-            : { maxHeight: "90vh", overflow: "auto" }),
+            : { maxHeight, overflow: "auto" }),
           background: "var(--bg-panel)",
           border: "1px solid var(--border)",
           borderRadius: "var(--radius-lg)",
-          boxShadow: "0 30px 80px rgba(0,0,0,0.6)",
+          boxShadow: "0 30px 80px color-mix(in srgb, var(--black) 60%, transparent)",
         }}
       >
         <div
@@ -348,7 +366,7 @@ export function Row({ children, gap = "0.6rem" }: { children: ReactNode; gap?: s
   return <div style={{ display: "flex", gap, flexWrap: "wrap" }}>{children}</div>;
 }
 
-export function violetBtn(color = "#6366F1"): React.CSSProperties {
+export function violetBtn(color = "var(--indigo-500)"): React.CSSProperties {
   return { background: color, borderColor: color, whiteSpace: "nowrap" } as React.CSSProperties;
 }
 

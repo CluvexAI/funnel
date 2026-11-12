@@ -137,7 +137,7 @@ export function ItemEditor({
       style={{
         position: "fixed",
         inset: 0,
-        background: "rgba(0,0,0,0.6)",
+        background: "color-mix(in srgb, var(--black) 60%, transparent)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -376,7 +376,7 @@ function VariantCard({
           </button>
         )}
       </div>
-      {variant.error && <div style={{ fontSize: "0.72rem", color: "#F87171" }}>⚠ {variant.error}</div>}
+      {variant.error && <div style={{ fontSize: "0.72rem", color: "var(--red-400)" }}>⚠ {variant.error}</div>}
     </div>
   );
 }

@@ -124,7 +124,7 @@ function JobTable({
               <div>
                 <div style={{ fontWeight: 600 }}>{job.title}</div>
                 {job.error && (
-                  <div style={{ color: job.state === "failed" ? "#F87171" : "var(--text-muted)", fontSize: "0.72rem" }}>
+                  <div style={{ color: job.state === "failed" ? "var(--red-400)" : "var(--text-muted)", fontSize: "0.72rem" }}>
                     {job.error}
                     {job.errorClass ? ` — ${ERROR_LABEL[job.errorClass] ?? job.errorClass}` : ""}
                   </div>

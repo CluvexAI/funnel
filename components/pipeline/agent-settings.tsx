@@ -132,7 +132,7 @@ export function AgentSettings({
 
   return (
     <>
-      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 850, background: "rgba(0,0,0,0.65)", backdropFilter: "blur(4px)" }} />
+      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 850, background: "color-mix(in srgb, var(--black) 65%, transparent)", backdropFilter: "blur(4px)" }} />
       <div
         id="agent-settings-panel"
         className="animate-fade-up"
@@ -147,7 +147,7 @@ export function AgentSettings({
           zIndex: 860,
           background: "var(--bg-panel)",
           borderLeft: "1px solid var(--border)",
-          boxShadow: "-20px 0 60px rgba(0,0,0,0.5)",
+          boxShadow: "-20px 0 60px color-mix(in srgb, var(--black) 50%, transparent)",
           display: "flex",
           flexDirection: "column",
         }}
@@ -791,7 +791,7 @@ function PlaybookEditor({ config, patch }: { config: AgentConfig; patch: (p: Par
               border: `1px solid ${step.enabled ? "var(--border)" : "var(--border)"}`,
               borderRadius: "var(--radius-md)",
               padding: "0.6rem 0.7rem",
-              background: step.enabled ? "var(--bg-elevated)" : "rgba(255,255,255,0.02)",
+              background: step.enabled ? "var(--bg-elevated)" : "color-mix(in srgb, var(--white) 2%, transparent)",
               opacity: step.enabled ? 1 : 0.6,
             }}
           >
@@ -859,7 +859,7 @@ function PlaybookEditor({ config, patch }: { config: AgentConfig; patch: (p: Par
                 type="button"
                 className="btn-ghost"
                 aria-label="Delete step"
-                style={{ fontSize: "0.75rem", padding: "0.15rem 0.35rem", color: "#F43F5E" }}
+                style={{ fontSize: "0.75rem", padding: "0.15rem 0.35rem", color: "var(--rose-500)" }}
                 onClick={() => {
                   const rest = steps.filter((s) => s.id !== step.id).map((s, idx) => ({ ...s, order: idx }));
                   upsertPlaybook(config.id, rest);
@@ -888,7 +888,7 @@ function PlaybookEditor({ config, patch }: { config: AgentConfig; patch: (p: Par
                   style={{
                     fontSize: "0.66rem",
                     marginTop: "0.35rem",
-                    color: is.severity === "blocker" ? "#F43F5E" : "#F59E0B",
+                    color: is.severity === "blocker" ? "var(--rose-500)" : "var(--amber-500)",
                     display: "flex",
                     gap: "0.3rem",
                     alignItems: "baseline",
@@ -928,7 +928,7 @@ function PlaybookEditor({ config, patch }: { config: AgentConfig; patch: (p: Par
       </div>
 
       {/* validation summary (A4) */}
-      <div style={{ marginTop: "1rem", border: `1px solid ${issues.some((i) => i.severity === "blocker") ? "rgba(244,63,94,0.4)" : issues.length ? "rgba(245,158,11,0.4)" : "rgba(16,185,129,0.35)"}`, background: issues.some((i) => i.severity === "blocker") ? "rgba(244,63,94,0.06)" : issues.length ? "rgba(245,158,11,0.06)" : "rgba(16,185,129,0.06)", borderRadius: "var(--radius-md)", padding: "0.6rem 0.7rem" }}>
+      <div style={{ marginTop: "1rem", border: `1px solid ${issues.some((i) => i.severity === "blocker") ? "color-mix(in srgb, var(--rose-500) 40%, transparent)" : issues.length ? "color-mix(in srgb, var(--amber-500) 40%, transparent)" : "color-mix(in srgb, var(--emerald-500) 35%, transparent)"}`, background: issues.some((i) => i.severity === "blocker") ? "color-mix(in srgb, var(--rose-500) 6%, transparent)" : issues.length ? "color-mix(in srgb, var(--amber-500) 6%, transparent)" : "color-mix(in srgb, var(--emerald-500) 6%, transparent)", borderRadius: "var(--radius-md)", padding: "0.6rem 0.7rem" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", marginBottom: "0.3rem" }}>
           <span style={{ fontSize: "0.66rem", fontWeight: 800, color: "var(--text-label)", textTransform: "uppercase" }}>Playbook validation</span>
           <span className={`badge ${issues.some((i) => i.severity === "blocker") ? "badge-danger" : issues.length ? "badge-warning" : "badge-success"}`} style={{ fontSize: "0.56rem" }}>
@@ -942,7 +942,7 @@ function PlaybookEditor({ config, patch }: { config: AgentConfig; patch: (p: Par
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
             {issues.map((is, k) => (
-              <div key={k} style={{ fontSize: "0.68rem", color: is.severity === "blocker" ? "#F43F5E" : "#F59E0B" }}>
+              <div key={k} style={{ fontSize: "0.68rem", color: is.severity === "blocker" ? "var(--rose-500)" : "var(--amber-500)" }}>
                 Step {is.order + 1} · {is.message}
               </div>
             ))}
@@ -976,12 +976,12 @@ function PlaybookEditor({ config, patch }: { config: AgentConfig; patch: (p: Par
                 {row.shifted ? (
                   <>
                     <span style={{ color: "var(--text-muted)" }}>→</span>
-                    <span style={{ color: "#F59E0B" }}>
+                    <span style={{ color: "var(--amber-500)" }}>
                       {row.effective.toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })} (quiet hours)
                     </span>
                   </>
                 ) : (
-                  <span style={{ color: "#10B981" }}>✓ inside window</span>
+                  <span style={{ color: "var(--emerald-500)" }}>✓ inside window</span>
                 )}
               </div>
             ))}
@@ -1070,8 +1070,8 @@ function ApprovalsInbox({ pipelineId }: { pipelineId: string }) {
             key={a.id}
             id={`approval-${a.id}`}
             style={{
-              border: "1px solid rgba(245,158,11,0.4)",
-              background: "rgba(245,158,11,0.06)",
+              border: "1px solid color-mix(in srgb, var(--amber-500) 40%, transparent)",
+              background: "color-mix(in srgb, var(--amber-500) 6%, transparent)",
               borderRadius: "var(--radius-md)",
               padding: "0.7rem 0.8rem",
             }}
@@ -1100,7 +1100,7 @@ function ApprovalsInbox({ pipelineId }: { pipelineId: string }) {
               {action.payload.body}
             </div>
             {action.policyReason ? (
-              <div style={{ fontSize: "0.66rem", color: "#F59E0B", marginBottom: "0.4rem" }}>
+              <div style={{ fontSize: "0.66rem", color: "var(--amber-500)", marginBottom: "0.4rem" }}>
                 Policy: {action.policyReason}
               </div>
             ) : null}
@@ -1156,7 +1156,7 @@ function ApprovalsInbox({ pipelineId }: { pipelineId: string }) {
               <button
                 type="button"
                 className="btn-ghost"
-                style={{ fontSize: "0.72rem", color: "#F43F5E" }}
+                style={{ fontSize: "0.72rem", color: "var(--rose-500)" }}
                 onClick={() => {
                   const res = decideApproval(a.id, "reject", undefined, rejectReason || undefined);
                   toast(res.ok ? "Rejected" : res.error ?? "Failed", res.ok ? "warn" : "error");
@@ -1307,7 +1307,7 @@ function KnowledgeTab({ config, patch }: { config: AgentConfig; patch: (p: Parti
                   type="button"
                   className="btn-ghost"
                   aria-label="Remove source"
-                  style={{ color: "#F43F5E", padding: "0.1rem 0.35rem" }}
+                  style={{ color: "var(--rose-500)", padding: "0.1rem 0.35rem" }}
                   onClick={() => removeKnowledgeSource(s.id)}
                 >
                   ✕
@@ -1349,7 +1349,7 @@ function KnowledgeTab({ config, patch }: { config: AgentConfig; patch: (p: Parti
               type="button"
               className="btn-ghost"
               aria-label="Delete FAQ"
-              style={{ color: "#F43F5E", padding: "0.2rem 0.45rem" }}
+              style={{ color: "var(--rose-500)", padding: "0.2rem 0.45rem" }}
               onClick={() => setFaq(faq.filter((_, j) => j !== i))}
             >
               ✕
@@ -1401,8 +1401,8 @@ function KnowledgeTab({ config, patch }: { config: AgentConfig; patch: (p: Parti
             id="kb-ask-result"
             style={{
               marginTop: "0.5rem",
-              border: `1px solid ${answer.grounded ? "rgba(16,185,129,0.4)" : "rgba(245,158,11,0.4)"}`,
-              background: answer.grounded ? "rgba(16,185,129,0.07)" : "rgba(245,158,11,0.07)",
+              border: `1px solid ${answer.grounded ? "color-mix(in srgb, var(--emerald-500) 40%, transparent)" : "color-mix(in srgb, var(--amber-500) 40%, transparent)"}`,
+              background: answer.grounded ? "color-mix(in srgb, var(--emerald-500) 7%, transparent)" : "color-mix(in srgb, var(--amber-500) 7%, transparent)",
               borderRadius: "var(--radius-md)",
               padding: "0.5rem 0.6rem",
               fontSize: "0.74rem",
@@ -1489,7 +1489,7 @@ function InsightsTab({ pipelineId }: { pipelineId: string }) {
           return (
             <div key={l.id} style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.3rem" }}>
               <span style={{ fontSize: "0.7rem", color: "var(--text-secondary)", width: 110, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.name}</span>
-              <div style={{ flex: 1, height: 14, background: "rgba(255,255,255,0.05)", borderRadius: "var(--radius-pill)", overflow: "hidden" }}>
+              <div style={{ flex: 1, height: 14, background: "color-mix(in srgb, var(--white) 5%, transparent)", borderRadius: "var(--radius-pill)", overflow: "hidden" }}>
                 <div style={{ width: `${(n / maxLane) * 100}%`, minWidth: n ? 4 : 0, height: "100%", background: l.color, opacity: 0.85 }} />
               </div>
               <span style={{ fontSize: "0.68rem", color: "var(--text-muted)", width: 26, textAlign: "right" }}>{n}</span>
@@ -1509,7 +1509,7 @@ function InsightsTab({ pipelineId }: { pipelineId: string }) {
           actions.map((a) => {
             const lead = db.leads.find((l) => l.id === a.leadId);
             const color =
-              a.policyDecision === "allowed" ? "#22C55E" : a.policyDecision === "needs_approval" ? "#F59E0B" : "#F43F5E";
+              a.policyDecision === "allowed" ? "var(--green-500)" : a.policyDecision === "needs_approval" ? "var(--amber-500)" : "var(--rose-500)";
             return (
               <div key={a.id} style={{ display: "flex", gap: "0.5rem", alignItems: "baseline", marginBottom: "0.35rem", fontSize: "0.7rem" }}>
                 <span style={{ color: "var(--text-muted)", width: 54, flexShrink: 0 }}>{timeAgo(a.at)}</span>

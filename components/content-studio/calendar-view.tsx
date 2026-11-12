@@ -180,6 +180,7 @@ export function CalendarView({
           <option value="facebook">Facebook</option>
           <option value="instagram">Instagram</option>
           <option value="gbp">Google Business</option>
+          <option value="linkedin">LinkedIn</option>
         </select>
         <select className="input" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={{ width: "auto" }}>
           <option value="">All statuses</option>
@@ -322,16 +323,16 @@ export function CalendarView({
 function statusColor(status: string): string {
   switch (status) {
     case "published":
-      return "#22C55E";
+      return "var(--green-500)";
     case "failed":
     case "rejected":
-      return "#EF4444";
+      return "var(--red-500)";
     case "scheduled":
     case "publishing":
-      return "#6366F1";
+      return "var(--indigo-500)";
     case "pending_approval":
-      return "#EAB308";
+      return "var(--yellow-500)";
     default:
-      return "#64748B";
+      return "var(--slate-500)";
   }
 }

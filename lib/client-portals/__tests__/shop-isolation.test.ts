@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_APPEARANCE, PALETTES } from "@/lib/client-portals/appearance";
 import { buildShopCatalog, shopAvailability } from "@/lib/client-portals/shop";
 import { getPortalsDb, mutatePortalsDb, resetPortalsStore, toPortalCard } from "@/lib/client-portals/store";
 import { placeOrder } from "@/lib/client-portals/orders";
@@ -139,6 +140,7 @@ describe("shop catalog is buyer-safe (CP-7)", () => {
         "delivery",
         "googleReviewUrl",
         "hours",
+        "inquiry", // the enquiry form's design (labels, button text, fields) — what buyers see anyway
         "install",
         "items",
         "niche",
@@ -150,6 +152,33 @@ describe("shop catalog is buyer-safe (CP-7)", () => {
         "theme",
       ].sort(),
     );
+  });
+
+  it("serves the Appearance look only once the owner has saved one, with colours from the same source", () => {
+    const portal = seedShopWorld();
+    const plain = buildShopCatalog(portal.slug)!;
+    expect(plain.look).toBeUndefined();
+    expect(plain.theme.primary).toBe("#F97316"); // legacy branding colour
+
+    mutatePortalsDb((db) => {
+      const settings = db.settings.find((x) => x.portalId === portal.id)!;
+      settings.appearance = { ...DEFAULT_APPEARANCE, palette: { type: "preset", id: PALETTES[2].id }, layout: "compact" };
+    });
+    const styled = buildShopCatalog(portal.slug)!;
+    expect(styled.look?.layout.id).toBe("compact");
+    expect(styled.look?.tokens.accent).toBe(PALETTES[2].tokens.accent);
+    expect(styled.theme.primary).toBe(PALETTES[2].tokens.accent); // buttons follow the palette, not the old branding colour
+  });
+
+  it("never exposes submitted enquiries or the people who sent them", () => {
+    const portal = seedShopWorld();
+    mutatePortalsDb((db) => {
+      db.inquiries.push({ id: "inq_x", portalId: portal.id, customerId: null, productId: "p", productName: "P", name: "Secret Buyer", phone: "+919800000099", email: "secret@buyer.example", answers: [], status: "new", createdAt: 1, updatedAt: 1 });
+    });
+    const serialized = JSON.stringify(buildShopCatalog(portal.slug));
+    expect(serialized).not.toContain("Secret Buyer");
+    expect(serialized).not.toContain("secret@buyer.example");
+    expect(serialized).not.toContain("919800000099");
   });
 
   it("hides unavailable items from buyers but keeps them for the owner", () => {

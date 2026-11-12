@@ -12,6 +12,7 @@ import type {
   PortalCard,
   PortalCategory,
   PortalCustomer,
+  PortalInquiry,
   PortalOrder,
   PortalPricing,
   PortalProduct,
@@ -71,6 +72,8 @@ export function searchPlaces(q: string): Promise<PlacesSearchResponse> {
 
 export interface PortalsResponse extends Record<string, unknown> {
   portals: PortalCard[];
+  /** Deleted portals (30 days, then removed for good). */
+  bin: PortalCard[];
   creditBalance: number;
 }
 
@@ -97,6 +100,10 @@ export interface CreatePortalPayload extends Record<string, unknown> {
   email: string;
   businessName: string;
   niche: string;
+  /** Create-flow category id; omitted when the business type is custom ("Other"). */
+  category?: string;
+  /** The snapshot template's name — extra context for the AI agent. */
+  templateName?: string;
   phone: string;
   website: string;
   timezone: string;
@@ -122,9 +129,9 @@ export function patchPortal(id: string, patch: Record<string, unknown>): Promise
 
 export function lifecycleAction(
   id: string,
-  action: "pause" | "resume" | "archive" | "restore" | "delete",
+  action: "pause" | "resume" | "archive" | "restore" | "delete" | "purge",
   confirmName?: string,
-): Promise<{ message: string; portal: PortalCard }> {
+): Promise<{ message: string; portal: PortalCard | null }> {
   return api(`/api/client-portals/${id}/lifecycle`, {
     method: "POST",
     body: JSON.stringify({ action, confirmName }),
@@ -161,6 +168,7 @@ export interface SnapshotPublic extends Record<string, unknown> {
   thumbnailUrl: string;
   icon: string;
   hasSampleData: boolean;
+  businessCategory?: string | null;
   setupGuideUrl: string;
 }
 
@@ -208,6 +216,7 @@ export interface WorkspaceResponse extends Record<string, unknown> {
     products: PortalProduct[];
     orders: (PortalOrder & { customerName: string; customerPhone: string })[];
     customers: PortalCustomer[];
+    inquiries: PortalInquiry[];
     whatsapp: {
       status: string;
       waNumber: string;
@@ -510,6 +519,11 @@ export function submitCheckout(slug: string, payload: CheckoutPayload): Promise<
   return api(`/api/shop/${slug}/checkout`, { method: "POST", body: JSON.stringify(payload) });
 }
 
+/** Enquiry form (Inquiry mode): sends one enquiry about a product. `values` is fieldId → what the buyer typed. */
+export function submitInquiry(slug: string, payload: { productId: string; values: Record<string, string> }): Promise<{ message: string }> {
+  return api(`/api/shop/${slug}/inquiry`, { method: "POST", body: JSON.stringify(payload) });
+}
+
 /** Checkout payment link (Store Studio → Payment): hosted gateway link or UPI deep link. */
 export interface ShopPaymentLink extends Record<string, unknown> {
   url: string;
@@ -550,4 +564,88 @@ export function aiContentAction(
   body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   return api(`/api/p/${slug}/ai-content`, { method: "POST", body: JSON.stringify(body) });
+}
+
+export interface CategoryOption { id: string; label: string }
+export function fetchCategories(): Promise<{ categories: CategoryOption[] }> {
+  return api("/api/client-portals/categories");
+}
+
+export interface BusinessLookupResponse extends Record<string, unknown> {
+  found: boolean;
+  name: string;
+  categoryId: string | null;
+  categorySource: "google" | "name" | null;
+  error?: string;
+  gmbCategory: string;
+  phone: string;
+  website: string;
+  address: string;
+  city: string;
+  state: string;
+  zip: string;
+}
+
+/** Google Business Profile lookup — prefills the wizard's Company Details. */
+export function lookupBusiness(q: string): Promise<BusinessLookupResponse> {
+  return api<BusinessLookupResponse>(`/api/client-portals/lookup?q=${encodeURIComponent(q)}`);
+}
+
+export type StepStatus = "pending" | "running" | "done" | "skipped" | "failed";
+
+export interface AnalysisStageView {
+  id: string;
+  label: string;
+  status: "pending" | "running" | "done" | "skipped";
+  detail: string;
+}
+
+/** The 360° analysis job (poll GET /api/client-portals/analyze/:jobId). */
+export interface AnalysisJobView {
+  id: string;
+  businessName: string;
+  city: string;
+  status: "running" | "done";
+  stages: AnalysisStageView[];
+  badges: { gmbCategory: string; rating: number | null; reviews: number | null; hasPhone: boolean; hasWebsite: boolean } | null;
+  gaps: string[];
+  competitors: { count: number; averageRating: number | null } | null;
+  offerings: string[];
+  notOffered: string[];
+  summary: string;
+  confidence: number;
+}
+
+/** Starts the 360° analysis shown before a portal launches (Google listing + website + web + competitors). */
+export function analyzeBusiness(input: { businessName: string; city: string; niche: string; category?: string; idempotencyKey: string }): Promise<{ jobId: string }> {
+  return api<{ jobId: string }>("/api/client-portals/analyze", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function getAnalysisJob(jobId: string): Promise<{ job: AnalysisJobView }> {
+  return api<{ job: AnalysisJobView }>(`/api/client-portals/analyze/${jobId}`, { cache: "no-store" });
+}
+
+export interface CreateJobStageView {
+  id: string;
+  label: string;
+  status: "pending" | "running" | "done" | "skipped" | "failed";
+  detail?: string;
+}
+
+export interface CreateJobView {
+  id: string;
+  status: "running" | "done" | "failed" | "needs_category" | "setup_incomplete";
+  stages: CreateJobStageView[];
+  error: string | null;
+  dueCredits: number;
+  portalId: string | null;
+}
+
+/** Launches the wizard's real build job; returns at once with { jobId } — poll getCreateJob. */
+export function launchPortal(input: CreatePortalPayload): Promise<{ jobId: string; status: string; portal: PortalCard | null }> {
+  return api("/api/client-portals/launch", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function getCreateJob(jobId: string): Promise<{ job: CreateJobView; progress: number; portal: PortalCard | null }> {
+  return api(`/api/client-portals/create-jobs/${jobId}`, { cache: "no-store" });
 }

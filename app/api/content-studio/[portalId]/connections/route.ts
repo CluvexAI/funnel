@@ -19,7 +19,7 @@ interface ConnectBody {
   extra?: unknown;
 }
 
-const PLATFORMS: Platform[] = ["facebook", "instagram", "gbp"];
+const PLATFORMS: Platform[] = ["facebook", "instagram", "gbp", "linkedin"];
 
 export async function GET(
   request: NextRequest,
@@ -46,7 +46,7 @@ export async function POST(
   const b = body.body;
 
   const platform = String(b.platform ?? "") as Platform;
-  if (!PLATFORMS.includes(platform)) return jsonError("platform must be facebook, instagram or gbp.", "bad_request", 400);
+  if (!PLATFORMS.includes(platform)) return jsonError("platform must be facebook, instagram, gbp or linkedin.", "bad_request", 400);
   const externalId = typeof b.externalId === "string" ? b.externalId.trim() : "";
   const accessToken = typeof b.accessToken === "string" ? b.accessToken.trim() : "";
   if (!externalId) return jsonError("externalId is required (Page id / IG user id / GBP location id).", "bad_request", 400);

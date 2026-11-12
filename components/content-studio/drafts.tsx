@@ -4,12 +4,12 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast, confirmDialog } from "@/components/pipeline/ui";
-import type { CalendarItem, StudioSnapshot } from "./types";
+import type { CalendarItem, PostVariant, StudioSnapshot } from "./types";
 import { ItemEditor, StatusBadge } from "./item-editor";
 import { VariantPreview } from "./previews";
-import { variantAction } from "./api";
+import { createCreatives, publishNow, variantAction } from "./api";
 
 export function DraftsView({
   portalId,
@@ -31,6 +31,30 @@ export function DraftsView({
   const ready = snapshot.variants.filter((v) => v.status === "approved" || v.status === "scheduled");
   const done = snapshot.variants.filter((v) => v.status === "published" || v.status === "rolled_back");
 
+  // Every draft gets a flyer image + viral reel on its topic. New drafts get them from the server; older ones
+  // without any media are filled in here once (one request per draft), then we poll while the reel renders.
+  const requested = useRef<Set<string>>(new Set());
+  const working = snapshot.variants.some((v) => v.extra.creative?.status === "working");
+  useEffect(() => {
+    const items = new Map<string, string>();
+    for (const v of pending) {
+      if (v.mediaIds.length === 0 && !v.extra.creative && !requested.current.has(v.calendarItemId)) items.set(v.calendarItemId, v.id);
+    }
+    if (items.size === 0) return;
+    for (const [itemId, variantId] of items) requested.current.add(itemId);
+    void (async () => {
+      for (const variantId of items.values()) await createCreatives(portalId, variantId).catch(() => undefined);
+      await refresh();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot.variants]);
+  useEffect(() => {
+    if (!working) return;
+    const t = setInterval(() => void refresh(), 4000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [working]);
+
   async function bulk(action: "approve" | "reject") {
     if (selected.length === 0) {
       toast("Select variants first (checkboxes).", "info");
@@ -49,6 +73,31 @@ export function DraftsView({
       }
       toast(`${action}d ${ok} variant${ok === 1 ? "" : "s"}.`, "success");
       setSelected([]);
+      await refresh();
+    });
+  }
+
+  /** One-click direct post of one platform variant (the click is the approval). */
+  async function postNow(v: PostVariant) {
+    const connected = snapshot.connections.some((c) => c.platform === v.platform && c.healthOk);
+    if (!connected) {
+      toast(`Connect ${v.platform === "gbp" ? "Google Business Profile" : v.platform === "instagram" ? "Instagram" : v.platform === "linkedin" ? "LinkedIn" : "a Facebook Page"} first (Connections tab).`, "info");
+      return;
+    }
+    if (!(await confirmDialog(`Post this to ${v.platform === "gbp" ? "Google Business Profile" : v.platform === "linkedin" ? "LinkedIn" : v.platform} right now?`))) return;
+    await withBusy(async () => {
+      try {
+        const r = await publishNow(portalId, v.id);
+        if (r.state === "published") {
+          toast(r.mode === "sandbox" ? "Sandbox mode: post simulated (nothing went live). Set CS_PUBLISH_MODE=live to post for real." : "Posted.", r.mode === "sandbox" ? "info" : "success");
+        } else if (r.state === "retrying") {
+          toast(`Not posted yet — will retry: ${r.error ?? ""}`, "info");
+        } else {
+          toast(r.error ?? "Posting failed.", "error");
+        }
+      } catch (e) {
+        toast(e instanceof Error ? e.message : "Posting failed.", "error");
+      }
       await refresh();
     });
   }
@@ -105,7 +154,7 @@ export function DraftsView({
                   {v.caption.length > 260 ? "…" : ""}
                 </div>
                 {v.policyReasons.length > 0 && (
-                  <div style={{ fontSize: "0.72rem", color: "#F87171" }}>
+                  <div style={{ fontSize: "0.72rem", color: "var(--red-400)" }}>
                     {v.policyReasons.map((r, i) => (
                       <div key={i}>⚠ {r}</div>
                     ))}
@@ -145,9 +194,28 @@ export function DraftsView({
                   >
                     ✨ Regenerate
                   </button>
+                  <button
+                    className="btn-primary"
+                    style={{ padding: "0.35rem 0.85rem", fontSize: "0.76rem" }}
+                    onClick={() => void postNow(v)}
+                    disabled={v.policyStatus === "failed"}
+                    title={v.policyStatus === "failed" ? "Policy Guard blocked this draft" : "Publish immediately"}
+                  >
+                    ⚡ Post now
+                  </button>
+                  {item && (
+                    <button className="btn-ghost" style={{ padding: "0.35rem 0.85rem", fontSize: "0.76rem" }} onClick={() => setEditingItem(item)}>
+                      🗓 Schedule
+                    </button>
+                  )}
                 </div>
               </div>
-              <VariantPreview variant={v} media={snapshot.media} businessName={businessName} />
+              <VariantPreview
+                variant={v}
+                media={snapshot.media}
+                businessName={businessName}
+                onCreateCreative={() => void createCreatives(portalId, v.id).then(() => refresh()).catch((e) => toast(e instanceof Error ? e.message : "Could not create the flyer.", "error"))}
+              />
             </div>
           );
         })}

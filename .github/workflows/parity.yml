@@ -1,0 +1,49 @@
+name: Client Portal parity
+
+on:
+  pull_request:
+    paths:
+      - "lib/client-portals/**"
+      - "components/client-portals/**"
+      - "app/**/client-portals/**"
+      - "app/p/**"
+      - "app/shop/**"
+      - "app/api/p/**"
+      - "app/api/shop/**"
+      - "e2e/**"
+      - "playwright.config.ts"
+  workflow_dispatch:
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Unit + parity tests
+        run: npm test
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Parity e2e (Before / During / After × 11 categories)
+        run: npm run e2e:parity
+      - name: Upload screenshots and report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-e2e-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+  # Post-deploy: bring every existing portal up to the Parity Contract (fill-missing only).
+  # Run manually (or from your deploy pipeline) with the deployed base URL:
+  #   curl -fsS -X POST "$BASE_URL/api/client-portals/parity/backfill"
+  # The reference portal (Kaltivater Groups) must report 26/26.

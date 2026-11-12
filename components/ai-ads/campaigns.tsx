@@ -52,7 +52,7 @@ const td: React.CSSProperties = {
   padding: "0.65rem 0.65rem",
   fontSize: "0.75rem",
   color: "var(--text-secondary)",
-  borderBottom: "1px solid rgba(255,255,255,0.05)",
+  borderBottom: "1px solid color-mix(in srgb, var(--white) 5%, transparent)",
   whiteSpace: "nowrap",
 };
 
@@ -551,7 +551,7 @@ export function CampaignsView() {
                           style={{
                             position: "absolute", right: 8, top: "calc(100% - 4px)", zIndex: 30, minWidth: 190,
                             background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: 10,
-                            boxShadow: "0 12px 32px rgba(0,0,0,0.35)", padding: "0.3rem", textAlign: "left",
+                            boxShadow: "0 12px 32px color-mix(in srgb, var(--black) 35%, transparent)", padding: "0.3rem", textAlign: "left",
                           }}
                         >
                           {[
@@ -568,7 +568,7 @@ export function CampaignsView() {
                               style={{
                                 display: "flex", width: "100%", gap: "0.55rem", alignItems: "center",
                                 fontSize: "0.76rem", padding: "0.45rem 0.65rem", borderRadius: 7,
-                                color: item.danger ? "#F87171" : "var(--text-primary)", justifyContent: "flex-start",
+                                color: item.danger ? "var(--red-400)" : "var(--text-primary)", justifyContent: "flex-start",
                               }}
                               onClick={item.run}
                             >
@@ -662,7 +662,7 @@ export function CampaignsView() {
                               </button>
                               <button
                                 className="btn-secondary"
-                                style={{ fontSize: "0.7rem", padding: "0.35rem 0.8rem", color: "#F87171", border: "1px solid rgba(248,113,113,0.35)" }}
+                                style={{ fontSize: "0.7rem", padding: "0.35rem 0.8rem", color: "var(--red-400)", border: "1px solid color-mix(in srgb, var(--red-400) 35%, transparent)" }}
                                 id={`ads-delete-${c.id}`}
                                 onClick={() => void removeIt(c)}
                               >
@@ -767,7 +767,7 @@ export function CampaignsView() {
             id="ads-edit-budget"
           />
           {editError ? (
-            <div style={{ fontSize: "0.72rem", color: "#F87171", marginTop: "0.75rem", lineHeight: 1.6 }}>{editError}</div>
+            <div style={{ fontSize: "0.72rem", color: "var(--red-400)", marginTop: "0.75rem", lineHeight: 1.6 }}>{editError}</div>
           ) : (
             <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "0.75rem", lineHeight: 1.6 }}>
               Every change is logged with before/after and can be undone in Guardrails → Action log.

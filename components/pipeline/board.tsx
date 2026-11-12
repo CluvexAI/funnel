@@ -53,10 +53,10 @@ import type {
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
 const VERIFICATION_META: Record<VerificationStatus, { label: string; color: string; icon: string }> = {
-  unverified: { label: "Unverified", color: "#94A3B8", icon: "?" },
-  verified: { label: "Verified", color: "#22C55E", icon: "✓" },
-  invalid: { label: "Invalid", color: "#F43F5E", icon: "✕" },
-  wrong_person: { label: "Wrong person", color: "#F59E0B", icon: "!" },
+  unverified: { label: "Unverified", color: "var(--slate-400)", icon: "?" },
+  verified: { label: "Verified", color: "var(--green-500)", icon: "✓" },
+  invalid: { label: "Invalid", color: "var(--rose-500)", icon: "✕" },
+  wrong_person: { label: "Wrong person", color: "var(--amber-500)", icon: "!" },
 };
 
 function verificationBadge(v: VerificationStatus): ReactNode {
@@ -71,8 +71,8 @@ function verificationBadge(v: VerificationStatus): ReactNode {
         fontSize: "0.62rem",
         fontWeight: 800,
         color: m.color,
-        border: `1px solid ${m.color}44`,
-        background: `${m.color}14`,
+        border: `1px solid color-mix(in srgb, ${m.color} 26.6667%, transparent)`,
+        background: `color-mix(in srgb, ${m.color} 7.8431%, transparent)`,
         borderRadius: "var(--radius-pill)",
         padding: "0.05rem 0.35rem",
         lineHeight: 1.4,
@@ -446,7 +446,7 @@ export function PipelineBoard({
                 fontSize: "0.74rem",
                 fontWeight: 700,
                 background: view === "board" ? "var(--accent)" : "transparent",
-                color: view === "board" ? "#fff" : "var(--text-secondary)",
+                color: view === "board" ? "var(--white)" : "var(--text-secondary)",
                 border: "none",
                 cursor: "pointer",
               }}
@@ -462,7 +462,7 @@ export function PipelineBoard({
                 fontSize: "0.74rem",
                 fontWeight: 700,
                 background: view === "list" ? "var(--accent)" : "transparent",
-                color: view === "list" ? "#fff" : "var(--text-secondary)",
+                color: view === "list" ? "var(--white)" : "var(--text-secondary)",
                 border: "none",
                 cursor: "pointer",
               }}
@@ -614,7 +614,7 @@ export function PipelineBoard({
           <button
             type="button"
             className="btn-ghost"
-            style={{ fontSize: "0.72rem", color: "#F43F5E" }}
+            style={{ fontSize: "0.72rem", color: "var(--rose-500)" }}
             id="bulk-delete-btn"
             onClick={async () => {
               const ok = await confirmDialog(`Delete ${selected.size} lead(s)? This cannot be undone.`, {
@@ -881,8 +881,8 @@ function LaneColumn({
             className="badge"
             style={{
               fontSize: "0.6rem",
-              background: leads.length > lane.wipLimit ? "rgba(239,68,68,0.15)" : "rgba(255,255,255,0.05)",
-              color: leads.length > lane.wipLimit ? "#F87171" : "var(--text-muted)",
+              background: leads.length > lane.wipLimit ? "color-mix(in srgb, var(--red-500) 15%, transparent)" : "color-mix(in srgb, var(--white) 5%, transparent)",
+              color: leads.length > lane.wipLimit ? "var(--red-400)" : "var(--text-muted)",
               border: "1px solid var(--border)",
             }}
             title="Work-in-progress limit"
@@ -917,7 +917,7 @@ function LaneColumn({
                 background: "var(--bg-elevated)",
                 border: "1px solid var(--border)",
                 borderRadius: "var(--radius-md)",
-                boxShadow: "0 12px 30px rgba(0,0,0,0.5)",
+                boxShadow: "0 12px 30px color-mix(in srgb, var(--black) 50%, transparent)",
                 minWidth: 170,
                 padding: "0.3rem",
               }}
@@ -1229,7 +1229,7 @@ function ListView({
                 </td>
                 <td style={{ padding: "0.5rem 0.6rem" }}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", color: "var(--text-secondary)" }}>
-                    <StageDot color={lane?.color ?? "#666"} size={7} />
+                    <StageDot color={lane?.color ?? "var(--c-666666)"} size={7} />
                     {lane?.name ?? "—"}
                   </span>
                 </td>
@@ -1244,7 +1244,7 @@ function ListView({
                 <td style={{ padding: "0.5rem 0.6rem", color: "var(--text-secondary)", fontFamily: "var(--font-mono)", fontSize: "0.7rem" }}>
                   {lead.phone || "—"}
                 </td>
-                <td style={{ padding: "0.5rem 0.6rem", color: lead.wonAmount ? "#4ADE80" : "var(--text-muted)" }}>
+                <td style={{ padding: "0.5rem 0.6rem", color: lead.wonAmount ? "var(--green-400)" : "var(--text-muted)" }}>
                   {lead.wonAmount ? fmtMoney(lead.wonAmount) : "—"}
                 </td>
                 <td style={{ padding: "0.5rem 0.6rem", color: "var(--text-muted)", whiteSpace: "nowrap" }}>{timeAgo(lead.createdAt)}</td>
@@ -1330,7 +1330,7 @@ function AddLeadModal({
           the pipeline for manual work only.
         </span>
       </label>
-      {error ? <div style={{ color: "#F43F5E", fontSize: "0.74rem", marginTop: "0.6rem" }}>{error}</div> : null}
+      {error ? <div style={{ color: "var(--rose-500)", fontSize: "0.74rem", marginTop: "0.6rem" }}>{error}</div> : null}
       <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.6rem", marginTop: "1.1rem" }}>
         <button type="button" className="btn-secondary" onClick={onClose}>
           Cancel

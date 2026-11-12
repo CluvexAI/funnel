@@ -3,12 +3,26 @@
 // /shop/:slug — the public customer shop (CP-7): browse the menu, cart, checkout and
 // install the shop app (PWA). Buyers never see orders, customers or business data.
 
+import { visitorGet, visitorSet } from "@/lib/visitor/client";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
-import { createShopPaymentLink, fetchShop, submitCheckout } from "@/components/client-portals/api";
-import type { ShopCatalog } from "@/lib/client-portals/shop";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { createShopPaymentLink, fetchShop, submitCheckout, submitInquiry } from "@/components/client-portals/api";
+import type { ShopCatalog, ShopItem } from "@/lib/client-portals/shop";
+import { shopLookVars, type ShopLook } from "@/lib/client-portals/shop-look";
+import { shopAccentVars } from "@/lib/client-portals/theme-color";
+import { STUDIO_READY_MSG, applyStudioDraft, isStudioDraftMessage, type StudioDraft } from "@/lib/client-portals/studio-draft";
 import { promptInstall, useInstallState } from "@/components/client-portals/pwa-install";
 import { GoogleGIcon, GoogleReviewFlow, GoogleWordmark } from "@/components/client-portals/google-review-flow";
+
+function cleanMojibake(text: string | null | undefined): string {
+  if (!text) return "";
+  return text
+    .replace(/â€”|â€"|â€“|Ã¢â‚¬â€|—/g, "·")
+    .replace(/â€¢/g, "•")
+    .replace(/âœ…/g, "✅")
+    .replace(/ðŸ” /g, "🔐")
+    .replace(/Ã¢â‚¬â„¢/g, "'");
+}
 
 type CartLine = { productId: string; name: string; price: number; qty: number };
 
@@ -39,11 +53,18 @@ function ShopPageInner() {
   const slug = typeof params?.slug === "string" ? params.slug : "";
 
 
-  const [catalog, setCatalog] = useState<ShopCatalog | null>(null);
+  // ?studio=1 → this page is the Live Preview inside Store Studio: it shows the owner's unpublished edits
+  // (sent by the studio) and never places real orders, sends analytics or registers the app.
+  const studio = useSearchParams().get("studio") === "1";
+  const [savedCatalog, setCatalog] = useState<ShopCatalog | null>(null);
+  const [studioDraft, setStudioDraft] = useState<StudioDraft | null>(null);
+  const catalog = useMemo(() => (savedCatalog && studioDraft ? applyStudioDraft(savedCatalog, studioDraft) : savedCatalog), [savedCatalog, studioDraft]);
   const [notFound, setNotFound] = useState<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [category, setCategory] = useState<string | null>(null);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  // Inquiry mode: the product whose enquiry form is open.
+  const [inquiryItem, setInquiryItem] = useState<ShopItem | null>(null);
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [iosHelp, setIosHelp] = useState(false);
   const [confirmed, setConfirmed] = useState<Record<string, unknown> | null>(null);
@@ -54,20 +75,15 @@ function ShopPageInner() {
   const installState = useInstallState();
 
   useEffect(() => {
-    try {
-      if (localStorage.getItem(`shop-install-banner-${slug}`) === "1") setBannerHidden(true);
-    } catch {
-      // storage blocked — the banner just stays visible
-    }
+    // Dismissal is remembered on the server (per anonymous visitor), not in the browser.
+    let alive = true;
+    void visitorGet(`banner:install:${slug}`, `shop-install-banner-${slug}`).then((v) => { if (alive && v === "1") setBannerHidden(true); });
+    return () => { alive = false; };
   }, [slug]);
 
   function dismissBanner() {
     setBannerHidden(true);
-    try {
-      localStorage.setItem(`shop-install-banner-${slug}`, "1");
-    } catch {
-      // ignore
-    }
+    void visitorSet(`banner:install:${slug}`, "1");
   }
 
   async function shareItem(id: string, name: string) {
@@ -99,9 +115,26 @@ function ShopPageInner() {
 
   useEffect(load, [load]);
 
+  // Live Preview: receive the studio's unpublished edits, and tell it we're ready (also after a reload).
   useEffect(() => {
-    if (!slug || typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register(`/api/shop/${slug}/sw.js`, { scope: `/shop/${slug}/` }).catch(() => undefined);
+    if (!studio) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || e.source !== window.parent) return;
+      if (isStudioDraftMessage(e.data)) setStudioDraft(e.data.draft);
+    };
+    window.addEventListener("message", onMessage);
+    window.parent?.postMessage({ type: STUDIO_READY_MSG }, window.location.origin);
+    return () => window.removeEventListener("message", onMessage);
+  }, [studio]);
+
+  useEffect(() => {
+    if (studio || !slug || typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker
+      // updateViaCache:"none" + update(): every visit re-checks the worker, so a fixed version reaches installed apps
+      // right away instead of after the browser's own (up to 24 h) update interval.
+      .register(`/api/shop/${slug}/sw.js`, { scope: `/shop/${slug}/`, updateViaCache: "none" })
+      .then((reg) => reg.update())
+      .catch(() => undefined);
     const onPrompt = (e: Event) => {
       e.preventDefault();
       setInstallEvent(e as BeforeInstallPromptEvent);
@@ -109,7 +142,7 @@ function ShopPageInner() {
     };
     window.addEventListener("beforeinstallprompt", onPrompt);
     return () => window.removeEventListener("beforeinstallprompt", onPrompt);
-  }, [slug]);
+  }, [slug, studio]);
 
   const items = useMemo(() => {
     if (!catalog) return [];
@@ -137,7 +170,7 @@ function ShopPageInner() {
   async function install() {
     // Install funnel analytics (plan §4) — fire and forget.
     const track = (event: string) =>
-      void fetch("/api/app-events", {
+      studio ? undefined : void fetch("/api/app-events", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ slug, event, source: "shop" }),
@@ -210,6 +243,7 @@ function ShopPageInner() {
         primary={catalog.theme.primary}
         background={catalog.theme.background}
         backgroundMode={catalog.theme.mode}
+        look={catalog.look ?? null}
       >
         <div style={{ textAlign: "center", padding: "3rem 1rem", maxWidth: 440 }}>
           <div style={{ fontSize: "2.4rem" }}>{catalog.availability === "temporarily_closed" ? "🔧" : "🔒"}</div>
@@ -247,6 +281,7 @@ function ShopPageInner() {
       primary={catalog.theme.primary}
       background={catalog.theme.background}
       backgroundMode={catalog.theme.mode}
+      look={catalog.look ?? null}
     >
       <link rel="manifest" href={`/api/shop/${catalog.slug}/manifest.webmanifest`} />
 
@@ -289,9 +324,9 @@ function ShopPageInner() {
             </div>
             <div style={{ minWidth: 0, flex: 1, paddingBottom: 4 }}>
               <h1 style={{ fontSize: "clamp(1.5rem, 4vw, 1.9rem)", fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.02em", lineHeight: 1.15 }}>
-                {catalog.businessName}
+                {cleanMojibake(catalog.businessName)}
               </h1>
-              {catalog.tagline ? <div style={{ fontSize: "0.86rem", color: "var(--text-secondary)", marginTop: 4 }}>{catalog.tagline}</div> : null}
+              {catalog.tagline ? <div style={{ fontSize: "0.86rem", color: "var(--text-secondary)", marginTop: 4 }}>{cleanMojibake(catalog.tagline)}</div> : null}
             </div>
           </div>
 
@@ -299,7 +334,7 @@ function ShopPageInner() {
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontWeight: 700, color: "var(--text-primary)" }}>
               <span style={{ color: primary, letterSpacing: 1 }}>★★★★★</span> New
             </span>
-            {(catalog.contact.city || catalog.contact.address) ? <span>📍 {catalog.contact.city || catalog.contact.address}</span> : null}
+            {(catalog.contact.city || catalog.contact.address) ? <span>📍 {cleanMojibake(catalog.contact.city || catalog.contact.address)}</span> : null}
             <span style={{ color: "#22C55E", fontWeight: 700 }}>◔ Open now</span>
             {catalog.contact.phone ? (
               <a href={`tel:${catalog.contact.phone}`} style={{ color: "inherit", textDecoration: "none" }}>📞 {catalog.contact.phone}</a>
@@ -311,6 +346,7 @@ function ShopPageInner() {
               <div style={{ display: "flex", gap: "0.55rem", flexWrap: "wrap" }}>
                 {catalog.categories.map((c) => {
                   const active = category === c.id;
+                  const catIcon = (c as { icon?: string | null })?.icon;
                   return (
                     <button
                       key={c.id}
@@ -320,7 +356,7 @@ function ShopPageInner() {
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 8,
-                        padding: "0.35rem 0.9rem 0.35rem 0.4rem",
+                        padding: catIcon ? "0.35rem 0.9rem 0.35rem 0.5rem" : "0.45rem 1rem",
                         borderRadius: 999,
                         border: `1px solid ${active ? primary : "var(--border)"}`,
                         background: active ? `${primary}22` : "var(--bg-panel)",
@@ -330,10 +366,10 @@ function ShopPageInner() {
                         cursor: "pointer",
                       }}
                     >
-                      <span style={{ width: 24, height: 24, borderRadius: "50%", background: `${primary}33`, color: primary, display: "grid", placeItems: "center", fontSize: "0.6rem", fontWeight: 800 }}>
-                        {c.name.slice(0, 1).toUpperCase()}
-                      </span>
-                      {c.name}
+                      {catIcon ? (
+                        <span style={{ fontSize: "0.85rem" }}>{catIcon}</span>
+                      ) : null}
+                      {cleanMojibake(c.name)}
                     </button>
                   );
                 })}
@@ -346,15 +382,15 @@ function ShopPageInner() {
       <div style={{ borderTop: "1px solid var(--border)", marginTop: "1.2rem" }} />
 
       <div style={{ maxWidth: 860, margin: "0 auto", padding: "1.6rem 1.15rem 6.5rem" }}>
-        <h2 style={{ fontSize: "clamp(1.4rem, 3.5vw, 1.75rem)", fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.02em" }}>
-          Shop Our {catalog.niche ? catalog.niche.replace(/\b\w/g, (m) => m.toUpperCase()) : "Products"}
+        <h2 style={{ fontSize: "clamp(1.4rem, 3.5vw, 1.75rem)", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.01em", fontFamily: "'Playfair Display', Georgia, serif" }}>
+          Shop Our {cleanMojibake(catalog.niche ? catalog.niche.replace(/\b\w/g, (m) => m.toUpperCase()) : "Products")}
         </h2>
-        {catalog.tagline ? <div style={{ fontSize: "0.85rem", color: "var(--text-secondary)", marginTop: 6 }}>{catalog.tagline}</div> : null}
+        {catalog.tagline ? <div style={{ fontSize: "0.85rem", color: "var(--text-secondary)", marginTop: 6 }}>{cleanMojibake(catalog.tagline)}</div> : null}
 
         {groups.map((g) => (
           <section key={g.id} style={{ marginTop: "1.8rem" }}>
-            <h3 style={{ fontSize: "1.25rem", fontWeight: 800, color: "var(--text-primary)" }}>{g.name}</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(244px, 100%), 244px))", gap: "1rem", marginTop: "0.9rem" }}>
+            <h3 style={{ fontSize: "1.35rem", fontWeight: 700, color: "var(--text-primary)", fontFamily: "'Playfair Display', Georgia, serif" }}>{cleanMojibake(g.name)}</h3>
+            <div className="shop-grid" style={{ marginTop: "0.9rem" }}>
               {g.items.map((item) => {
                 const line = cart.find((l) => l.productId === item.id);
                 const off =
@@ -365,16 +401,18 @@ function ShopPageInner() {
                   <article
                     key={item.id}
                     id={item.id}
+                    className="shop-card"
                     style={{
                       background: "var(--bg-panel)",
-                      border: "1px solid var(--border)",
-                      borderRadius: 20,
+                      border: "var(--shop-card-border, 1px solid var(--border))",
+                      borderRadius: "var(--shop-radius, 20px)",
+                      backdropFilter: "var(--shop-blur, none)",
                       overflow: "hidden",
                       display: "flex",
                       flexDirection: "column",
                       opacity: item.isAvailable ? 1 : 0.55,
                       scrollMarginTop: "1rem",
-                      boxShadow: "0 10px 30px rgba(0,0,0,0.25)",
+                      boxShadow: "var(--shop-shadow, 0 10px 30px rgba(0,0,0,0.25))",
                     }}
                   >
                     <div style={{ position: "relative", height: 243, background: `linear-gradient(135deg, ${primary}33, transparent)` }}>
@@ -386,26 +424,75 @@ function ShopPageInner() {
                         </div>
                       )}
                       <div style={{ position: "absolute", top: 10, left: 10, display: "flex", flexDirection: "column", gap: 5, alignItems: "flex-start" }}>
-                        {(item.badges ?? []).slice(0, 2).map((b) => (
-                          <span key={b} style={{ background: primary, color: "#fff", fontSize: "0.58rem", fontWeight: 800, padding: "3px 9px", borderRadius: 999 }}>{b}</span>
+                        {(item.badges ?? []).map((b) => (
+                          <span
+                            key={b}
+                            style={{
+                              background: b === "bestseller" ? "#EA580C" : b === "chefs_pick" ? "#D97706" : primary,
+                              color: "#fff",
+                              fontSize: "0.6rem",
+                              fontWeight: 800,
+                              padding: "3px 8px",
+                              borderRadius: 6,
+                              boxShadow: "0 2px 6px rgba(0,0,0,0.3)",
+                            }}
+                          >
+                            {b === "bestseller" ? "Bestseller" : b === "chefs_pick" ? "Chef's pick" : b}
+                          </span>
                         ))}
                         {off > 0 ? (
-                          <span style={{ background: "#16A34A", color: "#fff", fontSize: "0.58rem", fontWeight: 800, padding: "3px 9px", borderRadius: 999 }}>{off}% OFF</span>
+                          <span
+                            style={{
+                              background: "#10B981",
+                              color: "#fff",
+                              fontSize: "0.6rem",
+                              fontWeight: 800,
+                              padding: "3px 8px",
+                              borderRadius: 6,
+                              boxShadow: "0 2px 6px rgba(0,0,0,0.3)",
+                            }}
+                          >
+                            {off}% OFF
+                          </span>
                         ) : null}
                       </div>
                       <button
                         type="button"
                         aria-label={`Share ${item.name}`}
                         onClick={() => void shareItem(item.id, item.name)}
-                        style={{ position: "absolute", top: 10, right: 10, width: 32, height: 32, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.55)", color: "#fff", cursor: "pointer", fontSize: "0.85rem" }}
+                        style={{ position: "absolute", top: 10, right: 10, width: 32, height: 32, borderRadius: "50%", border: "none", background: "rgba(0,0,0,0.55)", color: "#fff", cursor: "pointer", fontSize: "0.85rem", display: "grid", placeItems: "center" }}
                       >
                         {copiedLink === item.id ? "✓" : "⤴"}
                       </button>
                     </div>
                     <div style={{ padding: "0.9rem 0.95rem 1rem", display: "flex", flexDirection: "column", gap: 6, flex: 1 }}>
-                      <div style={{ fontSize: "0.95rem", fontWeight: 800, color: "var(--text-primary)", overflowWrap: "anywhere" }}>{item.name}</div>
+                      <div
+                        style={{
+                          fontSize: "calc(0.95rem * var(--shop-type, 1))",
+                          fontWeight: 800,
+                          color: "var(--text-primary)",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                        title={item.name}
+                      >
+                        {cleanMojibake(item.name)}
+                      </div>
                       {item.description ? (
-                        <div style={{ fontSize: "0.74rem", color: "var(--text-secondary)", lineHeight: 1.5 }}>{item.description}</div>
+                        <div
+                          style={{
+                            fontSize: "calc(0.74rem * var(--shop-type, 1))",
+                            color: "var(--text-secondary)",
+                            lineHeight: 1.45,
+                            display: "-webkit-box",
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: "vertical",
+                            overflow: "hidden",
+                          }}
+                        >
+                          {cleanMojibake(item.description)}
+                        </div>
                       ) : null}
                       {item.tags.length > 0 ? (
                         <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
@@ -416,44 +503,94 @@ function ShopPageInner() {
                           ))}
                         </div>
                       ) : null}
+
+                      {/* Boxed Price Block (Target Design Image 1 & 8) */}
                       <div
                         style={{
                           marginTop: "auto",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 8,
-                          padding: "0.6rem 0.75rem",
-                          borderRadius: 14,
-                          background: "var(--bg-hover)",
+                          background: "var(--bg-hover, rgba(255,255,255,0.06))",
                           border: "1px solid var(--border)",
+                          borderRadius: 14,
+                          padding: "0.6rem 0.8rem",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 8,
                         }}
                       >
-                        <div>
-                          <div style={{ fontSize: "0.52rem", letterSpacing: "0.08em", fontWeight: 800, color: "var(--text-muted)" }}>REGULAR PRICE</div>
-                          <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-                            <span style={{ fontSize: "1.2rem", fontWeight: 800, color: "var(--text-primary)" }}>₹{item.price.toLocaleString("en-IN")}</span>
-                            {off > 0 ? (
-                              <span style={{ fontSize: "0.62rem", color: "var(--text-muted)", textDecoration: "line-through" }}>
-                                ₹{(item.compareAtPrice ?? 0).toLocaleString("en-IN")}
-                              </span>
-                            ) : null}
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div
+                            style={{
+                              fontSize: "0.55rem",
+                              color: "var(--text-muted)",
+                              textTransform: "uppercase",
+                              fontWeight: 700,
+                              letterSpacing: "0.07em",
+                            }}
+                          >
+                            Regular price
                           </div>
+                          <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 1 }}>
+                            <span style={{ fontSize: "1.15rem", fontWeight: 800, color: "var(--text-primary)" }}>
+                              ₹{item.price.toLocaleString("en-IN")}
+                            </span>
+                          </div>
+                          {off > 0 ? (
+                            <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", textDecoration: "line-through" }}>
+                              ₹{(item.compareAtPrice ?? 0).toLocaleString("en-IN")}
+                            </div>
+                          ) : null}
                         </div>
+
                         {line ? (
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <button type="button" aria-label="Remove one" className="btn-secondary" style={{ padding: 0, width: 32, height: 32 }} onClick={() => setQty(item.id, line.qty - 1)}>−</button>
-                            <span style={{ fontSize: "0.85rem", fontWeight: 800, color: "var(--text-primary)" }}>{line.qty}</span>
-                            <button type="button" aria-label="Add one" className="btn-secondary" style={{ padding: 0, width: 32, height: 32 }} onClick={() => addLine(item.id)}>+</button>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0.25rem", borderRadius: 999, background: "var(--bg-panel)", border: "1px solid var(--border)" }}>
+                            <button type="button" aria-label="Remove one" style={{ width: 28, height: 28, borderRadius: "50%", border: "none", background: primary, color: "#fff", cursor: "pointer", fontWeight: 800, fontSize: "1rem" }} onClick={() => setQty(item.id, line.qty - 1)}>−</button>
+                            <span style={{ fontSize: "0.82rem", fontWeight: 800, color: "var(--text-primary)", minWidth: 16, textAlign: "center" }}>{line.qty}</span>
+                            <button type="button" aria-label="Add one" style={{ width: 28, height: 28, borderRadius: "50%", border: "none", background: primary, color: "#fff", cursor: "pointer", fontWeight: 800, fontSize: "1rem" }} onClick={() => addLine(item.id)}>+</button>
                           </div>
                         ) : (
                           <button
                             type="button"
                             disabled={!item.isAvailable}
-                            onClick={() => addLine(item.id)}
-                            style={{ background: "none", border: "none", color: primary, fontWeight: 800, fontSize: "0.72rem", cursor: item.isAvailable ? "pointer" : "not-allowed", padding: "0.4rem 0.2rem" }}
+                            onClick={() => {
+                              if (catalog.ordering.whatsappOneTap && catalog.contact.phone) {
+                                const text = `Hi, I would like to order: ${item.name} (₹${item.price.toLocaleString("en-IN")})`;
+                                const phoneNum = catalog.contact.phone.replace(/[^0-9]/g, "");
+                                window.open(`https://wa.me/${phoneNum}?text=${encodeURIComponent(text)}`, "_blank");
+                                return;
+                              }
+                              if (catalog.ordering.mode === "inquiry") {
+                                setInquiryItem(item);
+                              } else {
+                                addLine(item.id);
+                              }
+                            }}
+                            style={{
+                              background: primary,
+                              color: "#FFFFFF",
+                              border: "none",
+                              borderRadius: 12,
+                              padding: "0.45rem 0.9rem",
+                              fontSize: "0.76rem",
+                              fontWeight: 700,
+                              cursor: item.isAvailable ? "pointer" : "not-allowed",
+                              opacity: item.isAvailable ? 1 : 0.5,
+                              whiteSpace: "nowrap",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 5,
+                              boxShadow: `0 3px 10px ${primary}44`,
+                            }}
                           >
-                            {item.isAvailable ? (catalog.ordering.mode === "inquiry" ? "Enquire" : "Tap to add") : "Unavailable"}
+                            {!item.isAvailable
+                              ? "Unavailable"
+                              : catalog.ordering.mode === "inquiry"
+                                ? catalog.inquiry.buttonLabel || "Enquire"
+                                : item.type === "service"
+                                  ? "Enquire"
+                                  : item.type === "digital"
+                                    ? "Buy"
+                                    : "Tap to add"}
                           </button>
                         )}
                       </div>
@@ -626,6 +763,7 @@ function ShopPageInner() {
 
       {checkoutOpen ? (
         <CheckoutModal
+          preview={studio}
           catalog={catalog}
           cart={cart}
           total={cartTotal}
@@ -637,6 +775,8 @@ function ShopPageInner() {
           }}
         />
       ) : null}
+
+      {inquiryItem ? <InquiryModal preview={studio} catalog={catalog} item={inquiryItem} onClose={() => setInquiryItem(null)} /> : null}
 
       {confirmed ? (
         <OrderConfirmedModal order={confirmed} catalog={catalog} onClose={() => setConfirmed(null)} onInstall={() => void install()} />
@@ -666,11 +806,14 @@ function ShopShell({
   primary,
   background,
   backgroundMode = "dark",
+  look = null,
   bare = false,
   children,
 }: {
   businessName: string;
   primary?: string;
+  /** The owner's Appearance look (palette colours, finish, fonts, layout) — null = the shop's standard design. */
+  look?: ShopLook | null;
   /** Owner's Appearance → BACKGROUND choice (CSS value). */
   background?: string;
   backgroundMode?: "dark" | "light";
@@ -698,12 +841,23 @@ function ShopShell({
 
   return (
     <div
-      className="shop-shell"
+      className={`shop-shell${look ? " shop-look" : ""}${look?.layout.bigFirst ? " shop-bigfirst" : ""}`}
       style={{
         background: background ?? "var(--bg-base)",
         ...(lightVars as React.CSSProperties),
+        // The Appearance look (text/surface/border colours, fonts, card + grid style) — after lightVars so it wins.
+        ...(look ? (shopLookVars(look) as React.CSSProperties) : {}),
+        ...(look ? { fontFamily: look.bodyStack } : {}),
+        // The store's own theme colour drives every primary button in the shop (Checkout, Place order, Send enquiry …).
+        ...(shopAccentVars(primary) as React.CSSProperties),
       }}
     >
+      {look ? (
+        <>
+          {look.fontsHref ? <link rel="stylesheet" href={look.fontsHref} precedence="default" /> : null}
+          <style>{LOOK_CSS}</style>
+        </>
+      ) : null}
       {bare ? children : <div style={{ maxWidth: 860, margin: "0 auto", padding: "1.35rem 1.15rem 4.5rem" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", marginBottom: "1.15rem" }}>
           <div style={{ width: 30, height: 30, borderRadius: 8, background: primary ?? "var(--accent)", display: "grid", placeItems: "center", color: "#fff", fontWeight: 800, fontSize: "0.8rem", flexShrink: 0 }}>
@@ -719,13 +873,26 @@ function ShopShell({
   );
 }
 
+/** Layout + font rules for an Appearance look. Scoped to .shop-look so stores without one are untouched. */
+const LOOK_CSS = `
+.shop-look .shop-grid{gap:var(--shop-gap,16px);grid-template-columns:repeat(auto-fill,minmax(min(244px,100%),244px))}
+.shop-look .shop-card{width:100%;max-width:244px}
+.shop-look .shop-card img{width:100%;height:100%;object-fit:cover;display:block}
+.shop-look h1,.shop-look h2,.shop-look h3{font-family:var(--shop-heading,inherit)}
+`;
+
+const PREVIEW_NOTE = "Preview only — ordering is switched off while you edit your store. Buyers can order on the live shop.";
+
 function CheckoutModal({
+  preview = false,
   catalog,
   cart,
   total,
   onClose,
   onDone,
 }: {
+  /** Store Studio Live Preview: never create orders, payment links or WhatsApp messages. */
+  preview?: boolean;
   catalog: ShopCatalog;
   cart: CartLine[];
   total: number;
@@ -753,6 +920,7 @@ function CheckoutModal({
    * shown for payment when it is a real pay link (not the shop fallback).
    */
   async function paymentLinkFor(amount: number): Promise<string | null> {
+    if (preview) return null;
     try {
       const link = await createShopPaymentLink(catalog.slug, {
         amount,
@@ -765,6 +933,10 @@ function CheckoutModal({
   }
 
   async function submit() {
+    if (preview) {
+      setError(PREVIEW_NOTE);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -794,6 +966,10 @@ function CheckoutModal({
   // Instant Cart shares the payment link in the message; WhatsApp Inquiry sends
   // an enquiry instead (Sell / Inquiry ordering mode).
   async function orderOnWhatsApp() {
+    if (preview) {
+      setError(PREVIEW_NOTE);
+      return;
+    }
     const waPhone = catalog.contact.phone?.replace(/\D/g, "");
     if (!waPhone) return;
     const inquiry = catalog.ordering.mode === "inquiry";
@@ -956,6 +1132,115 @@ function OrderConfirmedModal({
         <button type="button" className="btn-secondary" style={{ marginTop: "0.6rem", width: "100%" }} onClick={onClose}>
           Back to the menu
         </button>
+      </div>
+    </div>
+  );
+}
+
+
+// ─── Enquiry form (Inquiry ordering mode) ────────────────────────────────────
+
+function InquiryModal({ preview, catalog, item, onClose }: { preview: boolean; catalog: ShopCatalog; item: ShopItem; onClose: () => void }) {
+  const form = catalog.inquiry;
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const today = new Date().toISOString().slice(0, 10);
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+
+  async function send(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (preview) {
+      // Store Studio Live Preview: show what the buyer would see, but send nothing.
+      setDone(form.successMessage);
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await submitInquiry(catalog.slug, { productId: item.id, values });
+      setDone(res.message || form.successMessage);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't send your enquiry. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const inputType: Record<string, string> = { name: "text", phone: "tel", email: "email", date: "date", time: "time", text: "text", textarea: "text" };
+  const placeholder: Record<string, string> = { name: "Your name", phone: "Your phone number", email: "you@example.com", text: "Your answer", textarea: "Write your message" };
+  const auto: Record<string, string> = { name: "name", phone: "tel", email: "email" };
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label={form.formTitle} onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 85, background: "rgba(0,0,0,0.82)", display: "grid", placeItems: "center", padding: "1rem" }}>
+      <div className="card animate-fade-up" onClick={(e) => e.stopPropagation()} style={{ width: "min(94vw, 460px)", padding: "1.25rem", maxHeight: "92vh", overflow: "auto" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ flex: 1, fontSize: "1.1rem", fontWeight: 800, color: "var(--text-primary)" }}>{form.formTitle}</div>
+          <button type="button" onClick={onClose} aria-label="Close" className="btn-ghost" style={{ width: 32, height: 32, borderRadius: "50%", padding: 0, display: "grid", placeItems: "center" }}>✕</button>
+        </div>
+
+        {done ? (
+          <div style={{ textAlign: "center", padding: "1.6rem 0.5rem 0.8rem", display: "grid", gap: 10 }}>
+            <div style={{ width: 54, height: 54, borderRadius: "50%", background: "rgba(34,197,94,0.15)", color: "#4ADE80", display: "grid", placeItems: "center", margin: "0 auto", fontSize: 26 }}>✓</div>
+            <div style={{ color: "var(--text-primary)", fontWeight: 700 }}>{done}</div>
+            {preview ? <div style={{ color: "var(--text-muted)", fontSize: "0.74rem" }}>Preview mode — nothing was sent.</div> : null}
+            <button type="button" className="btn-primary" onClick={onClose} style={{ justifySelf: "center", marginTop: 6 }}>Close</button>
+          </div>
+        ) : (
+          <form onSubmit={send} style={{ display: "grid", gap: "0.85rem", marginTop: "0.85rem" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0.6rem 0.75rem", borderRadius: 14, background: "var(--bg-hover)", border: "1px solid var(--border)" }}>
+              {item.imageUrl ? <img src={item.imageUrl} alt="" style={{ width: 44, height: 44, borderRadius: 10, objectFit: "cover" }} /> : null}
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: "0.62rem", letterSpacing: "0.08em", fontWeight: 800, color: "var(--text-muted)" }}>ENQUIRY ABOUT</div>
+                <div style={{ fontWeight: 800, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</div>
+              </div>
+            </div>
+
+            {form.formSubtitle ? <div style={{ fontSize: "0.84rem", color: "var(--text-secondary)" }}>{form.formSubtitle}</div> : null}
+
+            {preview ? (
+              <div style={{ border: "1px dashed rgba(129,140,248,0.55)", background: "rgba(99,102,241,0.1)", color: "#C7D2FE", borderRadius: 10, padding: "0.6rem 0.75rem", fontSize: "0.76rem", lineHeight: 1.45 }}>
+                Preview mode — enquiries are not sent from here. On your live store they arrive in your inbox.
+              </div>
+            ) : null}
+
+            {form.fields.map((f) => (
+              <label key={f.id} style={{ display: "grid", gap: 5 }}>
+                <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "var(--text-label)" }}>
+                  {f.label}{f.required ? <span style={{ color: "#F87171" }}> *</span> : null}
+                </span>
+                {f.type === "textarea" ? (
+                  <textarea className="input" rows={3} required={f.required} maxLength={2000} placeholder={placeholder.textarea} value={values[f.id] ?? ""} onChange={(e) => setValues({ ...values, [f.id]: e.target.value })} />
+                ) : (
+                  <input
+                    className="input"
+                    type={inputType[f.type] ?? "text"}
+                    required={f.required}
+                    min={f.type === "date" ? today : undefined}
+                    maxLength={f.type === "date" || f.type === "time" ? undefined : 300}
+                    autoComplete={auto[f.type]}
+                    inputMode={f.type === "phone" ? "tel" : undefined}
+                    placeholder={placeholder[f.type]}
+                    value={values[f.id] ?? ""}
+                    onChange={(e) => setValues({ ...values, [f.id]: e.target.value })}
+                  />
+                )}
+              </label>
+            ))}
+
+            {error ? <div role="alert" style={{ color: "#F87171", fontSize: "0.8rem" }}>{error}</div> : null}
+            <button type="submit" className="btn-primary" disabled={busy} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "0.8rem 1rem", fontWeight: 800 }}>
+              <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="M17 3 8.5 11.5M17 3l-5.5 14-3-5.5L3 8.5 17 3Z" /></svg>
+              {busy ? "Sending…" : form.submitLabel}
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );

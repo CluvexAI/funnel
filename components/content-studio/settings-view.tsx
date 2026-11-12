@@ -64,7 +64,7 @@ export function SettingsView({
           </label>
         ))}
         <div style={{ fontSize: "0.75rem", fontWeight: 600, marginTop: "0.3rem" }}>Per-platform override</div>
-        {(["facebook", "instagram", "gbp"] as Platform[]).map((p) => (
+        {(["facebook", "instagram", "gbp", "linkedin"] as Platform[]).map((p) => (
           <select
             key={p}
             className="input"

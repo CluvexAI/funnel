@@ -105,7 +105,7 @@ export function AdsHub({ onLaunch, onQuickLaunch }: { onLaunch: (presetId?: stri
                 <div
                   style={{
                     width: 40, height: 40, borderRadius: 11, display: "grid", placeItems: "center",
-                    background: `${meta.color}22`, color: meta.color, fontWeight: 800, fontSize: "1.05rem",
+                    background: `color-mix(in srgb, ${meta.color} 13.3333%, transparent)`, color: meta.color, fontWeight: 800, fontSize: "1.05rem",
                   }}
                 >
                   {p === "google" ? <GoogleGLogo size={22} /> : meta.glyph}
@@ -113,7 +113,7 @@ export function AdsHub({ onLaunch, onQuickLaunch }: { onLaunch: (presetId?: stri
                 <div style={{ flex: 1 }}>
                   <div style={{ fontSize: "0.92rem", fontWeight: 800, color: "var(--text-primary)" }}>{meta.name}</div>
                   <div style={{ display: "flex", gap: "0.45rem", alignItems: "center", marginTop: "0.25rem" }}>
-                    <StatusDot color={conn && conn.status !== "disconnected" ? "#4ADE80" : "#6B7280"} />
+                    <StatusDot color={conn && conn.status !== "disconnected" ? "var(--green-400)" : "var(--gray-500)"} />
                     <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
                       {conn && conn.status !== "disconnected" ? conn.displayName : "Not connected"}
                     </span>
@@ -143,7 +143,7 @@ export function AdsHub({ onLaunch, onQuickLaunch }: { onLaunch: (presetId?: stri
                     </button>
                     <button
                       className="btn-ghost"
-                      style={{ fontSize: "0.72rem", padding: "0.35rem 0.8rem", color: "#F87171" }}
+                      style={{ fontSize: "0.72rem", padding: "0.35rem 0.8rem", color: "var(--red-400)" }}
                       onClick={async () => {
                         const ok = await confirmDialog(
                           `Disconnect ${meta.short}? Tokens are revoked at the provider and deleted from the vault. Synced data is kept.`,
@@ -160,7 +160,7 @@ export function AdsHub({ onLaunch, onQuickLaunch }: { onLaunch: (presetId?: stri
                     {p === "meta" ? (
                       <button
                         className="btn-ghost"
-                        style={{ fontSize: "0.72rem", padding: "0.35rem 0.8rem", color: "#F87171" }}
+                        style={{ fontSize: "0.72rem", padding: "0.35rem 0.8rem", color: "var(--red-400)" }}
                         id="ads-disconnect-facebook"
                         onClick={async () => {
                           const ok = await confirmDialog(
@@ -182,7 +182,7 @@ export function AdsHub({ onLaunch, onQuickLaunch }: { onLaunch: (presetId?: stri
                     ) : (
                       <button
                         className="btn-ghost"
-                        style={{ fontSize: "0.72rem", padding: "0.35rem 0.8rem", color: "#F87171" }}
+                        style={{ fontSize: "0.72rem", padding: "0.35rem 0.8rem", color: "var(--red-400)" }}
                         id="ads-disconnect-google"
                         onClick={async () => {
                           const ok = await confirmDialog(
@@ -227,14 +227,14 @@ export function AdsHub({ onLaunch, onQuickLaunch }: { onLaunch: (presetId?: stri
         style={{ padding: "0.85rem 1.15rem", marginTop: "1rem", display: "flex", gap: "1.25rem", flexWrap: "wrap", fontSize: "0.76rem", color: "var(--text-secondary)" }}
       >
         <span>Health: </span>
-        <span style={{ color: state.connections.length ? "#4ADE80" : "#6B7280" }}>tokens {state.connections.length ? "✔" : "○"}</span>
-        <span style={{ color: state.connections.some((c) => !c.readOnly) ? "#4ADE80" : "#FACC15" }}>
+        <span style={{ color: state.connections.length ? "var(--green-400)" : "var(--gray-500)" }}>tokens {state.connections.length ? "✔" : "○"}</span>
+        <span style={{ color: state.connections.some((c) => !c.readOnly) ? "var(--green-400)" : "var(--yellow-400)" }}>
           permissions {state.connections.some((c) => !c.readOnly) ? "✔" : "⚠ limited"}
         </span>
-        <span style={{ color: state.accounts.some((a) => a.billingOk) ? "#4ADE80" : "#FACC15" }}>
+        <span style={{ color: state.accounts.some((a) => a.billingOk) ? "var(--green-400)" : "var(--yellow-400)" }}>
           payment method {state.accounts.some((a) => a.billingOk) ? "✔" : "⚠ missing"}
         </span>
-        <span style={{ color: pixelOk ? "#4ADE80" : "#FACC15" }}>
+        <span style={{ color: pixelOk ? "var(--green-400)" : "var(--yellow-400)" }}>
           pixel/conversions {pixelOk ? "✔" : "⚠ missing"}
         </span>
       </div>

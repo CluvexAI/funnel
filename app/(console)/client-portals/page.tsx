@@ -3,6 +3,7 @@
 // Apps → Client Portals (plan §4.1, §5): the agency console — portal cards,
 // creation wizard, snapshot management, credits/billing and the audit trail.
 
+import { BinPanel } from "@/components/client-portals/bin-panel";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "@/components/pipeline/ui";
 import { fetchOverview, listPortals, type OverviewResponse } from "@/components/client-portals/api";
@@ -12,11 +13,12 @@ import { BillingPanel, LogsPanel, SnapshotsPanel } from "@/components/client-por
 import { PortalCardView } from "@/components/client-portals/portal-card";
 import type { PortalCard } from "@/lib/client-portals/types";
 
-const TABS = ["Portals", "Snapshots", "Billing & Credits", "Notifications", "Audit"] as const;
+const TABS = ["Portals", "Snapshots", "Billing & Credits", "Notifications", "Audit", "Bin"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function ClientPortalsPage() {
   const [portals, setPortals] = useState<PortalCard[] | null>(null);
+  const [bin, setBin] = useState<PortalCard[]>([]);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [tab, setTab] = useState<Tab>("Portals");
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -26,6 +28,7 @@ export default function ClientPortalsPage() {
     listPortals()
       .then((res) => {
         setPortals(res.portals);
+        setBin(res.bin ?? []);
       })
       .catch(() => setPortals([]));
     fetchOverview()
@@ -63,11 +66,11 @@ export default function ClientPortalsPage() {
           <div className="metric-label">Total portals</div>
         </div>
         <div className="metric-card">
-          <div className="metric-value" style={{ color: "#4ADE80" }}>{portals ? active : "—"}</div>
+          <div className="metric-value" style={{ color: "var(--green-400)" }}>{portals ? active : "—"}</div>
           <div className="metric-label">Active</div>
         </div>
         <div className="metric-card">
-          <div className="metric-value" style={{ color: dueCount > 0 ? "#FACC15" : undefined }}>{portals ? dueCount : "—"}</div>
+          <div className="metric-value" style={{ color: dueCount > 0 ? "var(--yellow-400)" : undefined }}>{portals ? dueCount : "—"}</div>
           <div className="metric-label">Due / Frozen</div>
         </div>
         <div className="metric-card">
@@ -79,7 +82,7 @@ export default function ClientPortalsPage() {
       <div className="cat-tabs">
         {TABS.map((t) => (
           <button key={t} type="button" className={`cat-tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
-            {t}
+            {t}{t === "Bin" && bin.length > 0 ? ` (${bin.length})` : ""}
           </button>
         ))}
       </div>
@@ -112,6 +115,7 @@ export default function ClientPortalsPage() {
                   key={p.id}
                   card={p}
                   onEdit={(card) => setEditing(card)}
+                  onRemoved={(id) => setPortals((cur) => (cur ? cur.filter((x) => x.id !== id) : cur))}
                   onChanged={(next, message) => {
                     if (message) toast(message, "info");
                     refresh();
@@ -123,6 +127,7 @@ export default function ClientPortalsPage() {
           )
         ) : null}
 
+        {tab === "Bin" ? <BinPanel bin={bin} onChanged={refresh} /> : null}
         {tab === "Snapshots" ? <SnapshotsPanel /> : null}
         {tab === "Billing & Credits" ? <BillingPanel onChanged={refresh} /> : null}
         {tab === "Notifications" ? <LogsPanel kind="notifications" overview={overview} portalNames={portalNames} /> : null}

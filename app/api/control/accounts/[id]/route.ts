@@ -1,0 +1,67 @@
+// One reseller account: GET the detail panel; POST an action {action, reason?, ...}. Every action is written to the audit log.
+
+import { connection } from "next/server";
+import type { NextRequest } from "next/server";
+import { done, failure, readJson, str } from "@/lib/auth/http";
+import { getPresets, resolveAccess, TOOLS, updateRecord } from "@/lib/admin/access";
+import { listAudit, recordAudit } from "@/lib/admin/audit";
+import { adminRoute } from "@/lib/admin/route";
+import { extendTrial, getAccount, holdAccount, markPaid, releaseAccount, resendInvite, resetSignIn, userOfReseller, type Actor } from "@/lib/admin/workspaces";
+import { adjust, balanceOf, ledgerOf } from "@/lib/credits/store";
+import { usageSummary } from "@/lib/workspace-quota";
+
+type Ctx = { params: Promise<{ id: string }> };
+
+export const GET = adminRoute(async (_request: NextRequest, _actor: Actor, ctx: Ctx) => {
+  await connection();
+  const { id } = await ctx.params;
+  const account = getAccount(id);
+  if (!account) return failure({ error: "Account not found.", code: "missing", status: 404 });
+  const access = resolveAccess(id, account.accountState);
+  return done({
+    account, access, tools: TOOLS, presets: getPresets(), usage: usageSummary(id),
+    credits: { balance: balanceOf(id, access.startingCredits), ledger: ledgerOf(id, 50) },
+    activity: listAudit({ target: id, limit: 50 }),
+  });
+});
+
+export const POST = adminRoute(async (request: NextRequest, actor: Actor, ctx: Ctx) => {
+  await connection();
+  const r = await readJson(request);
+  if ("blocked" in r) return r.blocked;
+  const { id } = await ctx.params;
+  const reason = str(r.body.reason).trim();
+  const action = str(r.body.action);
+  const num = (v: unknown) => (typeof v === "number" ? v : Number(v));
+  const reply = (out: { ok: true; account: unknown } | { ok: false; status: number; error: string }) =>
+    out.ok ? done({ account: out.account }) : failure({ error: out.error, code: "refused", status: out.status });
+
+  switch (action) {
+    case "pause": return reply(await holdAccount(id, "paused", reason, actor));
+    case "block": return reply(await holdAccount(id, "blocked", reason, actor));
+    case "release": return reply(await releaseAccount(id, reason, actor));
+    case "extend-trial": return reply(extendTrial(id, num(r.body.days), reason, actor));
+    case "mark-paid": return reply(markPaid(id, num(r.body.days) || 365, reason, actor));
+    case "reset-signin": return reply(resetSignIn(id, reason, actor));
+    case "resend-invite": return reply(await resendInvite(id, actor));
+    case "set-access": {
+      const u = userOfReseller(id);
+      if (!u) return failure({ error: "Account not found.", code: "missing", status: 404 });
+      const rec = updateRecord(id, { preset: r.body.preset === "active" ? "active" : r.body.preset === "trial" ? "trial" : undefined, tools: r.body.tools as Record<string, boolean> | undefined, quotas: r.body.quotas as never }, u.accountState);
+      recordAudit({ actorId: actor.id, actorEmail: actor.email, action: "access.update", targetType: "reseller", targetId: id, reason: reason || "Access changed", details: { preset: rec.preset, tools: r.body.tools, quotas: r.body.quotas } });
+      return done({ access: resolveAccess(id, u.accountState) });
+    }
+    case "grant-credits":
+    case "adjust-credits": {
+      const u = userOfReseller(id);
+      if (!u) return failure({ error: "Account not found.", code: "missing", status: 404 });
+      const amount = num(r.body.amount);
+      const out = adjust(id, action === "grant-credits" ? Math.abs(amount) : amount, reason, actor.id, action === "grant-credits" ? "grant" : "adjustment", resolveAccess(id, u.accountState).startingCredits);
+      if (!out.ok) return failure({ error: out.error, code: "refused", status: 400 });
+      recordAudit({ actorId: actor.id, actorEmail: actor.email, action: action === "grant-credits" ? "credits.grant" : "credits.adjust", targetType: "reseller", targetId: id, reason, details: { amount, balanceAfter: out.balanceAfter } });
+      return done({ balance: out.balanceAfter });
+    }
+    default:
+      return failure({ error: "Unknown action.", code: "action", status: 400 });
+  }
+});

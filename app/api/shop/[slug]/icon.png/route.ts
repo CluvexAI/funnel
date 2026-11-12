@@ -4,6 +4,7 @@
 
 import { connection } from "next/server";
 import type { NextRequest } from "next/server";
+import { ensureLocalUpload } from "@/lib/uploads/storage";
 import { renderAppIconPng, loadLogoPng, type IconLayer, type IconMask } from "@/lib/client-portals/app-icon";
 import { normalizeIconConfig } from "@/lib/client-portals/mobile-app";
 import { findMobileApp, findPortalBySlug, findSettings, getPortalsDb } from "@/lib/client-portals/store";
@@ -35,6 +36,7 @@ export async function GET(
     icon = defaultIconConfig(findSettings(db, portal.id)?.branding.primary ?? "#EC4899", portal.businessName);
   }
 
+  await ensureLocalUpload(icon.logoUrl);
   const png = renderAppIconPng(icon, { size, layer, mask, logo: loadLogoPng(icon.logoUrl) });
   return new Response(new Uint8Array(png), {
     headers: {

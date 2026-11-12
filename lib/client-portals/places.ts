@@ -105,3 +105,48 @@ export async function searchPlaces(query: string, key = process.env.GOOGLE_MAPS_
   const body = (await res.json()) as { places?: PlacesApiPlace[] };
   return { configured: true, suggestions: (body.places ?? []).map(mapTextSearchPlace) };
 }
+
+// ─── Keyless fallback: OpenStreetMap Nominatim ───────────────────────────────
+// Used by the route when GOOGLE_MAPS_API_KEY is unset, so Find Address still returns real places with coordinates
+// and a structured address (the wizard fills Company Details from it).
+
+interface NominatimResult {
+  place_id?: number | string;
+  name?: string;
+  display_name?: string;
+  lat?: string;
+  lon?: string;
+  address?: Record<string, string | undefined>;
+}
+
+/** Pure mapper — Nominatim result → wizard suggestion. */
+export function mapNominatimPlace(r: NominatimResult): PlaceSuggestion {
+  const a = r.address ?? {};
+  const street = [a.house_number, a.road, a.neighbourhood ?? a.suburb ?? a.quarter].filter(Boolean).join(" ");
+  const first = (r.display_name ?? "").split(",")[0]?.trim() ?? "";
+  return {
+    placeId: String(r.place_id ?? ""),
+    name: r.name || first,
+    address: street || (r.display_name ?? ""),
+    city: a.city ?? a.town ?? a.village ?? a.municipality ?? a.county ?? a.state_district ?? "",
+    state: a.state ?? "",
+    country: a.country ?? "",
+    zip: a.postcode ?? "",
+    lat: Number(r.lat) || 0,
+    lng: Number(r.lon) || 0,
+  };
+}
+
+export async function searchPlacesFree(query: string): Promise<PlacesSearchResult> {
+  const input = query.trim();
+  if (!input) return { configured: true, suggestions: [] };
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&q=${encodeURIComponent(input)}`;
+  const res = await fetch(url, {
+    headers: { "User-Agent": "cluvex-funnel/1.0 (client portal address lookup)", "Accept-Language": "en" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!res.ok) return { configured: false, suggestions: [], error: `OpenStreetMap lookup failed (HTTP ${res.status}).` };
+  const body = (await res.json()) as NominatimResult[];
+  return { configured: true, suggestions: (Array.isArray(body) ? body : []).map(mapNominatimPlace) };
+}

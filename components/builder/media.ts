@@ -1,3 +1,4 @@
+import { uploadToStorage } from "@/lib/uploads/client";
 /**
  * Self-hosted media (plan §5.7 "image drop-in" / large-asset upload): files go
  * to the platform's /api/upload endpoint and are served from /api/uploads/<name>
@@ -62,39 +63,14 @@ export function uploadMedia(
   file: File,
   onProgress?: (percent: number) => void,
 ): Promise<UploadResult> {
-  return new Promise((resolve) => {
-    const max = MAX_UPLOAD_BYTES[kind];
-    if (file.size > max) {
-      resolve({
-        ok: false,
-        error: `File too large — maximum ${kind === "image" ? "10MB for images" : "200MB for videos"}.`,
-      });
-      return;
-    }
-
-    const form = new FormData();
-    form.append("file", file);
-    form.append("kind", kind);
-
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/upload");
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
-    };
-    xhr.onload = () => {
-      let body: { url?: string; name?: string; error?: string } = {};
-      try {
-        body = JSON.parse(xhr.responseText || "{}") as typeof body;
-      } catch {
-        body = {};
-      }
-      if (xhr.status >= 200 && xhr.status < 300 && body.url) {
-        resolve({ ok: true, url: body.url, name: body.name ?? file.name });
-      } else {
-        resolve({ ok: false, error: body.error || "Upload failed. Please try again." });
-      }
-    };
-    xhr.onerror = () => resolve({ ok: false, error: "Upload failed — could not reach the server." });
-    xhr.send(form);
-  });
+  const max = MAX_UPLOAD_BYTES[kind];
+  if (file.size > max) {
+    return Promise.resolve({
+      ok: false,
+      error: `File too large — maximum ${kind === "image" ? "10MB for images" : "200MB for videos"}.`,
+    });
+  }
+  return uploadToStorage(file, { kind, onProgress }).then((r): UploadResult =>
+    r.ok ? { ok: true, url: r.url, name: r.name || file.name } : { ok: false, error: r.error },
+  );
 }

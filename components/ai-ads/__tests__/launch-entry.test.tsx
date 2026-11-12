@@ -43,11 +43,34 @@ afterEach(() => {
 });
 
 describe("launch entry — campaign launch is the 3-step builder", () => {
-  it("+ Launch campaign lands in the 3-step builder (not the 5-step wizard)", () => {
+  it("the Launch menu offers three ways: Create New Ad, Select Existing Template, Import Campaign", () => {
+    const c = mount(<AdsPortal />);
+    expect(c.querySelector("#ads-launch-new")).toBeNull(); // closed until clicked
+    act(() => c.querySelector<HTMLButtonElement>("#ads-portal-launch")!.click());
+    expect(c.querySelector("#ads-launch-new")?.textContent).toContain("Create New Ad");
+    expect(c.querySelector("#ads-launch-template")?.textContent).toContain("Select Existing Template");
+    expect(c.querySelector("#ads-launch-import")?.textContent).toContain("Import Campaign");
+    act(() => c.querySelector<HTMLButtonElement>("#ads-launch-template")!.click());
+    expect(document.body.textContent).toContain("Select An Ad Template");
+    expect(document.body.querySelector<HTMLInputElement>("input[placeholder='Search your folders']")).toBeTruthy();
+  });
+
+  it("Import Campaign opens the ad-account picker", () => {
     const c = mount(<AdsPortal />);
     act(() => c.querySelector<HTMLButtonElement>("#ads-portal-launch")!.click());
-    expect(c.querySelector("#ads-instant-niche-select")).toBeTruthy(); // Select Niche dropdown
-    expect(c.querySelector("#ads-wizard-step-1")).toBeNull(); // not the wizard
+    act(() => c.querySelector<HTMLButtonElement>("#ads-launch-import")!.click());
+    expect(document.body.textContent).toContain("Import Existing Ads");
+    act(() => document.body.querySelector<HTMLButtonElement>("#ads-import-account")!.click());
+    expect(document.body.querySelector<HTMLInputElement>("input[placeholder='Search ad accounts by name or account id']")).toBeTruthy();
+  });
+
+  it("+ Launch campaign → Create New Ad lands in the 3-step builder (not the 5-step wizard)", () => {
+    const c = mount(<AdsPortal />);
+    act(() => c.querySelector<HTMLButtonElement>("#ads-portal-launch")!.click());
+    act(() => c.querySelector<HTMLButtonElement>("#ads-launch-new")!.click());
+    expect(document.body.querySelector("#ads-instant-niche-select")).toBeTruthy(); // the Instant Ad Builder window: Select Your Target Niche
+    expect(document.body.querySelector("#ads-wizard-step-1")).toBeNull(); // not the wizard
+    expect(document.body.textContent).toContain("Select Your Target Niche");
     expect(openSpy).not.toHaveBeenCalled(); // no accounts.facebook.com popup
   });
 

@@ -1,0 +1,60 @@
+{
+  "_about": "Single source of truth for the console's colour primitives (Phase 6.1). `tokens` become CSS custom properties in app/globals.css between the palette markers (run: node scripts/theme/sync-palette.mjs). Values are the EXACT literals the console used before, so converting a literal to var(--token) changes nothing on screen. Meaning (which colour is 'danger', which follows the accent) is decided in Phase 6.2, not here.",
+  "tokens": {
+    "white": "#ffffff",
+    "black": "#000000",
+
+    "rose-100": "#ffe4e6", "rose-200": "#fecdd3", "rose-400": "#fb7185", "rose-500": "#f43f5e",
+    "red-300": "#fca5a5", "red-400": "#f87171", "red-500": "#ef4444", "red-600": "#dc2626",
+    "orange-500": "#f97316",
+    "amber-300": "#fcd34d", "amber-400": "#fbbf24", "amber-500": "#f59e0b",
+    "yellow-400": "#facc15", "yellow-500": "#eab308",
+    "green-300": "#86efac", "green-400": "#4ade80", "green-500": "#22c55e",
+    "emerald-400": "#34d399", "emerald-500": "#10b981", "emerald-600": "#059669",
+    "teal-500": "#14b8a6",
+    "sky-400": "#38bdf8", "sky-500": "#0ea5e9",
+    "blue-300": "#93c5fd", "blue-500": "#3b82f6", "blue-600": "#2563eb",
+    "indigo-500": "#6366f1",
+    "violet-400": "#a78bfa", "violet-500": "#8b5cf6", "violet-900": "#4c1d95",
+    "purple-500": "#a855f7",
+    "pink-200": "#fbcfe8", "pink-300": "#f9a8d4", "pink-400": "#f472b6", "pink-500": "#ec4899", "pink-700": "#be185d",
+
+    "gray-200": "#e5e7eb", "gray-400": "#9ca3af", "gray-500": "#6b7280",
+    "slate-400": "#94a3b8", "slate-500": "#64748b", "slate-900": "#0f172a",
+    "zinc-100": "#f4f4f5", "zinc-200": "#e4e4e7", "zinc-400": "#a1a1aa", "zinc-500": "#71717a", "zinc-600": "#52525b", "zinc-700": "#3f3f46", "zinc-900": "#18181b",
+
+    "brand-facebook": "#1877f2",
+    "brand-google-blue": "#4285f4", "brand-google-green": "#34a853", "brand-google-yellow": "#fbbc05", "brand-google-red": "#ea4335",
+    "brand-linkedin": "#0a66c2", "brand-tiktok": "#25f4ee", "brand-instagram": "#e1306c",
+
+    "c-0a0a0f": "#0a0a0f", "c-0b0b10": "#0b0b10", "c-0b0c14": "#0b0c14", "c-0d0d14": "#0d0d14", "c-0f0e1c": "#0f0e1c", "c-0f0f13": "#0f0f13",
+    "c-111118": "#111118", "c-12131c": "#12131c", "c-14121c": "#14121c", "c-16161b": "#16161b", "c-171226": "#171226", "c-171722": "#171722",
+    "c-1a1724": "#1a1724", "c-1e1b4b": "#1e1b4b", "c-1e1e24": "#1e1e24", "c-1f1b2c": "#1f1b2c", "c-241b3f": "#241b3f", "c-25252d": "#25252d",
+    "c-27272d": "#27272d", "c-2a1230": "#2a1230", "c-2a2438": "#2a2438", "c-2a3550": "#2a3550", "c-311042": "#311042",
+    "c-050505": "#050505", "c-33333f": "#33333f", "c-3a3a44": "#3a3a44",
+    "c-5b9cf6": "#5b9cf6", "c-666666": "#666666", "c-7c7c88": "#7c7c88", "c-888888": "#888888", "c-9a9aa6": "#9a9aa6", "c-b4b4be": "#b4b4be", "c-b9aecb": "#b9aecb",
+    "c-e53e3e": "#e53e3e",
+    "c-ec398e": "#ec398e", "c-02020a": "#02020a",
+    "c-5b5a78": "#5b5a78", "c-15141f": "#15141f", "c-7a79a0": "#7a79a0", "c-0d0e17": "#0d0e17"
+  },
+  "semantic": {
+    "_about": "Exact matches with tokens that already exist in globals.css. These DO change when the accent / surfaces change, which is the point.",
+    "hex": {
+      "#0a0a0f": "var(--bg-base)",
+      "#111114": "var(--bg-panel)",
+      "#ec4899": "var(--accent)",
+      "#f472b6": "var(--accent-light)",
+      "#be185d": "var(--accent-dark)"
+    },
+    "rgba": {
+      "rgba(255,255,255,0.08)": "var(--border)",
+      "rgba(236,72,153,0.35)": "var(--accent-glow)",
+      "rgba(236,72,153,0.25)": "var(--border-accent)",
+      "rgba(236,72,153,0.6)": "var(--border-focus)"
+    },
+    "rgbBase": {
+      "236,72,153": "var(--accent)",
+      "17,17,20": "var(--bg-panel)"
+    }
+  }
+}

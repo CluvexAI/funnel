@@ -1,8 +1,10 @@
-// CRM persistence layer — localStorage-backed store with useSyncExternalStore.
+// CRM persistence layer — an in-memory store (useSyncExternalStore) synced to InsForge through /api/crm.
+// (localStorage is only read once, to migrate data created before the server sync existed.)
 // Collections mirror the plan's schema (§7 / §19.9); legacy `cluvex:pipelines`
 // and `cluvex:pipeline-leads` keys are merged in for backwards compatibility.
 
 import { useSyncExternalStore } from "react";
+import { getFunnelsRaw } from "@/components/funnel/storage";
 import { templateSteps } from "./playbooks";
 import { roleHas, type Permission } from "./permissions";
 import {
@@ -471,38 +473,167 @@ function makeLegacyLead(id: string, pipelineId: string, l: Record<string, unknow
   };
 }
 
+/** Parse stored JSON into a usable database: sanitise, merge the pre-CRM legacy keys, give every lead a lane. */
+function hydrate(raw: string | null): { db: CrmDb; changed: boolean } {
+  const db = sanitize(raw);
+  const legacy = readLegacy();
+  let changed = false;
+  const knownPipes = new Set(db.pipelines.map((p) => p.id));
+  for (const p of legacy.pipelines) {
+    if (!knownPipes.has(p.id)) {
+      db.pipelines.push(p);
+      changed = true;
+    }
+  }
+  const knownLeads = new Set(db.leads.map((l) => l.id));
+  for (const l of legacy.leads) {
+    if (!knownLeads.has(l.id)) {
+      db.leads.unshift(l);
+      changed = true;
+    }
+  }
+  // resolve legacy leads (laneId "") into their pipeline's intake lane
+  for (const lead of db.leads) {
+    if (!lead.laneId || !db.lanes.some((la) => la.id === lead.laneId && la.pipelineId === lead.pipelineId)) {
+      const lanes = ensureLanesIn(db, lead.pipelineId);
+      lead.laneId = lanes[0].id;
+      lead.position = nextPositionIn(db.leads, lanes[0].id);
+      changed = true;
+    }
+  }
+  return { db, changed };
+}
+
+// ─── Server sync (InsForge, via /api/crm) ────────────────────────────────────
+// The CRM lives in InsForge. This module keeps an in-memory copy, pushes every change (debounced) with the
+// revision it was based on, and polls for changes made elsewhere. Nothing is cached in localStorage any more;
+// the old `cluvex:crm-v1` key is read once to migrate existing data up, then deleted. Under test (and on the
+// server) sync is off and the original localStorage behaviour applies.
+
+const syncEnabled = (): boolean => typeof window !== "undefined" && process.env.NODE_ENV !== "test";
+
+let serverRev: number | null = null;
+let syncStarted = false;
+let syncLoaded = false;
+let syncBlocked = false;
+let pushing = false;
+let dirty = false;
+let pushTimer: number | null = null;
+const pendingAcks = new Set<string>();
+const seenCaptures = new Set<string>();
+
+function adoptServerDoc(doc: unknown, rev: number): void {
+  const { db, changed } = hydrate(JSON.stringify(doc));
+  cacheDb = db;
+  cacheReady = true;
+  serverRev = rev;
+  if (changed) markDirty();
+  window.dispatchEvent(new Event(UPDATE_EVENT));
+}
+
+type InboxItem = { id: string; input: CaptureInput };
+
+/** File waiting public-form submissions into the pipeline (normal dedupe / consent / lane rules) and queue their acknowledgement. */
+function drainInbox(items: InboxItem[] | undefined): void {
+  for (const item of items ?? []) {
+    if (seenCaptures.has(item.id)) continue;
+    seenCaptures.add(item.id);
+    try { captureLead(item.input); } catch { /* a malformed submission must not block the rest */ }
+    pendingAcks.add(item.id); // acknowledged (removed from the inbox) with the next save
+  }
+}
+
+function markDirty(): void {
+  dirty = true;
+  if (!syncEnabled() || !syncLoaded || syncBlocked) return;
+  if (pushTimer !== null) window.clearTimeout(pushTimer);
+  pushTimer = window.setTimeout(() => { pushTimer = null; void pushNow(); }, 600);
+}
+
+async function pushNow(): Promise<void> {
+  if (pushing || !dirty && pendingAcks.size === 0) return;
+  pushing = true;
+  dirty = false;
+  const acks = [...pendingAcks];
+  try {
+    const res = await fetch("/api/crm", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ doc: cacheDb, baseRev: serverRev, ackInbox: acks }),
+    });
+    if (res.status === 409) {
+      // Changed elsewhere since we last loaded: take the newer copy (our unsynced edit is superseded) and carry on.
+      const r = (await res.json()) as { rev: number; doc: unknown | null; inbox?: InboxItem[] };
+      if (r.doc) adoptServerDoc(r.doc, r.rev); else serverRev = r.rev;
+      drainInbox(r.inbox);
+      if (pendingAcks.size) dirty = true;
+    } else if (res.status === 401 || res.status === 403) {
+      syncBlocked = true; // signed out: stop hammering; the login redirect handles the rest
+    } else if (res.ok) {
+      const r = (await res.json()) as { rev: number; inbox?: InboxItem[] };
+      serverRev = r.rev;
+      for (const id of acks) pendingAcks.delete(id);
+      drainInbox(r.inbox);
+    } else {
+      dirty = true;
+      pushTimer = window.setTimeout(() => { pushTimer = null; void pushNow(); }, 5000);
+    }
+  } catch {
+    dirty = true; // offline: retry shortly
+    pushTimer = window.setTimeout(() => { pushTimer = null; void pushNow(); }, 5000);
+  } finally {
+    pushing = false;
+    if ((dirty || pendingAcks.size) && !syncBlocked && pushTimer === null) markDirty();
+  }
+}
+
+async function pullFromServer(first: boolean): Promise<void> {
+  try {
+    const res = await fetch(first || serverRev === null ? "/api/crm" : `/api/crm?rev=${serverRev}`, { cache: "no-store" });
+    if (res.status === 401 || res.status === 403) { syncBlocked = true; return; }
+    if (!res.ok) return;
+    const r = (await res.json()) as { unchanged?: boolean; rev: number; doc?: unknown | null; inbox?: InboxItem[] };
+    if (r.unchanged) return;
+    if (first) {
+      const legacyRaw = window.localStorage.getItem(STORAGE_KEY);
+      if (r.doc) {
+        adoptServerDoc(r.doc, r.rev);
+      } else {
+        // Nothing on the server yet: this browser's CRM becomes the server copy (one-time migration).
+        serverRev = r.rev;
+        if (legacyRaw) { cacheDb = hydrate(legacyRaw).db; }
+        dirty = true;
+      }
+      try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
+      syncLoaded = true;
+      window.dispatchEvent(new Event(UPDATE_EVENT));
+    } else if (!dirty && !pushing && r.doc && r.rev !== serverRev) {
+      adoptServerDoc(r.doc, r.rev);
+    }
+    drainInbox(r.inbox);
+    if (dirty || pendingAcks.size) markDirty();
+  } catch { /* offline: try again on the next poll */ }
+}
+
+function startSync(): void {
+  if (syncStarted || !syncEnabled()) return;
+  syncStarted = true;
+  void pullFromServer(true);
+  window.setInterval(() => {
+    if (document.visibilityState === "visible" && syncLoaded && !syncBlocked) void pullFromServer(false);
+  }, 20_000);
+}
+
 function getDb(): CrmDb {
   if (typeof window === "undefined") return cacheDb;
+  // With server sync the in-memory copy is the source; localStorage is only the one-time migration source.
+  if (syncEnabled() && cacheReady) return cacheDb;
   const raw = window.localStorage.getItem(STORAGE_KEY);
   if (!cacheReady || raw !== cacheRaw) {
     cacheReady = true;
     cacheRaw = raw;
-    cacheDb = sanitize(raw);
-    const legacy = readLegacy();
-    let changed = false;
-    const knownPipes = new Set(cacheDb.pipelines.map((p) => p.id));
-    for (const p of legacy.pipelines) {
-      if (!knownPipes.has(p.id)) {
-        cacheDb.pipelines.push(p);
-        changed = true;
-      }
-    }
-    const knownLeads = new Set(cacheDb.leads.map((l) => l.id));
-    for (const l of legacy.leads) {
-      if (!knownLeads.has(l.id)) {
-        cacheDb.leads.unshift(l);
-        changed = true;
-      }
-    }
-    // resolve legacy leads (laneId "") into their pipeline's intake lane
-    for (const lead of cacheDb.leads) {
-      if (!lead.laneId || !cacheDb.lanes.some((la) => la.id === lead.laneId && la.pipelineId === lead.pipelineId)) {
-        const lanes = ensureLanesIn(cacheDb, lead.pipelineId);
-        lead.laneId = lanes[0].id;
-        lead.position = nextPositionIn(cacheDb.leads, lanes[0].id);
-        changed = true;
-      }
-    }
+    const { db, changed } = hydrate(raw);
+    cacheDb = db;
     if (changed) persist(cacheDb, false);
   }
   return cacheDb;
@@ -512,12 +643,16 @@ function persist(next: CrmDb, emit = true): void {
   // In-memory state always updates (SSR and tests have no localStorage).
   cacheDb = next;
   if (typeof window === "undefined") return;
-  try {
-    const raw = JSON.stringify(next);
-    window.localStorage.setItem(STORAGE_KEY, raw);
-    cacheRaw = raw;
-  } catch {
-    /* quota or serialization failure — the in-memory copy above is authoritative */
+  if (syncEnabled()) {
+    markDirty();
+  } else {
+    try {
+      const raw = JSON.stringify(next);
+      window.localStorage.setItem(STORAGE_KEY, raw);
+      cacheRaw = raw;
+    } catch {
+      /* quota or serialization failure — the in-memory copy above is authoritative */
+    }
   }
   if (emit) window.dispatchEvent(new Event(UPDATE_EVENT));
 }
@@ -531,9 +666,10 @@ function commit(mutator: (db: CrmDb) => void): void {
 }
 
 function subscribe(onStoreChange: () => void): () => void {
+  startSync();
   const handleLocal = () => onStoreChange();
   const handleStorage = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY || event.key === null) onStoreChange();
+    if (!syncEnabled() && (event.key === STORAGE_KEY || event.key === null)) onStoreChange();
   };
   window.addEventListener(UPDATE_EVENT, handleLocal);
   window.addEventListener("storage", handleStorage);
@@ -541,6 +677,20 @@ function subscribe(onStoreChange: () => void): () => void {
     window.removeEventListener(UPDATE_EVENT, handleLocal);
     window.removeEventListener("storage", handleStorage);
   };
+}
+
+/**
+ * Submit a lead from a PUBLIC page (landing page, builder form). Visitors never touch the CRM: the lead goes to the
+ * server inbox and the console files it. Without sync (tests, server) it is filed directly, as before.
+ */
+export function submitLead(input: CaptureInput): void {
+  if (!syncEnabled()) { captureLead(input); return; }
+  void fetch("/api/crm/capture", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+    keepalive: true,
+  }).catch(() => { /* a lost submission is reported by the form's own success state; nothing to retry client-side */ });
 }
 
 const EMPTY_SNAPSHOT = emptyDb();
@@ -669,7 +819,7 @@ export function updatePipeline(id: string, patch: Partial<Pipeline>): void {
 export function isPipelineReferencedByPage(pipelineId: string): boolean {
   if (typeof window === "undefined") return false;
   try {
-    const raw = window.localStorage.getItem("cluvex:funnels");
+    const raw = getFunnelsRaw();
     if (!raw) return false;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return false;

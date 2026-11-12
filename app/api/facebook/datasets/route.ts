@@ -25,14 +25,15 @@ import { currentUserId } from "@/lib/facebook/user";
 import { isRealOAuth } from "@/lib/facebook/config";
 import { isTokenValid } from "@/lib/facebook/logic";
 
-function authError(): Response | { token: string; adAccountIds: string[] } {
+async function authError(): Promise<Response | { token: string; adAccountIds: string[] }> {
+  const actorUserId = await currentUserId();
   if (!isRealOAuth()) {
     return NextResponse.json(
       { error: "Facebook is not configured — add FB_APP_ID, FB_APP_SECRET and FB_REDIRECT_URI to .env.local (see README).", code: "not_configured" },
       { status: 501 },
     );
   }
-  const record = getRecord(currentUserId());
+  const record = getRecord(actorUserId);
   const pub = record ? toPublic(record) : null;
   if (!pub || !isTokenValid(pub.expiresAt, Date.now())) {
     return NextResponse.json(
@@ -46,11 +47,12 @@ function authError(): Response | { token: string; adAccountIds: string[] } {
   return { token: revealToken(record!), adAccountIds: pub.adAccountIds };
 }
 
-function graphErrorResponse(e: unknown): Response {
+async function graphErrorResponse(e: unknown): Promise<Response> {
+  const actorUserId = await currentUserId();
   console.error("[facebook/datasets]", e);
   const info = e instanceof FacebookApiError ? e.info : null;
   if (info?.tokenDead) {
-    deleteToken(currentUserId());
+    deleteToken(actorUserId);
     return NextResponse.json({ error: info.message, code: "token_expired" }, { status: 401 });
   }
   return NextResponse.json({ error: info?.message ?? "Unexpected error talking to Facebook." }, { status: 502 });
@@ -58,7 +60,7 @@ function graphErrorResponse(e: unknown): Response {
 
 export async function GET(request: NextRequest): Promise<Response> {
   await connection();
-  const auth = authError();
+  const auth = await authError();
   if ("json" in auth) return auth;
 
   const token = auth.token;
@@ -106,13 +108,13 @@ export async function GET(request: NextRequest): Promise<Response> {
 
     return NextResponse.json({ datasets: mergeDatasetLists(entries) });
   } catch (e) {
-    return graphErrorResponse(e);
+    return await graphErrorResponse(e);
   }
 }
 
 export async function POST(request: NextRequest): Promise<Response> {
   await connection();
-  const auth = authError();
+  const auth = await authError();
   if ("json" in auth) return auth;
 
   let body: { accountId?: unknown; name?: unknown };
@@ -140,6 +142,6 @@ export async function POST(request: NextRequest): Promise<Response> {
     const created = await createMetaDataset(auth.token, accountId, name);
     return NextResponse.json({ ok: true, ...created });
   } catch (e) {
-    return graphErrorResponse(e);
+    return await graphErrorResponse(e);
   }
 }

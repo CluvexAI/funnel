@@ -90,6 +90,8 @@ interface PlatformSpec {
   videoMinMs: number;
   aspectMin: number;
   aspectMax: number;
+  /** Reels / vertical video are 9:16 (0.56) — wider allowance than still images. */
+  videoAspectMin: number;
   minDim: number;
   needsMedia: boolean;
 }
@@ -103,6 +105,7 @@ export const PLATFORM_SPECS: Record<Platform, PlatformSpec> = {
     videoMinMs: 1000,
     aspectMin: 0.8,
     aspectMax: 1.91,
+    videoAspectMin: 0.5,
     minDim: 600,
     needsMedia: false,
   },
@@ -113,6 +116,7 @@ export const PLATFORM_SPECS: Record<Platform, PlatformSpec> = {
     videoMinMs: 3000,
     aspectMin: 0.8,
     aspectMax: 1.91,
+    videoAspectMin: 0.5,
     minDim: 320,
     needsMedia: true, // Instagram always requires media (plan §2)
   },
@@ -123,7 +127,19 @@ export const PLATFORM_SPECS: Record<Platform, PlatformSpec> = {
     videoMinMs: 1000,
     aspectMin: 0.8,
     aspectMax: 1.91,
+    videoAspectMin: 0.5,
     minDim: 250,
+    needsMedia: false,
+  },
+  linkedin: {
+    imageMaxBytes: 8 * 1024 * 1024,
+    videoMaxBytes: 200 * 1024 * 1024,
+    videoMaxMs: 10 * 60 * 1000,
+    videoMinMs: 3000,
+    aspectMin: 0.5,
+    aspectMax: 2.4,
+    videoAspectMin: 0.4,
+    minDim: 200,
     needsMedia: false,
   },
 };
@@ -167,8 +183,9 @@ export function validateMediaSpec(spec: MediaSpec, platform: Platform): MediaSpe
       reasons.push(`${dims.width}×${dims.height} is below the ${platform} minimum of ${rules.minDim}px.`);
     }
     const aspect = dims.width / dims.height;
-    if (aspect < rules.aspectMin || aspect > rules.aspectMax) {
-      reasons.push(`Aspect ${aspect.toFixed(2)} falls outside the ${platform} range ${rules.aspectMin}–${rules.aspectMax}.`);
+    const aMin = spec.type === "video" ? rules.videoAspectMin : rules.aspectMin;
+    if (aspect < aMin || aspect > rules.aspectMax) {
+      reasons.push(`Aspect ${aspect.toFixed(2)} falls outside the ${platform} range ${aMin}–${rules.aspectMax}.`);
     }
   }
 

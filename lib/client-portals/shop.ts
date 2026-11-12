@@ -2,6 +2,8 @@
 // never orders, customers, owner PII, access codes or admin config. The isolation is
 // locked by lib/client-portals/__tests__/shop-isolation.test.ts.
 
+import { inquiryFormFor } from "./inquiries";
+import { lookFor, type ShopLook } from "./shop-look";
 import { findPortalByPreviousSlug, findPortalBySlug, findSettings, getPortalsDb } from "./store";
 import { resolveStoreBackground } from "./backgrounds";
 import { shopInstallInfo, type ShopInstallInfo } from "./mobile-app";
@@ -22,12 +24,26 @@ export interface ShopItem {
   isAvailable: boolean;
 }
 
+export interface ShopInquiryForm {
+  buttonLabel: string;
+  formTitle: string;
+  formSubtitle: string;
+  submitLabel: string;
+  successMessage: string;
+  fields: { id: string; label: string; type: "name" | "phone" | "email" | "date" | "time" | "text" | "textarea"; required: boolean }[];
+}
+
 export interface ShopCatalog {
   slug: string;
   businessName: string;
   niche: string;
   tagline: string;
   theme: { primary: string; background: string; mode: "dark" | "light" };
+  /**
+   * The owner's full Appearance look (palette colours, finish, fonts, layout). Present only once the owner
+   * has used Appearance — stores that never did keep the shop's standard design.
+   */
+  look?: ShopLook;
   contact: { phone: string; website: string; address: string; city: string };
   hours: Record<string, { open: string; close: string; closed: boolean }>;
   delivery: { enabled: boolean; fee: number; radiusKm: number; freeAbove: number | null };
@@ -42,6 +58,8 @@ export interface ShopCatalog {
   };
   /** Store ordering mode (Sell / Inquiry): "instant" = add + checkout with a payment link. */
   ordering: { mode: "instant" | "inquiry"; whatsappOneTap: boolean };
+  /** The enquiry form (Inquiry mode): the owner's design from Store Studio → Sell / Inquiry. Enabled fields only. */
+  inquiry: ShopInquiryForm;
   /** AI Content Agent story & media (Store Studio → AI Content Agent). */
   about: {
     story: string;
@@ -109,10 +127,13 @@ export function shopCatalogFor(
     niche: portal.niche,
     tagline: settings?.branding.tagline ?? "",
     theme: (() => {
+      // A saved Appearance decides the colours (same function the studio preview uses); otherwise the older branding fields.
+      if (settings?.appearance) return lookFor(settings.appearance, settings.branding.templateKey).theme;
       // Owner's Appearance → BACKGROUND choice (preset, custom color, or template default)
       const bg = resolveStoreBackground(settings?.branding.background);
       return { primary: settings?.branding.primary ?? "#EC4899", background: bg.css, mode: bg.mode };
     })(),
+    ...(settings?.appearance ? { look: lookFor(settings.appearance, settings.branding.templateKey).look } : {}),
     contact: {
       phone: portal.phone,
       website: portal.website,
@@ -133,6 +154,10 @@ export function shopCatalogFor(
       mode: settings?.ordering?.mode ?? "instant",
       whatsappOneTap: settings?.ordering?.whatsappOneTap ?? true,
     },
+    inquiry: (() => {
+      const f = inquiryFormFor(db, portal.id);
+      return { ...f, fields: f.fields.map((x) => ({ id: x.id, label: x.label, type: x.type, required: x.required })) };
+    })(),
     about: {
       story: settings?.content?.story ?? "",
       highlights: settings?.content?.highlights ?? [],

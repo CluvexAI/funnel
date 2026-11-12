@@ -2,9 +2,9 @@
 // Postgres repository can replace the JSON file store without touching routes (same
 // contract style as lib/client-portals/types.ts).
 
-export type Platform = "facebook" | "instagram" | "gbp";
+export type Platform = "facebook" | "instagram" | "gbp" | "linkedin";
 
-export const PLATFORMS: Platform[] = ["facebook", "instagram", "gbp"];
+export const PLATFORMS: Platform[] = ["facebook", "instagram", "gbp", "linkedin"];
 
 export type PostFormat = "text" | "image" | "video" | "reel" | "carousel" | "offer" | "event";
 
@@ -178,6 +178,10 @@ export interface PostVariant {
     igFormat?: "single" | "carousel" | "reel";
     topicTag?: string;
     hookType?: string;
+    /** How many times "Regenerate" was pressed — changes the built-in writer's seed so each press gives a new post. */
+    regenCount?: number;
+    /** Auto-made flyer image + viral reel for this draft (see creative-gen.ts). */
+    creative?: { status: "working" | "ready" | "failed"; note?: string; at: number };
   };
   updatedAt: number;
 }

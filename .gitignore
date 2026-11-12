@@ -51,3 +51,28 @@ next-env.d.ts
 
 # dev server logs
 .next-dev*.log
+
+# Playwright / e2e
+/.next-e2e/
+/test-results/
+/playwright-report/
+/e2e/.auth/
+
+# InsForge & AI agent skills
+.insforge
+.agent
+.agents
+.augment
+.claude
+.cline
+.github/copilot*
+.kilocode
+.qoder
+.qwen
+.roo
+.trae
+.windsurf
+
+# Google Maps Scraper Kit engine state (jobs, results, downloaded Chrome)
+google-maps-scraper-kit/.engine/
+google-maps-scraper-kit/.env

@@ -24,8 +24,8 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   const result = importSnapshotStandalone(raw, {
-    agencyId: currentAgencyId(),
-    actorId: currentUserId(),
+    agencyId: (await currentAgencyId()),
+    actorId: (await currentUserId()),
     now: Date.now(),
   });
   if (!result.ok) return jsonError(result.errors.join(" "), "import_failed", 400);

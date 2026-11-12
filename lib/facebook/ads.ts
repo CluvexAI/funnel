@@ -85,6 +85,8 @@ export interface MetaLaunchRequest {
   ageRange: [number, number];
   /** act_… ids chosen by the user; the server intersects them with the stored grants. */
   accounts?: string[];
+  /** Base64 (no data: prefix) PNG/JPEG of the ad image; uploaded to each ad account's image library. */
+  imageBase64?: string;
 }
 
 export interface MetaLaunchSpec {
@@ -98,6 +100,11 @@ export interface MetaLaunchSpec {
   message: string;
   headline: string;
   ctaType: string;
+  imageBase64?: string;
+  /** Set after the image upload (Meta's image hash). */
+  imageHash?: string;
+  /** Facebook Page the ad posts as — required by object_story_spec. Resolved by the launch route. */
+  pageId?: string;
 }
 
 const OBJECTIVE_BY_GOAL: Record<MetaGoal, string> = {
@@ -115,6 +122,9 @@ const CTA_TYPES: Record<string, string> = {
   "Send message": "MESSAGE_PAGE",
   "Book now": "BOOK_TRAVEL",
 };
+
+/** About 3 MB of base64 (a ~2.2 MB picture) — enough for a 1200px ad image, small enough for a JSON request. */
+export const MAX_IMAGE_BASE64 = 3_000_000;
 
 export const MAX_DAILY_BUDGET = () => Number(process.env.FB_MAX_DAILY_BUDGET || 5000);
 
@@ -143,6 +153,8 @@ export function sanitizeLaunchRequest(body: unknown): { ok: true; request: MetaL
   if (!/^https:\/\//i.test(destinationUrl)) return { ok: false, error: "Destination must be an https:// URL." };
   if (!headline || headline.length > 100) return { ok: false, error: "Headline is required (max 100 characters)." };
   if (!primaryText || primaryText.length > 1000) return { ok: false, error: "Primary text is required (max 1000 characters)." };
+  const rawImage = typeof b.imageBase64 === "string" ? b.imageBase64.trim() : "";
+  if (rawImage && (rawImage.length > MAX_IMAGE_BASE64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(rawImage))) return { ok: false, error: "The ad image is invalid or too large (max about 2 MB)." };
 
   return {
     ok: true,
@@ -157,6 +169,7 @@ export function sanitizeLaunchRequest(body: unknown): { ok: true; request: MetaL
       locations,
       ageRange,
       accounts,
+      ...(rawImage ? { imageBase64: rawImage } : {}),
     },
   };
 }
@@ -174,11 +187,15 @@ export function buildSpecs(request: MetaLaunchRequest, accountIds: string[]): Me
       geo_locations: { countries: ["IN"] },
       age_min: Math.max(13, request.ageRange[0]),
       age_max: Math.min(65, request.ageRange[1]),
+      // Meta now requires the Advantage audience flag to be stated explicitly on every ad set
+      // (0 = off, keeps our manual age/geo targeting exactly as specified).
+      targeting_automation: { advantage_audience: 0 },
     },
     link: request.destinationUrl,
     message: request.primaryText,
     headline: request.headline,
     ctaType: CTA_TYPES[request.cta] ?? "LEARN_MORE",
+    ...(request.imageBase64 ? { imageBase64: request.imageBase64 } : {}),
   }));
 }
 
@@ -213,10 +230,12 @@ export function buildCreativePayload(spec: MetaLaunchSpec): Record<string, unkno
   return {
     name: spec.headline.slice(0, 40),
     object_story_spec: {
+      ...(spec.pageId ? { page_id: spec.pageId } : {}),
       link_data: {
         message: spec.message,
         name: spec.headline,
         link: spec.link,
+        ...(spec.imageHash ? { image_hash: spec.imageHash } : {}),
         call_to_action: { type: spec.ctaType, value: { link: spec.link } },
       },
     },
@@ -306,6 +325,14 @@ export function buildCampaignClonePayload(source: Record<string, unknown>): Reco
  * when that strategy is a bid cap/target — under LOWEST_COST_WITHOUT_CAP Meta rejects it
  * outright ("Bid amount can't be set For LOWEST_COST_WITHOUT_CAP bid strategy").
  */
+/** Copies of old ad sets may lack the explicit Advantage audience flag Meta now requires. */
+function withAdvantageAudienceFlag(targeting: unknown): Record<string, unknown> {
+  const t = (targeting && typeof targeting === "object" ? targeting : {}) as Record<string, unknown>;
+  const auto = (t.targeting_automation && typeof t.targeting_automation === "object" ? t.targeting_automation : {}) as Record<string, unknown>;
+  if (auto.advantage_audience === 0 || auto.advantage_audience === 1) return t;
+  return { ...t, targeting_automation: { ...auto, advantage_audience: 0 } };
+}
+
 export function buildAdSetClonePayload(
   source: Record<string, unknown>,
   campaignId: string,
@@ -315,7 +342,7 @@ export function buildAdSetClonePayload(
     name: source.name,
     campaign_id: campaignId,
     status: "PAUSED",
-    targeting: source.targeting,
+    targeting: withAdvantageAudienceFlag(source.targeting),
     billing_event: source.billing_event,
     optimization_goal: source.optimization_goal,
   };
@@ -501,7 +528,23 @@ export interface MetaCreatedObject {
 }
 
 /** Create campaign → ad set → creative → ad for one account, all PAUSED. */
+/** POST /act_<id>/adimages — upload the ad picture and return Meta's image hash. */
+export async function uploadAdImage(token: string, accountId: string, imageBase64: string): Promise<string> {
+  const body = new URLSearchParams();
+  body.set("bytes", imageBase64);
+  body.set("access_token", token);
+  const res = await fetch(`${graphBase()}/act_${accountId.replace(/^act_/, "")}/adimages`, { method: "POST", body });
+  const json: unknown = await res.json().catch(() => ({}));
+  if (!res.ok) throw new FacebookApiError(classifyGraphError(res.status, json));
+  const images = (json as { images?: Record<string, { hash?: string }> }).images ?? {};
+  const hash = Object.values(images)[0]?.hash;
+  if (!hash) throw new Error("Meta did not return an image hash for the upload.");
+  return hash;
+}
+
 export async function createMetaLaunch(token: string, spec: MetaLaunchSpec): Promise<MetaCreatedObject> {
+  // The picture goes up first, so a bad image fails the launch before any campaign object is created.
+  if (spec.imageBase64) spec = { ...spec, imageHash: await uploadAdImage(token, spec.accountId, spec.imageBase64) };
   const campaign = await graphPost(token, `/act_${spec.accountId.replace(/^act_/, "")}/campaigns`, buildCampaignPayload(spec));
   const adSet = await graphPost(token, `/act_${spec.accountId.replace(/^act_/, "")}/adsets`, buildAdSetPayload(spec, campaign.id));
   const creative = await graphPost(token, `/act_${spec.accountId.replace(/^act_/, "")}/adcreatives`, buildCreativePayload(spec));

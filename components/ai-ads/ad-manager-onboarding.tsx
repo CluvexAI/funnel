@@ -7,10 +7,11 @@
 
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { remoteKey } from "@/lib/sync/remote-key";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useAdsState } from "./store";
-import { authenticateFacebook, type FbAuthSession } from "./fb-auth";
-import { authenticateGoogle, type GoogleAuthSession } from "./google-auth";
+import { authenticateFacebook, fetchFacebookStatus, type FbAuthSession } from "./fb-auth";
+import { authenticateGoogle, fetchGoogleStatus, type GoogleAuthSession } from "./google-auth";
 import { FbConnectPanel } from "./fb-connect-panel";
 import { GoogleConnectPanel, GoogleGLogo } from "./google-connect-panel";
 import type { Platform } from "./types";
@@ -18,18 +19,22 @@ import { Modal, toast } from "@/components/pipeline/ui";
 
 export const ONBOARDED_KEY = "cluvex:ai-ads-onboarded";
 const ONBOARDED_EVENT = "cluvex:ai-ads-onboarded-updated";
+// Per signed-in user, stored in InsForge (see lib/sync/remote-key.ts).
+const onboardedKey = remoteKey("ai-ads-onboarded", ONBOARDED_KEY);
 
 function isOnboarded(): boolean {
   if (typeof window === "undefined") return true; // server snapshot: never render the overlay
-  return !!window.localStorage.getItem(ONBOARDED_KEY);
+  return !!onboardedKey.get();
 }
 
 function subscribeOnboarded(onChange: () => void): () => void {
   window.addEventListener(ONBOARDED_EVENT, onChange);
   window.addEventListener("storage", onChange);
+  const offRemote = onboardedKey.subscribe(onChange);
   return () => {
     window.removeEventListener(ONBOARDED_EVENT, onChange);
     window.removeEventListener("storage", onChange);
+    offRemote();
   };
 }
 
@@ -38,7 +43,7 @@ export function useOnboarded(): boolean {
 }
 
 export function markOnboarded(): void {
-  window.localStorage.setItem(ONBOARDED_KEY, "1");
+  onboardedKey.set("1");
   window.dispatchEvent(new Event(ONBOARDED_EVENT));
 }
 
@@ -52,10 +57,10 @@ interface NetworkButton {
 }
 
 const NETWORKS: NetworkButton[] = [
-  { id: "google", label: "Connect Google", glyph: "G", color: "#34A853", available: true },
-  { id: "facebook", label: "Connect Facebook", glyph: "∞", color: "#1877F2", available: true },
-  { id: "linkedin", label: "Connect LinkedIn", glyph: "in", color: "#0A66C2", available: false, note: "Coming soon" },
-  { id: "tiktok", label: "Connect TikTok", glyph: "♪", color: "#25F4EE", available: false, note: "Coming soon" },
+  { id: "google", label: "Connect Google", glyph: "G", color: "var(--brand-google-green)", available: true },
+  { id: "facebook", label: "Connect Facebook", glyph: "∞", color: "var(--brand-facebook)", available: true },
+  { id: "linkedin", label: "Connect LinkedIn", glyph: "in", color: "var(--brand-linkedin)", available: false, note: "Coming soon" },
+  { id: "tiktok", label: "Connect TikTok", glyph: "♪", color: "var(--brand-tiktok)", available: false, note: "Coming soon" },
 ];
 
 export function AdManagerOnboarding({ onClose }: { onClose: () => void }) {
@@ -67,8 +72,23 @@ export function AdManagerOnboarding({ onClose }: { onClose: () => void }) {
   const [googleInfo, setGoogleInfo] = useState<{ email: string } | null>(null);
   const [googleSession, setGoogleSession] = useState<GoogleAuthSession | null>(null);
 
-  const metaConnected = state.connections.some((c) => c.platform === "meta" && c.status !== "disconnected");
-  const googleConnected = state.connections.some((c) => c.platform === "google" && c.status !== "disconnected");
+  // "Connected" means the SERVER holds a valid grant for the signed-in user. The portal's own stored connections can be
+  // leftovers or sample data (and Facebook / Google grants are per account), so they never decide this on their own.
+  const [grant, setGrant] = useState<{ meta: boolean; google: boolean }>({ meta: false, google: false });
+  useEffect(() => {
+    let alive = true;
+    void Promise.all([fetchFacebookStatus(), fetchGoogleStatus()]).then(([fb, g]) => {
+      if (!alive) return;
+      setGrant({
+        // needs_reauth only means the 15-minute launch re-check is due; the account is still connected.
+        meta: fb.configured && (fb.status === "ready" || fb.status === "needs_reauth"),
+        google: g.configured && g.status === "ready",
+      });
+    });
+    return () => { alive = false; };
+  }, [fbInfo, googleInfo]);
+  const metaConnected = grant.meta;
+  const googleConnected = grant.google;
   const connectedCount = (metaConnected ? 1 : 0) + (googleConnected ? 1 : 0);
 
   // Facebook Login ("Continue as …" dialog on facebook.com) → the setup panel picks the
@@ -146,8 +166,8 @@ export function AdManagerOnboarding({ onClose }: { onClose: () => void }) {
                 padding: "0.85rem 1.05rem",
                 borderRadius: 12,
                 cursor: n.available ? "pointer" : "not-allowed",
-                background: on ? "rgba(34,197,94,0.1)" : "var(--bg-elevated)",
-                border: `1px solid ${on ? "rgba(34,197,94,0.35)" : "var(--border)"}`,
+                background: on ? "color-mix(in srgb, var(--green-500) 10%, transparent)" : "var(--bg-elevated)",
+                border: `1px solid ${on ? "color-mix(in srgb, var(--green-500) 35%, transparent)" : "var(--border)"}`,
                 opacity: n.available ? 1 : 0.55,
                 textAlign: "left",
               }}
@@ -159,7 +179,7 @@ export function AdManagerOnboarding({ onClose }: { onClose: () => void }) {
                   borderRadius: 8,
                   display: "grid",
                   placeItems: "center",
-                  background: `${n.color}22`,
+                  background: `color-mix(in srgb, ${n.color} 13.3333%, transparent)`,
                   color: n.color,
                   fontWeight: 800,
                   fontSize: "0.85rem",

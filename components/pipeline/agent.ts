@@ -3,6 +3,7 @@
 // the Policy Gate (consent · suppression · quiet hours · rate/budget · offer
 // allow-list · autonomy) is real and authorizes every outbound action (§5–§6).
 
+import { getFunnelsRaw } from "@/components/funnel/storage";
 import { useEffect } from "react";
 import { defaultPlaybookSteps, type PlaybookTemplateKey } from "./playbooks";
 import {
@@ -1207,7 +1208,7 @@ export function readinessChecklist(pipelineId: string): ChecklistItem[] {
   let consentOnPages = false;
   let hasLinkedPage = false;
   try {
-    const raw = typeof window !== "undefined" ? window.localStorage.getItem("cluvex:funnels") : null;
+    const raw = typeof window !== "undefined" ? getFunnelsRaw() : null;
     if (raw) {
       const funnels = JSON.parse(raw) as Record<string, Record<string, unknown>>;
       for (const page of Object.values(funnels)) {

@@ -11,6 +11,9 @@ import { DatasetsView } from "./datasets";
 import { AnalyticsView } from "./analytics";
 import { AiInbox } from "./ai-inbox";
 import { GuardrailsView } from "./guardrails";
+import { EmployeeView } from "./employee-view";
+import { InsertsView } from "./inserts-view";
+import { LaunchMenu } from "./launch-menu";
 import { AdManagerOnboarding, useOnboarded, markOnboarded } from "./ad-manager-onboarding";
 import { setSelectedAccount, syncNow, useAdsState } from "./store";
 import { syncGoogleConnection } from "./google-sync";
@@ -19,10 +22,11 @@ import type { PlanSeed } from "./niches";
 import { PLATFORM_META } from "./catalog";
 import { toast } from "@/components/pipeline/ui";
 
-const TABS = ["overview", "launch", "campaigns", "datasets", "analytics", "ai", "guardrails"] as const;
+const TABS = ["employee", "overview", "launch", "campaigns", "datasets", "analytics", "ai", "guardrails", "inserts"] as const;
 type Tab = (typeof TABS)[number];
 
 const TAB_LABEL: Record<Tab, string> = {
+  employee: "AI Employee",
   overview: "Accounts",
   launch: "Launch",
   campaigns: "Campaigns",
@@ -30,11 +34,12 @@ const TAB_LABEL: Record<Tab, string> = {
   analytics: "Analyze",
   ai: "AI inbox",
   guardrails: "Guardrails",
+  inserts: "Inserts",
 };
 
 export function AdsPortal() {
   const state = useAdsState();
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>("employee");
   const [presetId, setPresetId] = useState<string | undefined>(undefined);
   const [showOnboarding, setShowOnboarding] = useState(false);
   // First open of the portal shows the "Get started with Ad Manager" onboarding.
@@ -65,10 +70,8 @@ export function AdsPortal() {
   const [useWizard, setUseWizard] = useState(false);
   const [instantOpen, setInstantOpen] = useState(false);
 
-  const openInstant = () => {
-    setUseWizard(false);
-    setTab("launch");
-  };
+  // "Create New Ad" opens the Instant Ad Builder as a window over whatever tab you are on.
+  const openInstant = () => setInstantOpen(true);
   const openWizard = (preset?: string) => {
     setPresetId(preset);
     setAdSeed(undefined);
@@ -130,13 +133,13 @@ export function AdsPortal() {
           ⚙ Connect accounts
         </button>
         {state.killSwitch ? <span className="badge badge-danger" style={{ fontSize: "0.62rem" }}>Kill switch ON</span> : null}
-        <button
-          className="btn-primary"
-          id="ads-portal-launch"
-          onClick={openInstant}
-        >
-          + Launch campaign
-        </button>
+        <LaunchMenu
+          onCreateNew={openInstant}
+          onPreset={(id) => openWizard(id)}
+          onSavedTemplate={(seed) => openWizardWithSeed(seed)}
+          onImported={() => setTab("campaigns")}
+          onConnect={() => setShowOnboarding(true)}
+        />
       </div>
 
       {/* tabs */}
@@ -169,6 +172,7 @@ export function AdsPortal() {
 
       {/* tab body */}
       <div role="tabpanel" id="ads-tabpanel" style={{ marginTop: "1.15rem" }}>
+        {tab === "employee" ? <EmployeeView onCreate={openInstant} onOpenCampaigns={() => setTab("campaigns")} /> : null}
         {tab === "overview" ? <AdsHub onLaunch={openWizard} onQuickLaunch={openInstant} /> : null}
         {tab === "launch" ? (
           useWizard ? (
@@ -198,6 +202,7 @@ export function AdsPortal() {
         {tab === "analytics" ? <AnalyticsView /> : null}
         {tab === "ai" ? <AiInbox /> : null}
         {tab === "guardrails" ? <GuardrailsView /> : null}
+        {tab === "inserts" ? <InsertsView /> : null}
       </div>
 
       {instantOpen ? (

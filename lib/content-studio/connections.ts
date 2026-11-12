@@ -5,6 +5,8 @@
 // and /api/auth/google routes; this module is where the resulting grants land per client.
 
 import { decrypt, encrypt } from "@/lib/client-portals/crypto";
+import { refreshAccessToken } from "@/lib/google/oauth";
+import { refreshInstagramToken } from "./instagram-login";
 import { mutateCsDb, findConnection, listConnections, uid } from "./store";
 import { pushAudit } from "./audit";
 import type { CsDb, Platform, SocialConnection } from "./types";
@@ -17,6 +19,8 @@ export interface ConnectInput {
   accessToken: string;
   scopes?: string;
   expiresAt?: number | null;
+  /** Google only: stored encrypted so scheduled posts can renew the 1 h access token. */
+  refreshToken?: string;
   extra?: Record<string, unknown>;
 }
 
@@ -45,7 +49,7 @@ export function connectSocial(portalId: string, input: ConnectInput, now = Date.
     record.expiresAt = input.expiresAt ?? null;
     record.healthReason = "";
     record.lastHealthAt = now;
-    record.extra = { ...record.extra, ...(input.extra ?? {}) };
+    record.extra = { ...record.extra, ...(input.extra ?? {}), ...(input.refreshToken ? { refresh: encrypt(input.refreshToken) } : {}) };
     if (!existing) db.connections.push(record);
     pushAudit(db, {
       portalId,
@@ -90,7 +94,9 @@ export function checkHealth(connection: SocialConnection, now = Date.now()): { o
   if (connection.status === "disconnected") return { ok: false, reason: "Disconnected." };
   if (connection.status === "revoked") return { ok: false, reason: "Access revoked on the platform — reconnect needed." };
   if (connection.status === "reconnect_needed") return { ok: false, reason: connection.healthReason || "Reconnect needed." };
-  if (connection.expiresAt != null && connection.expiresAt <= now) {
+  // A Google token that lapsed is fine while a refresh token is stored: the next publish renews it.
+  const renewable = connection.platform === "gbp" && typeof connection.extra?.refresh === "string";
+  if (connection.expiresAt != null && connection.expiresAt <= now && !renewable) {
     return { ok: false, reason: "Token expired — reconnect needed." };
   }
   if (!connection.encryptedToken) return { ok: false, reason: "No token stored — reconnect needed." };
@@ -166,7 +172,66 @@ export function connectionViews(db: CsDb, portalId: string, now = Date.now()) {
       lastHealthAt: c.lastHealthAt,
       healthOk: health.ok,
       healthReason: health.reason || c.healthReason,
-      extra: c.extra,
+      // The encrypted refresh token never leaves the server.
+      extra: Object.fromEntries(Object.entries(c.extra ?? {}).filter(([k]) => k !== "refresh")),
     };
   });
+}
+
+
+/**
+ * Google access tokens last an hour: renew a Business Profile connection's token (from its stored refresh
+ * token) shortly before it lapses. Updates the passed record in place AND persists it. Returns false when it
+ * could not be renewed (no refresh token, or Google refused — the owner must reconnect).
+ */
+export async function renewGoogleToken(conn: SocialConnection, now = Date.now()): Promise<boolean> {
+  if (conn.platform !== "gbp") return true;
+  if (conn.expiresAt == null || conn.expiresAt - now > 2 * 60_000) return true;
+  const raw = typeof conn.extra?.refresh === "string" ? conn.extra.refresh : "";
+  if (!raw) return false;
+  try {
+    const t = await refreshAccessToken(decrypt(raw));
+    const enc = encrypt(t.accessToken);
+    conn.encryptedToken = enc;
+    conn.expiresAt = t.expiresAt;
+    mutateCsDb((db) => {
+      const row = findConnection(db, conn.id, conn.portalId);
+      if (row) {
+        row.encryptedToken = enc;
+        row.expiresAt = t.expiresAt;
+        row.status = "connected";
+        row.healthReason = "";
+      }
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+
+/**
+ * "Log in with Instagram" tokens last 60 days: renew one when it has under 10 days left (Instagram only renews
+ * tokens that are at least 24 h old and not yet expired). Updates the record in place and persists it.
+ */
+export async function renewInstagramToken(conn: SocialConnection, now = Date.now()): Promise<boolean> {
+  if (conn.platform !== "instagram" || conn.extra?.login !== "instagram") return true;
+  if (conn.expiresAt == null || conn.expiresAt - now > 10 * 86_400_000) return true;
+  if (conn.expiresAt <= now) return false;
+  try {
+    const t = await refreshInstagramToken(decrypt(conn.encryptedToken));
+    const enc = encrypt(t.token);
+    conn.encryptedToken = enc;
+    conn.expiresAt = t.expiresAt;
+    mutateCsDb((db) => {
+      const row = findConnection(db, conn.id, conn.portalId);
+      if (row) {
+        row.encryptedToken = enc;
+        row.expiresAt = t.expiresAt;
+      }
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }

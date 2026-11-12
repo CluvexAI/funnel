@@ -23,6 +23,7 @@ export const PLATFORM_LIMITS: Record<Platform, { captionMax: number; hashtagMax:
   facebook: { captionMax: 63206, hashtagMax: 30, captionMin: 1 },
   instagram: { captionMax: 2200, hashtagMax: 30, captionMin: 1 },
   gbp: { captionMax: 1500, hashtagMax: 10, captionMin: 1 },
+  linkedin: { captionMax: 3000, hashtagMax: 5, captionMin: 1 },
 };
 
 /** Claims that trip regulated-industry / advertising rules when used as absolutes. */
@@ -144,6 +145,9 @@ export function runPolicyGuard(input: {
     if (!variant.cta && !variant.extra?.ctaButton) {
       issues.push({ severity: "warn", rule: "gbp_no_cta", message: "GBP posts perform best with a CTA button." });
     }
+  }
+  if ((variant.platform === "facebook" || variant.platform === "instagram") && variant.format !== "video" && variant.format !== "reel") {
+    issues.push({ severity: "error", rule: "video_required", message: `${variant.platform === "facebook" ? "Facebook" : "Instagram"} posts must be a video or reel.` });
   }
   if (variant.platform === "instagram" && variant.format === "image" && !variant.extra?.altText) {
     issues.push({ severity: "warn", rule: "missing_alt_text", message: "Instagram image is missing alt text." });

@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { FunnelLanding } from "@/components/funnel/landing";
 import { magnetStateForSlug } from "@/components/funnel/presets";
-import { useFunnel } from "@/components/funnel/storage";
-import { useBuilderDoc } from "@/components/builder/storage";
+import { useFunnel, useFunnelResolved } from "@/components/funnel/storage";
+import { useBuilderDoc, useBuilderResolved } from "@/components/builder/storage";
 import { injectTrackingCode } from "@/components/builder/tracking";
 import { DocRenderer } from "@/components/builder/renderer";
 import { PopupHost } from "@/components/builder/popup-runtime";
@@ -24,6 +24,8 @@ function PublicFunnelContent() {
   const defaults: PageState = useMemo(() => magnetStateForSlug(slug), [slug]);
   const saved = useFunnel(slug);
   const state = saved ?? defaults;
+  const funnelResolved = useFunnelResolved(slug);
+  const builderResolved = useBuilderResolved(slug);
 
   const footer = (
     <footer
@@ -85,6 +87,19 @@ function PublicFunnelContent() {
     if (!tracking || isPreview) return;
     return injectTrackingCode(tracking);
   }, [tracking, isPreview]);
+
+  // Guided-editor funnels: base pixel on the opt-in page (live views only, like builder funnels).
+  const guidedBase = builderDoc ? "" : state.trackingBase ?? "";
+  useEffect(() => {
+    if (!guidedBase.trim() || isPreview) return;
+    return injectTrackingCode({ header: guidedBase, footer: "" });
+  }, [guidedBase, isPreview]);
+
+  // Hold a blank page until we know which design is real, so a visitor never sees the preset first and the
+  // published page second.
+  if (!(funnelResolved && builderResolved)) {
+    return <div style={{ minHeight: "100vh", background: "var(--bg-base)" }} />;
+  }
 
   if (builderDoc && builderPage) {
     return (

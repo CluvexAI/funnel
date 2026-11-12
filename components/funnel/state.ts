@@ -1,3 +1,5 @@
+import { accentVarsFor, resolveAccent } from "./accents";
+import { GENERATED_TEMPLATES } from "./templates";
 export interface Benefit {
   id: string;
   text: string;
@@ -30,6 +32,12 @@ export type BandKey = "hero" | "testimonials" | "faq";
 /** Individual cards/bars whose background color is customizable. */
 export type CardKey = "announcement" | "formCard" | "testimonialCard" | "faqRow" | "eventCard";
 
+export interface TrackingEvent {
+  id: string;
+  name: string;
+  code: string;
+}
+
 export interface PageState {
   headline: string;
   subheadline: string;
@@ -53,6 +61,8 @@ export interface PageState {
   thankYouDeliveryMode: "upload_file" | "external_link";
   thankYouLinkUrl: string;
   thankYouConfetti: boolean;
+  /** Prepend "Hey {first name}," to the thank-you headline. */
+  thankYouGreet: boolean;
   quizMode: "form_only" | "quiz_only" | "quiz_and_form";
   designAccentColor: string;
   designTemplateKey: string;
@@ -80,7 +90,23 @@ export interface PageState {
   boosterExitIntent: boolean;
   boosterLiveToasts: boolean;
   eventDateTime: string;
+  /** Heading of the save-the-date card (blank = "Save the date"). */
+  eventLabel: string;
+  /** Sticky mobile button text (blank = main form button text). */
+  stickyButtonText: string;
+  /** FAQ section title (blank = "Frequently Asked Questions"). */
+  faqTitle: string;
+  /** Exit-intent popup copy (blank = built-in defaults). */
+  exitHeading: string;
+  exitMessage: string;
+  exitButtonText: string;
   faqItems: FaqItem[];
+  /** Ad-platform base pixel code (runs on the opt-in and thank-you pages). */
+  trackingBase: string;
+  /** Event pixels — fire on the thank-you page only (the conversion moment). */
+  trackingEvents: TrackingEvent[];
+  /** Set once a Publish has been confirmed by the server (persists the "Live" status across reloads). */
+  published?: boolean;
 }
 
 export interface PageTemplate {
@@ -90,13 +116,15 @@ export interface PageTemplate {
   bg: string;
   pattern?: string;
   light?: boolean;
+  /** True when `bg` references var(--accent*) — the page root sets those from the chosen accent. */
+  accentAware?: boolean;
   /** Default band backgrounds for this template (any CSS background — gradients allowed). */
   bands?: Partial<Record<BandKey, string>>;
   /** Default card/bar backgrounds for this template (any CSS background — gradients allowed). */
   cards?: Partial<Record<CardKey, string>>;
 }
 
-export const PAGE_TEMPLATES: PageTemplate[] = [
+const BASE_TEMPLATES: PageTemplate[] = [
   { key: "solid-white", name: "White", category: "solid", bg: "#FFFFFF", light: true },
   { key: "solid-dark", name: "Dark", category: "solid", bg: "var(--bg-base)" },
   { key: "gradient-peach-cream", name: "Peach Cream", category: "gradient", bg: "linear-gradient(135deg, #f4a261, #fdf5e4)", light: true },
@@ -134,6 +162,8 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
   { key: "textured-grid-green", name: "Grid Green", category: "textured", bg: "#031a0e", pattern: "graph-grid" },
 ];
 
+export const PAGE_TEMPLATES: PageTemplate[] = [...BASE_TEMPLATES, ...GENERATED_TEMPLATES];
+
 export const DEFAULT_PAGE_STATE: PageState = {
   headline: "",
   subheadline: "",
@@ -162,6 +192,7 @@ export const DEFAULT_PAGE_STATE: PageState = {
   thankYouDeliveryMode: "external_link",
   thankYouLinkUrl: "",
   thankYouConfetti: true,
+  thankYouGreet: true,
   quizMode: "form_only",
   designAccentColor: "",
   designTemplateKey: "gradient-navy-violet",
@@ -188,6 +219,14 @@ export const DEFAULT_PAGE_STATE: PageState = {
   boosterExitIntent: true,
   boosterLiveToasts: false,
   eventDateTime: "",
+  eventLabel: "",
+  stickyButtonText: "",
+  faqTitle: "",
+  exitHeading: "",
+  exitMessage: "",
+  exitButtonText: "",
+  trackingBase: "",
+  trackingEvents: [],
   faqItems: [
     {
       id: "faq-1",
@@ -204,7 +243,12 @@ export const DEFAULT_PAGE_STATE: PageState = {
 };
 
 export function accentOf(state: PageState): string {
-  return state.designAccentColor || "var(--accent)";
+  return resolveAccent(state.designAccentColor, templateIsLight(state)).hex;
+}
+
+/** CSS variables for the funnel root: --accent, --accent-light/-dark/-glow and --on-accent. */
+export function accentVars(state: PageState): Record<string, string> {
+  return accentVarsFor(state.designAccentColor, templateIsLight(state));
 }
 
 export const STAR_COLOR = "#FBBF24";
@@ -215,6 +259,30 @@ export function mix(color: string, pct: number): string {
 
 export function templateBg(state: PageState): string {
   return PAGE_TEMPLATES.find((t) => t.key === state.designTemplateKey)?.bg ?? "var(--bg-base)";
+}
+
+/**
+ * The colour a template is "about" (e.g. crimson for Maroon), for layouts whose coloured band should follow the page
+ * theme when no accent was picked. Null for light templates and for ones with no clearly coloured stop.
+ */
+export function templateAccentHint(state: PageState): string | null {
+  const t = PAGE_TEMPLATES.find((x) => x.key === state.designTemplateKey);
+  if (!t || t.light) return null;
+  const hexes = t.bg.match(/#[0-9a-fA-F]{6}\b/g) ?? [];
+  let best: { hex: string; score: number } | null = null;
+  for (const hex of hexes) {
+    const r = parseInt(hex.slice(1, 3), 16) / 255;
+    const g = parseInt(hex.slice(3, 5), 16) / 255;
+    const b = parseInt(hex.slice(5, 7), 16) / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    const sat = max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
+    if (sat < 0.35 || l < 0.25 || l > 0.75) continue;
+    const score = sat * (1 - Math.abs(l - 0.45));
+    if (!best || score > best.score) best = { hex: hex.toUpperCase(), score };
+  }
+  return best ? best.hex : null;
 }
 
 export function templateIsLight(state: PageState): boolean {

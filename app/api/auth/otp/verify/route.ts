@@ -1,0 +1,18 @@
+import type { NextRequest } from "next/server";
+import { clientIp, done, failure, readJson, str } from "@/lib/auth/http";
+import { verifySignInCode } from "@/lib/auth/otp";
+import { setSessionCookie } from "@/lib/auth/session";
+
+// Step 2 of code sign-in. Returns {step:"mfa", mfaToken} when the account also has an authenticator on.
+export async function POST(request: NextRequest) {
+  const r = await readJson(request);
+  if ("blocked" in r) return r.blocked;
+  const out = verifySignInCode(str(r.body.email), str(r.body.code), {
+    ip: clientIp(request), userAgent: request.headers.get("user-agent") ?? "", now: Date.now(), remember: r.body.remember === true,
+  });
+  if (!out.ok) return failure(out);
+  if (out.step === "mfa") return done({ step: "mfa", mfaToken: out.mfaToken });
+  const res = done({ step: "done", user: out.user });
+  setSessionCookie(res, out.session);
+  return res;
+}

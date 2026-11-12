@@ -1,0 +1,46 @@
+/* Front page ("/" for signed-out visitors, also /welcome). Class names are prefixed "lp-"; the colour tokens
+   (cyber-green, terminal-border, …) and shadows live in the @theme block of app/globals.css. */
+.lp-root {
+  background-color: #06070a;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(0, 240, 255, 0.12), transparent),
+    radial-gradient(circle 350px at 90% 15%, rgba(0, 255, 102, 0.08), transparent),
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+}
+.lp-crt {
+  background-image: linear-gradient(rgba(0, 240, 255, 0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 240, 255, 0.04) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.lp-glow {
+  border: 1px solid rgba(0, 240, 255, 0.25);
+  background: linear-gradient(180deg, rgba(16, 20, 31, 0.95) 0%, rgba(10, 13, 20, 0.95) 100%);
+  box-shadow: inset 0 1px 0 0 rgba(0, 240, 255, 0.3), 0 10px 30px -10px rgba(0, 0, 0, 0.9);
+}
+.lp-green-box {
+  border: 1px solid rgba(0, 255, 102, 0.3);
+  background: linear-gradient(180deg, rgba(7, 24, 16, 0.8) 0%, rgba(5, 15, 10, 0.9) 100%);
+  box-shadow: inset 0 1px 0 0 rgba(0, 255, 102, 0.35), 0 0 20px rgba(0, 255, 102, 0.1);
+}
+.lp-scanline { position: relative; }
+.lp-scanline::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.3) 50%);
+  background-size: 100% 3px;
+  pointer-events: none;
+  opacity: 0.35;
+}
+.lp-root input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  height: 18px;
+  width: 18px;
+  background: #00ff66;
+  box-shadow: 0 0 10px #00ff66;
+  cursor: pointer;
+  border: 2px solid #000;
+}
+.lp-root details > summary::-webkit-details-marker { display: none; }
+.lp-root details[open] > summary .material-symbols-outlined { transform: rotate(180deg); }

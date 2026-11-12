@@ -2,8 +2,7 @@
 // exact record shape of migrations/002_google_auth.sql so it can be swapped for a DB
 // repository without touching the routes.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { docIO } from "@/lib/insforge/doc-store";
 import { decrypt, encrypt } from "./crypto";
 
 export interface GoogleTokenRecord {
@@ -38,16 +37,13 @@ export interface PublicTokenRecord {
   scopes: string[];
 }
 
-function storePath(): string {
-  return process.env.GOOGLE_STORE_PATH || path.join(process.cwd(), ".data", "google-store.json");
-}
+const io = docIO("google", "GOOGLE_STORE_PATH", "google-store.json");
 
 type StoreShape = Record<string, GoogleTokenRecord>;
 
 function readAll(): StoreShape {
   try {
-    const raw = readFileSync(storePath(), "utf8");
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: unknown = io.read();
     return parsed && typeof parsed === "object" ? (parsed as StoreShape) : {};
   } catch {
     return {};
@@ -55,9 +51,7 @@ function readAll(): StoreShape {
 }
 
 function writeAll(store: StoreShape): void {
-  const file = storePath();
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(store, null, 2), "utf8");
+  io.write(store);
 }
 
 export function toPublic(record: GoogleTokenRecord): PublicTokenRecord {
@@ -119,6 +113,17 @@ export function deleteToken(userId: string): boolean {
 }
 
 /** For server-side Google API calls only. */
+/** Hands a connection to another user id (used once, to give the pre-sign-in "u_admin" grant to the primary admin). */
+export function moveRecord(from: string, to: string): boolean {
+  if (from === to) return false;
+  const store = readAll();
+  if (!(from in store) || to in store) return false;
+  store[to] = { ...store[from], userId: to };
+  delete store[from];
+  writeAll(store);
+  return true;
+}
+
 export function revealAccessToken(record: GoogleTokenRecord): string {
   return decrypt(record.encryptedAccessToken);
 }

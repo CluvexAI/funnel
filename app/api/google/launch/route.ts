@@ -99,7 +99,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   // 2. The stored Google grant is the gate and the allowlist.
-  const record = storedRecord();
+  const record = await storedRecord();
   if (!record) {
     return NextResponse.json(
       { error: "Google sign-in required before launching.", code: "disconnected" },

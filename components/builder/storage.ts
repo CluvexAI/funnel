@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { remoteKey } from "@/lib/sync/remote-key";
+import { getPublicPage, isPublicPageSettled, requestPublicPage, subscribePublicPages } from "@/components/funnel/public-cache";
 import { migrateDoc, type FunnelDoc } from "./model";
 
 /**
@@ -8,6 +10,9 @@ import { migrateDoc, type FunnelDoc } from "./model";
  */
 const BUILDER_KEY = "cluvex:builder-docs";
 const BUILDER_EVENT = "cluvex:builder-docs-updated";
+
+// Stored in InsForge (see lib/sync/remote-key.ts); the old localStorage key is read once to migrate it up.
+const builderKey = remoteKey("builder-docs", BUILDER_KEY);
 
 type BuilderStore = Record<string, FunnelDoc>;
 
@@ -33,7 +38,7 @@ function parseStore(raw: string | null): BuilderStore {
 
 function getStore(): BuilderStore {
   if (typeof window === "undefined") return cacheStore;
-  const raw = window.localStorage.getItem(BUILDER_KEY);
+  const raw = builderKey.get();
   if (!cacheReady || raw !== cacheRaw) {
     cacheReady = true;
     cacheRaw = raw;
@@ -42,9 +47,27 @@ function getStore(): BuilderStore {
   return cacheStore;
 }
 
+const publicDocs = new Map<string, { source: unknown; doc: FunnelDoc }>();
+
 export function readBuilderDoc(key: string): FunnelDoc | null {
   if (!key) return null;
-  return getStore()[key] ?? null;
+  const local = getStore()[key];
+  if (local) return local;
+  // A visitor (not signed in) has no local copy: load the published page from the server.
+  if (builderKey.status() === "blocked") {
+    requestPublicPage(key);
+    const remote = getPublicPage(key)?.builder;
+    if (remote) {
+      const hit = publicDocs.get(key);
+      if (hit && hit.source === remote) return hit.doc;
+      const doc = migrateDoc(remote);
+      if (doc) {
+        publicDocs.set(key, { source: remote, doc });
+        return doc;
+      }
+    }
+  }
+  return null;
 }
 
 function subscribe(onStoreChange: () => void): () => void {
@@ -54,10 +77,33 @@ function subscribe(onStoreChange: () => void): () => void {
   const handleLocal = () => onStoreChange();
   window.addEventListener("storage", handleStorage);
   window.addEventListener(BUILDER_EVENT, handleLocal);
+  const offRemote = builderKey.subscribe(onStoreChange);
+  const offPublic = subscribePublicPages(onStoreChange);
   return () => {
     window.removeEventListener("storage", handleStorage);
     window.removeEventListener(BUILDER_EVENT, handleLocal);
+    offRemote();
+    offPublic();
   };
+}
+
+/** True once we know whether a builder document exists for this page (see useFunnelResolved). */
+export function useBuilderResolved(key: string): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => {
+      if (!key) return true;
+      if (getStore()[key]) return true;
+      const status = builderKey.status();
+      if (status === "ready") return true;
+      if (status === "blocked") {
+        requestPublicPage(key);
+        return isPublicPageSettled(key);
+      }
+      return false;
+    },
+    () => false,
+  );
 }
 
 export function useBuilderDoc(key: string): FunnelDoc | null {
@@ -84,7 +130,7 @@ export function saveBuilderDoc(keys: string[], doc: FunnelDoc): void {
     }
     if (!changed) return;
     const raw = JSON.stringify(store);
-    window.localStorage.setItem(BUILDER_KEY, raw);
+    builderKey.set(raw);
     cacheRaw = raw;
     window.dispatchEvent(new Event(BUILDER_EVENT));
   } catch {

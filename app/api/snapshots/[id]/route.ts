@@ -5,6 +5,7 @@ import type { NextRequest } from "next/server";
 import { jsonError } from "@/lib/client-portals/api-helpers";
 import { findSnapshot, SNAPSHOT_SCHEMA_VERSION } from "@/lib/client-portals/snapshots";
 import { getPortalsDb, toSnapshotPublic } from "@/lib/client-portals/store";
+import { currentAgencyId } from "@/lib/client-portals/user";
 
 export async function GET(
   _request: NextRequest,
@@ -13,7 +14,7 @@ export async function GET(
   await connection();
   const { id } = await params;
   const snapshot = findSnapshot(getPortalsDb(), id);
-  if (!snapshot) return jsonError("Snapshot not found.", "not_found", 404);
+  if (!snapshot || (snapshot.type !== "system" && snapshot.ownerId !== (await currentAgencyId()))) return jsonError("Snapshot not found.", "not_found", 404);
   return NextResponse.json({
     ok: true,
     snapshot: toSnapshotPublic(snapshot),

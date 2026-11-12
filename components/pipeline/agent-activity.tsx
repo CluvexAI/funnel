@@ -72,8 +72,8 @@ export function ActivityTab({ config, pipelineId }: { config: AgentConfig; pipel
             alignItems: "center",
             flexWrap: "wrap",
             marginBottom: "1rem",
-            border: "1px solid rgba(99,102,241,0.4)",
-            background: "rgba(99,102,241,0.08)",
+            border: "1px solid color-mix(in srgb, var(--indigo-500) 40%, transparent)",
+            background: "color-mix(in srgb, var(--indigo-500) 8%, transparent)",
             borderRadius: "var(--radius-md)",
             padding: "0.5rem 0.6rem",
           }}
@@ -119,8 +119,8 @@ export function ActivityTab({ config, pipelineId }: { config: AgentConfig; pipel
                 key={v.id}
                 id={`config-version-${v.version}`}
                 style={{
-                  border: `1px solid ${v.version === config.publishedVersion ? "rgba(16,185,129,0.4)" : "var(--border)"}`,
-                  background: v.version === config.publishedVersion ? "rgba(16,185,129,0.06)" : "var(--bg-elevated)",
+                  border: `1px solid ${v.version === config.publishedVersion ? "color-mix(in srgb, var(--emerald-500) 40%, transparent)" : "var(--border)"}`,
+                  background: v.version === config.publishedVersion ? "color-mix(in srgb, var(--emerald-500) 6%, transparent)" : "var(--bg-elevated)",
                   borderRadius: "var(--radius-md)",
                   padding: "0.6rem 0.7rem",
                 }}
@@ -189,9 +189,9 @@ export function ActivityTab({ config, pipelineId }: { config: AgentConfig; pipel
                         {diff.fields.map((f) => (
                           <div key={f.field} style={{ display: "flex", gap: "0.4rem", alignItems: "baseline", fontSize: "0.68rem", flexWrap: "wrap" }}>
                             <span style={{ fontWeight: 700, color: "var(--text-primary)", minWidth: 110 }}>{f.label}</span>
-                            <span style={{ color: "#F43F5E", textDecoration: "line-through", wordBreak: "break-word" }}>{f.before}</span>
+                            <span style={{ color: "var(--rose-500)", textDecoration: "line-through", wordBreak: "break-word" }}>{f.before}</span>
                             <span style={{ color: "var(--text-muted)" }}>→</span>
-                            <span style={{ color: "#10B981", wordBreak: "break-word" }}>{f.after}</span>
+                            <span style={{ color: "var(--emerald-500)", wordBreak: "break-word" }}>{f.after}</span>
                           </div>
                         ))}
                         {diff.steps.map((s, i) => (

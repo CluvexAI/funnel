@@ -6,9 +6,7 @@ import { connection } from "next/server";
 import { type NextRequest } from "next/server";
 import { jsonOk, routeParams } from "@/lib/client-portals/api-helpers";
 import { runDueJobs, reconcile } from "@/lib/content-studio/scheduler";
-import { syncMetrics, weeklyLearnings } from "@/lib/content-studio/analytics";
-import { researchDue, runResearch } from "@/lib/content-studio/research";
-import { getCsDb } from "@/lib/content-studio/store";
+import { portalHousekeeping } from "@/lib/content-studio/tick";
 import { guardCs } from "@/lib/content-studio/guard";
 
 export async function POST(
@@ -23,20 +21,8 @@ export async function POST(
 
   const jobs = await runDueJobs(now);
   const reconciled = reconcile(now);
-  const metricsSynced = await syncMetrics(portalId, now);
+  // Weekly loop for this portal: metrics, learnings, and auto-research when due and autonomy allows.
+  const { metricsSynced, learnings, autoResearch } = await portalHousekeeping(portalId, now);
 
-  // Weekly loop: learnings written back, and auto-research when cadence is due and the
-  // autonomy level allows unattended drafts (still gated by approval downstream).
-  const learnings = weeklyLearnings(portalId, now);
-  let autoResearch = false;
-  const db = getCsDb();
-  if (researchDue(db, portalId, now)) {
-    const settings = db.settings.find((s) => s.portalId === portalId);
-    if (settings && settings.autonomyLevel !== "draft_only") {
-      await runResearch(portalId, { now });
-      autoResearch = true;
-    }
-  }
-
-  return jsonOk({ jobs, reconciled, metricsSynced, learnings: learnings.length, autoResearch });
+  return jsonOk({ jobs, reconciled, metricsSynced, learnings, autoResearch });
 }

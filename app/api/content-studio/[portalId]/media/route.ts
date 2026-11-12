@@ -5,17 +5,18 @@
 import { connection } from "next/server";
 import { NextResponse, type NextRequest } from "next/server";
 import { jsonError, jsonOk, routeParams } from "@/lib/client-portals/api-helpers";
-import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { mutateCsDb, listMedia, findMedia, uid } from "@/lib/content-studio/store";
 import { pushAudit } from "@/lib/content-studio/audit";
 import { readImageDims, validateMediaSpec } from "@/lib/content-studio/media";
 import { guardCs } from "@/lib/content-studio/guard";
+import { saveUploadBytes } from "@/lib/uploads/storage";
+import { localFileOf, probeVideo } from "@/lib/content-studio/video-edit";
 import type { MediaAsset, Platform } from "@/lib/content-studio/types";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
-const PLATFORMS: Platform[] = ["facebook", "instagram", "gbp"];
+const PLATFORMS: Platform[] = ["facebook", "instagram", "gbp", "linkedin"];
 
 export async function GET(
   request: NextRequest,
@@ -59,14 +60,23 @@ export async function POST(
     }
   }
   const durationMsRaw = form.get("durationMs");
-  const durationMs = typeof durationMsRaw === "string" && Number(durationMsRaw) > 0 ? Number(durationMsRaw) : null;
+  let durationMs = typeof durationMsRaw === "string" && Number(durationMsRaw) > 0 ? Number(durationMsRaw) : null;
 
   // Store into uploads/ — served back via /api/uploads/[file] (same as app/api/upload).
   const safeExt = path.extname(file.name || "").toLowerCase().slice(0, 8) || (isImage ? ".png" : ".mp4");
   const name = `${uid("media")}${safeExt}`;
-  const dir = path.join(process.cwd(), "uploads");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, name), bytes);
+  await saveUploadBytes(name, bytes, file.type || (isImage ? "image/png" : "video/mp4"));
+  if (isVideo) {
+    // Read the real length and size from the file (best effort — ffmpeg may be missing before `npm install`).
+    try {
+      const p = await probeVideo(await localFileOf(`/api/uploads/${name}`));
+      width = p.width;
+      height = p.height;
+      durationMs = Math.round(p.durationSec * 1000);
+    } catch {
+      /* keep what the browser reported */
+    }
+  }
 
   const spec = { type: isImage ? ("image" as const) : ("video" as const), bytes: file.size, width, height, durationMs };
   const specValidation: MediaAsset["specValidation"] = {};

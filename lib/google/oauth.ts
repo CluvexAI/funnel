@@ -73,17 +73,18 @@ export function adsHeaders(accessToken: string, loginCustomerId?: string | null)
  * screen (…/v3/signin/accountchooser) always opens. Google hosts every screen
  * itself; we never render, imitate or collect anything from Google's pages.
  */
-export function buildAuthUrl(state: string): string {
+export function buildAuthUrl(state: string, scopes?: string[]): string {
   const cfg = getConfig();
   const url = new URL(AUTH_ENDPOINT);
   url.searchParams.set("client_id", cfg.clientId ?? "");
   url.searchParams.set("redirect_uri", cfg.redirectUri);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", cfg.scopes.join(" "));
+  url.searchParams.set("scope", (scopes ?? cfg.scopes).join(" "));
   url.searchParams.set("state", state);
   url.searchParams.set("access_type", "offline");
   url.searchParams.set("include_granted_scopes", "true");
-  url.searchParams.set("prompt", "select_account");
+  // A posting grant must come with a refresh token every time, or scheduled GBP posts stop after an hour.
+  url.searchParams.set("prompt", scopes ? "select_account consent" : "select_account");
   return url.toString();
 }
 

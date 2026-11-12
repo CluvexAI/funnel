@@ -89,9 +89,11 @@ export function archivePortal(db: PortalsDb, portalId: string, actorId: string, 
 
 export function restorePortal(db: PortalsDb, portalId: string, actorId: string, now: number): ActionResult {
   const portal = findPortal(db, portalId);
-  if (!portal || portal.status === "deleted") return { ok: false, error: "Portal not found." };
-  if (portal.status !== "archived") return { ok: false, error: "Only an archived portal can be restored." };
+  if (!portal) return { ok: false, error: "Portal not found." };
+  if (portal.status !== "archived" && portal.status !== "deleted") return { ok: false, error: "Only an archived or deleted portal can be restored." };
+  const fromBin = portal.status === "deleted";
   portal.status = "paused";
+  portal.deletedAt = null;
   portal.updatedAt = now;
   pushAudit(db, {
     portalId,
@@ -102,16 +104,13 @@ export function restorePortal(db: PortalsDb, portalId: string, actorId: string, 
     details: {},
     now,
   });
-  return { ok: true, portal, message: "Portal restored as paused." };
+  return { ok: true, portal, message: fromBin ? "Portal restored from the Bin as paused." : "Portal restored as paused." };
 }
 
-/** Soft delete — links die immediately, data is kept for 30 days, credits are not refunded (§5.3). */
+/** Delete = move to the Bin (from any state; the confirm-by-name step is the safeguard). Links die now; the Bin keeps it 30 days. */
 export function deletePortal(db: PortalsDb, portalId: string, actorId: string, now: number): ActionResult {
   const portal = findPortal(db, portalId);
   if (!portal || portal.status === "deleted") return { ok: false, error: "Portal not found." };
-  if (portal.status !== "paused" && portal.status !== "archived") {
-    return { ok: false, error: "Delete requires the portal to be paused or archived first." };
-  }
   portal.status = "deleted";
   portal.deletedAt = now;
   portal.updatedAt = now;
@@ -125,11 +124,49 @@ export function deletePortal(db: PortalsDb, portalId: string, actorId: string, n
     details: { purgeAfter: now + SOFT_DELETE_DAYS * 86_400_000, refund: false },
     now,
   });
-  return {
-    ok: true,
-    portal,
-    message: `Portal deleted. Data is kept for ${SOFT_DELETE_DAYS} days in case you need it back.`,
-  };
+  return { ok: true, portal, message: `Moved to the Bin. You can restore it within ${SOFT_DELETE_DAYS} days.` };
+}
+
+/**
+ * Delete forever (from the Bin): the portal and everything that belongs to it — products, orders, customers,
+ * sessions, billing, apps, settings … — is removed and its link name is freed. Only the audit trail and the
+ * credit ledger are kept (financial history).
+ */
+export function purgePortal(db: PortalsDb, portalId: string, actorId: string, now: number): ActionResult {
+  const portal = findPortal(db, portalId);
+  if (!portal) return { ok: false, error: "Portal not found." };
+  if (portal.status !== "deleted") return { ok: false, error: "Only a portal in the Bin can be deleted forever." };
+  const snapshot = { ...portal };
+  const KEEP = new Set(["audit", "creditLedger"]);
+  const store = db as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(store)) {
+    if (KEEP.has(key)) continue;
+    if (Array.isArray(value)) {
+      store[key] = value.filter((row) => {
+        if (!row || typeof row !== "object") return true;
+        const r = row as { id?: string; portalId?: string | null };
+        return key === "portals" ? r.id !== portalId : r.portalId !== portalId;
+      });
+    } else if (key === "idempotency" && value && typeof value === "object") {
+      for (const [k, v] of Object.entries(value as Record<string, { portalId?: string }>)) {
+        if (v?.portalId === portalId) delete (value as Record<string, unknown>)[k];
+      }
+    }
+  }
+  pushAudit(db, { portalId, agencyId: portal.agencyId, actorType: "agency", actorId, action: "portal.purged", details: { permanent: true }, now });
+  return { ok: true, portal: snapshot, message: "Portal deleted forever." };
+}
+
+/** Empties Bin items older than 30 days. Called when the portal list loads. */
+export function purgeExpiredBin(now: number = Date.now()): number {
+  const cutoff = now - SOFT_DELETE_DAYS * 86_400_000;
+  let n = 0;
+  mutatePortalsDb((db) => {
+    for (const p of [...db.portals]) {
+      if (p.status === "deleted" && p.deletedAt != null && p.deletedAt <= cutoff && purgePortal(db, p.id, "system", now).ok) n++;
+    }
+  });
+  return n;
 }
 
 // ─── Access code management (CP-3, CP-4, §9) ────────────────────────────────
@@ -247,7 +284,7 @@ export function setExclusiveControl(
 // ─── Standalone wrappers for routes ─────────────────────────────────────────
 
 export function runLifecycleAction(
-  action: "pause" | "resume" | "archive" | "restore" | "delete",
+  action: "pause" | "resume" | "archive" | "restore" | "delete" | "purge",
   portalId: string,
   actorId: string,
   now: number = Date.now(),
@@ -263,7 +300,9 @@ export function runLifecycleAction(
             ? archivePortal
             : action === "restore"
               ? restorePortal
-              : deletePortal;
+              : action === "purge"
+                ? purgePortal
+                : deletePortal;
     result = fn(db, portalId, actorId, now);
   });
   return result;

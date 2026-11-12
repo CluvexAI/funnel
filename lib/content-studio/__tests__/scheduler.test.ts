@@ -79,7 +79,7 @@ function seed(opts: { caption?: string; variantStatus?: PostVariant["status"]; j
       portalId,
       platform: "facebook",
       connectionId: connection.id,
-      format: "text",
+      format: "reel",
       caption: opts.caption ?? "A perfectly normal caption.",
       hashtags: [],
       cta: "Learn more",

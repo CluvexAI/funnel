@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync
 import path from "node:path";
 import { ensureAndroidToolchain, type AndroidToolchain } from "./android-toolchain";
 import { androidProjectFiles, blockedPathsJavaArray, buildAndroidProjectZip, type AndroidProjectInput } from "./android-project";
+import { ensureLocalUpload } from "@/lib/uploads/storage";
 import { loadLogoPng, renderAppIconPng, renderFeatureGraphicPng } from "./app-icon";
 import { decrypt, encrypt } from "./crypto";
 import { nativeInputHash } from "./mobile-app";
@@ -670,6 +671,8 @@ export function isBuildRunning(appId: string): boolean {
 
 async function executeBuild(input: StartAppBuildInput): Promise<AppBuild> {
   const now = Date.now();
+  // The icon renderer reads the uploaded logo from disk; pull it from storage first if it isn't local.
+  await ensureLocalUpload(getPortalsDb().mobileApps.find((a) => a.id === input.appId)?.icon.logoUrl);
 
   // Reserve the next version code and open the build record (§5.2).
   const build = mutatePortalsDb((db): AppBuild => {
@@ -1066,7 +1069,7 @@ function pruneOldArtifacts(appId: string): void {
   if (doomed.length === 0) return;
   for (const artifact of doomed) {
     try {
-      rmSync(path.join(process.cwd(), artifact.storageKey), { force: true });
+      rmSync(/*turbopackIgnore: true*/ path.join(process.cwd(), artifact.storageKey), { force: true });
     } catch {
       /* best effort */
     }
@@ -1094,7 +1097,7 @@ export async function ensureFreshApk(app: MobileApp, portalId: string): Promise<
 
 /** Absolute path of an artifact file (validated to live under .data). */
 export function artifactFilePath(artifact: AppArtifact): string | null {
-  const full = path.resolve(process.cwd(), artifact.storageKey);
+  const full = path.resolve(/*turbopackIgnore: true*/ process.cwd(), artifact.storageKey);
   const root = path.resolve(process.cwd(), ".data");
   if (!full.startsWith(root + path.sep)) return null;
   return existsSync(full) ? full : null;
@@ -1102,5 +1105,5 @@ export function artifactFilePath(artifact: AppArtifact): string | null {
 
 export function readArtifact(artifact: AppArtifact): Buffer | null {
   const file = artifactFilePath(artifact);
-  return file ? readFileSync(file) : null;
+  return file ? readFileSync(/*turbopackIgnore: true*/ file) : null;
 }

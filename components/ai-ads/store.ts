@@ -3,6 +3,7 @@
 // calls, no secrets — but every mutation is guardrail-checked, idempotent and logged with an
 // inverse payload so it can be undone.
 
+import { remoteKey } from "@/lib/sync/remote-key";
 import { useSyncExternalStore } from "react";
 import { chainEntry, verifyChain } from "./audit";
 import { STAGE_EVENT_DEFAULTS } from "./catalog";
@@ -24,13 +25,18 @@ import type {
   CampaignDraft,
   CampaignTemplate,
   DatasetGoal,
+  EmployeeGoal,
   Guardrail,
   Platform,
+  Recommendation,
   RiskTier,
 } from "./types";
 
 const STORAGE_KEY = "cluvex:ai-ads-v1";
 const LOCAL_UPDATE_EVENT = "cluvex:ai-ads-updated";
+
+// Stored in InsForge (see lib/sync/remote-key.ts); the old localStorage key is read once to migrate it up.
+const adsKey = remoteKey("ai-ads", STORAGE_KEY);
 
 const EMPTY: AdsState = {
   version: 1,
@@ -74,7 +80,7 @@ function parseState(raw: string | null): AdsState {
 
 function getState(): AdsState {
   if (typeof window === "undefined") return EMPTY;
-  const raw = window.localStorage.getItem(STORAGE_KEY);
+  const raw = adsKey.get();
   if (!cacheReady || raw !== cacheRaw) {
     cacheReady = true;
     cacheRaw = raw;
@@ -87,7 +93,7 @@ function commit(next: AdsState): void {
   if (typeof window === "undefined") return;
   try {
     const raw = JSON.stringify(next);
-    window.localStorage.setItem(STORAGE_KEY, raw);
+    adsKey.set(raw);
     cacheRaw = raw;
     cacheState = next;
     cacheReady = true;
@@ -104,9 +110,11 @@ function subscribe(onStoreChange: () => void): () => void {
   const handleLocal = () => onStoreChange();
   window.addEventListener("storage", handleStorage);
   window.addEventListener(LOCAL_UPDATE_EVENT, handleLocal);
+  const offRemote = adsKey.subscribe(onStoreChange);
   return () => {
     window.removeEventListener("storage", handleStorage);
     window.removeEventListener(LOCAL_UPDATE_EVENT, handleLocal);
+    offRemote();
   };
 }
 
@@ -1096,6 +1104,35 @@ export function applyRecommendation(id: string): { ok: boolean; error?: string }
   rec.decidedAt = Date.now();
   commit(state);
   return { ok: true };
+}
+
+/** Save the AI Employee's goal (target ROAS + monthly budget). */
+export function setEmployeeGoal(patch: Partial<EmployeeGoal>): void {
+  const state = clone(getState());
+  const cur: EmployeeGoal = { goal: "sales", targetRoas: 3, monthlyBudget: 50_000, ...(state.employee ?? {}) };
+  state.employee = {
+    ...cur,
+    ...patch,
+    targetRoas: Math.min(50, Math.max(0.5, Number(patch.targetRoas ?? cur.targetRoas) || cur.targetRoas)),
+    monthlyBudget: Math.max(0, Number(patch.monthlyBudget ?? cur.monthlyBudget) || 0),
+  };
+  commit(state);
+}
+
+/** Add recommendations from the AI Employee. A campaign + action that already has a pending card is not repeated. */
+export function addRecommendations(recs: Recommendation[]): number {
+  const state = clone(getState());
+  let added = 0;
+  for (const r of recs) {
+    const dup = state.recommendations.some((x) => x.status === "pending" && x.campaignId === r.campaignId && x.type === r.type);
+    if (dup) continue;
+    // The same id may exist from an earlier, already-decided run: give a new card its own id.
+    const id = state.recommendations.some((x) => x.id === r.id) ? `${r.id}-${Date.now().toString(36)}` : r.id;
+    state.recommendations.push({ ...r, id });
+    added += 1;
+  }
+  if (added) commit(state);
+  return added;
 }
 
 export function dismissRecommendation(id: string): void {

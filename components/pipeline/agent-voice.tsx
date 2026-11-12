@@ -4,6 +4,9 @@
 // tools · knowledge · recording · minutes), test call and call logs.
 
 import { useMemo, useState } from "react";
+import { ApiKeysPanel, KeyHint, useVoiceKeys } from "./agent-api-keys";
+import { PhoneMessagingPanel } from "./agent-twilio";
+import { KEY_PROVIDERS } from "@/lib/voice-keys/catalog";
 import type {
   AbExperiment,
   AbVariableKey,
@@ -88,6 +91,8 @@ const fmtMoney = (n: number) => `₹${n.toFixed(2)}`;
 
 const SECTIONS = [
   { key: "provider", label: "Provider" },
+  { key: "apikeys", label: "API Keys" },
+  { key: "phone", label: "Phone & SMS" },
   { key: "prompt", label: "System prompt" },
   { key: "first", label: "First message" },
   { key: "language", label: "Language" },
@@ -108,12 +113,12 @@ const SECTIONS = [
 type SectionKey = (typeof SECTIONS)[number]["key"];
 
 const SEGMENT_COLORS: Record<string, string> = {
-  wait: "#8B5CF6",
-  stt: "#38BDF8",
-  llm: "#F59E0B",
-  tool: "#F43F5E",
-  tts: "#10B981",
-  network: "#6B7280",
+  wait: "var(--violet-500)",
+  stt: "var(--sky-400)",
+  llm: "var(--amber-500)",
+  tool: "var(--rose-500)",
+  tts: "var(--emerald-500)",
+  network: "var(--gray-500)",
 };
 
 const SCENARIOS = [
@@ -126,7 +131,7 @@ const SCENARIOS = [
 
 const inputStyle: React.CSSProperties = {
   width: "100%",
-  background: "var(--bg-input, #0D0D14)",
+  background: "var(--bg-input, var(--c-0d0d14))",
   border: "1px solid var(--border)",
   borderRadius: 8,
   color: "var(--text-primary)",
@@ -155,7 +160,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 }
 
 function Note({ children, tone = "muted" }: { children: React.ReactNode; tone?: "muted" | "warn" | "ok" }) {
-  const color = tone === "warn" ? "#F59E0B" : tone === "ok" ? "#10B981" : "var(--text-muted)";
+  const color = tone === "warn" ? "var(--amber-500)" : tone === "ok" ? "var(--emerald-500)" : "var(--text-muted)";
   return <div style={{ fontSize: "0.66rem", color, lineHeight: 1.5 }}>{children}</div>;
 }
 
@@ -176,8 +181,8 @@ function Toggle({ id, checked, onChange, label, disabled, title }: { id: string;
         fontSize: "0.74rem", color: "var(--text-primary)", fontWeight: 600,
       }}
     >
-      <span className="toggle-track" data-on={checked} style={{ width: 34, height: 18, borderRadius: 999, background: checked ? "#6366F1" : "#33333F", position: "relative", display: "inline-block", transition: "background .15s" }}>
-        <span style={{ position: "absolute", top: 2, left: checked ? 18 : 2, width: 14, height: 14, borderRadius: 999, background: "#fff", transition: "left .15s" }} />
+      <span className="toggle-track" data-on={checked} style={{ width: 34, height: 18, borderRadius: 999, background: checked ? "var(--indigo-500)" : "var(--c-33333f)", position: "relative", display: "inline-block", transition: "background .15s" }}>
+        <span style={{ position: "absolute", top: 2, left: checked ? 18 : 2, width: 14, height: 14, borderRadius: 999, background: "var(--white)", transition: "left .15s" }} />
       </span>
       {label}
     </button>
@@ -205,16 +210,16 @@ function Unsupported({ reason }: { reason: string }) {
 function LatencyBar({ budget, compact }: { budget: ReturnType<typeof latencyBudget>; compact?: boolean }) {
   const total = Math.max(budget.totalMs, budget.targetMs);
   return (
-    <div id="voice-latency-bar" style={{ display: "flex", height: compact ? 8 : 14, borderRadius: 6, overflow: "hidden", background: "#171722", border: "1px solid var(--border)" }}>
+    <div id="voice-latency-bar" style={{ display: "flex", height: compact ? 8 : 14, borderRadius: 6, overflow: "hidden", background: "var(--c-171722)", border: "1px solid var(--border)" }}>
       {budget.parts.map((p) => (
         <div
           key={p.key}
           title={`${p.label}: ${p.ms} ms`}
-          style={{ width: `${(p.ms / total) * 100}%`, background: SEGMENT_COLORS[p.key] ?? "#6B7280", minWidth: p.ms > 0 ? 3 : 0 }}
+          style={{ width: `${(p.ms / total) * 100}%`, background: SEGMENT_COLORS[p.key] ?? "var(--gray-500)", minWidth: p.ms > 0 ? 3 : 0 }}
         />
       ))}
       <div title={`Target: ${budget.targetMs} ms`} style={{ position: "relative", width: 0 }}>
-        <div style={{ position: "absolute", left: `${(budget.targetMs / total) * 100}%`, top: 0, bottom: 0, width: 2, background: "#fff", opacity: 0.75 }} />
+        <div style={{ position: "absolute", left: `${(budget.targetMs / total) * 100}%`, top: 0, bottom: 0, width: 2, background: "var(--white)", opacity: 0.75 }} />
       </div>
     </div>
   );
@@ -391,6 +396,10 @@ export function VoiceTab({
   const denied = publishOk ? null : deniedReason("agent.publish", role);
 
   const [section, setSection] = useState<SectionKey>("provider");
+  // Third-party API keys (LLM / transcriber / voice / tools …) — shared by the API Keys page and the hints below.
+  const keys = useVoiceKeys();
+  const [keyFocus, setKeyFocus] = useState<{ id: string; n: number } | null>(null);
+  const addKey = (providerId: string) => { setKeyFocus((k) => ({ id: providerId, n: (k?.n ?? 0) + 1 })); setSection("apikeys"); };
   const [apiKey, setApiKey] = useState("");
   const [orgId, setOrgId] = useState("");
   const [pick, setPick] = useState<VoiceProviderId>("vapi");
@@ -744,7 +753,7 @@ export function VoiceTab({
             style={{
               textAlign: "left", padding: "0.35rem 0.5rem", fontSize: "0.68rem", fontWeight: 700,
               color: section === s.key ? "var(--text-primary)" : "var(--text-muted)",
-              background: section === s.key ? "rgba(99,102,241,0.14)" : "transparent",
+              background: section === s.key ? "color-mix(in srgb, var(--indigo-500) 14%, transparent)" : "transparent",
               border: "none", borderLeft: `2px solid ${section === s.key ? "var(--accent)" : "transparent"}`,
               borderRadius: "0 6px 6px 0", cursor: "pointer",
             }}
@@ -753,15 +762,21 @@ export function VoiceTab({
             {s.key === "logs" && calls.length ? <span style={{ color: "var(--text-muted)", fontWeight: 600 }}> ({calls.length})</span> : null}
           </button>
         ))}
-        <div style={{ marginTop: "0.6rem", padding: "0.5rem", border: "1px solid var(--border)", borderRadius: 10, background: "rgba(255,255,255,0.02)" }}>
+        <div style={{ marginTop: "0.6rem", padding: "0.5rem", border: "1px solid var(--border)", borderRadius: 10, background: "color-mix(in srgb, var(--white) 2%, transparent)" }}>
           <div style={{ fontSize: "0.6rem", color: "var(--text-muted)", marginBottom: "0.3rem" }}>Validation</div>
-          <div style={{ fontSize: "0.78rem", fontWeight: 800, color: blockers.length ? "#F43F5E" : warnings.length ? "#F59E0B" : "#10B981" }} id="voice-validation-count">
+          <div style={{ fontSize: "0.78rem", fontWeight: 800, color: blockers.length ? "var(--rose-500)" : warnings.length ? "var(--amber-500)" : "var(--emerald-500)" }} id="voice-validation-count">
             {blockers.length ? `${blockers.length} blocker(s)` : warnings.length ? `${warnings.length} warning(s)` : "Ready"}
           </div>
         </div>
       </nav>
 
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+        {/* ── API Keys (third-party services) ──────────────────────────── */}
+        {section === "apikeys" ? <ApiKeysPanel keys={keys} focus={keyFocus} /> : null}
+
+        {/* ── Phone & SMS (Twilio: numbers, calls, SMS, WhatsApp) ─────── */}
+        {section === "phone" ? <PhoneMessagingPanel keys={keys} onAddKey={() => addKey("twilio")} /> : null}
+
         {/* ── Provider ─────────────────────────────────────────────────── */}
         {section === "provider" ? (
           <div>
@@ -779,8 +794,8 @@ export function VoiceTab({
                   disabled={p === "custom"}
                   style={{
                     textAlign: "left", padding: "0.55rem", borderRadius: 12, cursor: p === "custom" ? "not-allowed" : "pointer",
-                    background: pick === p ? "rgba(99,102,241,0.16)" : "rgba(255,255,255,0.02)",
-                    border: `1px solid ${pick === p ? "#6366F1" : "var(--border)"}`, opacity: p === "custom" ? 0.55 : 1,
+                    background: pick === p ? "color-mix(in srgb, var(--indigo-500) 16%, transparent)" : "color-mix(in srgb, var(--white) 2%, transparent)",
+                    border: `1px solid ${pick === p ? "var(--indigo-500)" : "var(--border)"}`, opacity: p === "custom" ? 0.55 : 1,
                   }}
                 >
                   <div style={{ fontSize: "0.76rem", fontWeight: 800, color: "var(--text-primary)" }}>{PROVIDER_META[p].label}</div>
@@ -897,7 +912,7 @@ export function VoiceTab({
                     const report = compatibilityReport(v.provider, c.provider, config);
                     const providerChanged = c.provider !== v.provider;
                     return (
-                      <div key={c.id} style={{ border: `1px solid ${report.unsupported.length ? "#F59E0B" : "var(--border)"}`, borderRadius: 10, padding: "0.5rem 0.6rem", background: "rgba(255,255,255,0.02)" }}>
+                      <div key={c.id} style={{ border: `1px solid ${report.unsupported.length ? "var(--amber-500)" : "var(--border)"}`, borderRadius: 10, padding: "0.5rem 0.6rem", background: "color-mix(in srgb, var(--white) 2%, transparent)" }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
                           <span style={{ fontSize: "0.72rem", fontWeight: 700 }}>
                             {c.name} · {PROVIDER_META[c.provider].label}
@@ -935,10 +950,10 @@ export function VoiceTab({
             {blockers.length || warnings.length ? (
               <div style={{ marginTop: "0.5rem", display: "grid", gap: "0.2rem" }} id="voice-issues">
                 {blockers.map((i, idx) => (
-                  <div key={`b${idx}`} style={{ fontSize: "0.66rem", color: "#F43F5E" }}>● {i.message}</div>
+                  <div key={`b${idx}`} style={{ fontSize: "0.66rem", color: "var(--rose-500)" }}>● {i.message}</div>
                 ))}
                 {warnings.map((i, idx) => (
-                  <div key={`w${idx}`} style={{ fontSize: "0.66rem", color: "#F59E0B" }}>● {i.message}</div>
+                  <div key={`w${idx}`} style={{ fontSize: "0.66rem", color: "var(--amber-500)" }}>● {i.message}</div>
                 ))}
               </div>
             ) : null}
@@ -948,7 +963,7 @@ export function VoiceTab({
         {/* ── System prompt ───────────────────────────────────────────── */}
         {section === "prompt" ? (
           <div>
-            <SubHead right={<span style={{ fontSize: "0.62rem", color: tokensOf(v.systemPrompt) > 900 ? "#F59E0B" : "var(--text-muted)" }} id="voice-prompt-tokens">{tokensOf(v.systemPrompt)} tokens</span>}>
+            <SubHead right={<span style={{ fontSize: "0.62rem", color: tokensOf(v.systemPrompt) > 900 ? "var(--amber-500)" : "var(--text-muted)" }} id="voice-prompt-tokens">{tokensOf(v.systemPrompt)} tokens</span>}>
               System prompt (§8.1)
             </SubHead>
             <textarea
@@ -1134,6 +1149,7 @@ export function VoiceTab({
         {section === "transcriber" ? (
           <div>
             <SubHead right={<span style={{ fontSize: "0.62rem", color: "var(--text-muted)" }}>{cap.mapping.transcriber}</span>}>Transcriber / STT (§11.1)</SubHead>
+            <KeyHint providerId={({ azure: "azure-speech" } as Record<string, string>)[v.transcriberModel.split("/")[0]] ?? v.transcriberModel.split("/")[0]} keys={keys} onAdd={() => addKey(({ azure: "azure-speech" } as Record<string, string>)[v.transcriberModel.split("/")[0]] ?? v.transcriberModel.split("/")[0])} note="needed if you bring your own transcriber" />
             <Row label="Provider & model" hint={cap.stt.find((s) => s.id === v.transcriberModel)?.note}>
               <select
                 id="voice-stt"
@@ -1184,6 +1200,7 @@ export function VoiceTab({
         {section === "llm" ? (
           <div>
             <SubHead right={<span style={{ fontSize: "0.62rem", color: "var(--text-muted)" }}>{cap.mapping.llm}</span>}>LLM (§10)</SubHead>
+            <KeyHint providerId={modelOf(v.llmModel)?.provider} keys={keys} onAdd={() => addKey(modelOf(v.llmModel)?.provider ?? "openai")} note="needed if you bring your own model account" />
             <Row label="Model" hint={`${modelOf(v.llmModel)?.contextWindow.toLocaleString("en-IN") ?? "—"} context · TTFT ${modelOf(v.llmModel)?.ttftMs ?? "—"} ms · ₹${modelOf(v.llmModel)?.inPerM ?? "—"}/M in, ₹${modelOf(v.llmModel)?.outPerM ?? "—"}/M out`}>
               <select id="voice-llm-model" value={v.llmModel} onChange={(e) => vsTune({ llmModel: e.target.value, llmProvider: e.target.value.split("/")[0] })} style={inputStyle}>
                 {["openai", "anthropic", "google", "groq"].map((p) => (
@@ -1254,7 +1271,7 @@ export function VoiceTab({
                 Multiplier{" "}
                 <input id="voice-priority-multiplier" type="number" step={0.01} min={1} max={5} value={v.priorityMultiplier} onChange={(e) => vs({ priorityMultiplier: Math.min(5, Math.max(1, Number(e.target.value) || 1.67)) })} style={{ ...inputStyle, width: 70, display: "inline-block" }} />
               </label>
-              <span style={{ fontSize: "0.66rem", color: "#F59E0B" }} id="voice-priority-cost">
+              <span style={{ fontSize: "0.66rem", color: "var(--amber-500)" }} id="voice-priority-cost">
                 ≈ {fmtMoney(premiumPer100)} extra per 100 calls
               </span>
             </div>
@@ -1283,6 +1300,16 @@ export function VoiceTab({
         {section === "tts" ? (
           <div>
             <SubHead right={<span style={{ fontSize: "0.62rem", color: "var(--text-muted)" }}>{cap.mapping.voice}</span>}>Voice / TTS (§11.2)</SubHead>
+            <div style={{ fontSize: "0.68rem", color: "var(--text-muted)", margin: "0.35rem 0 0.6rem", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span aria-hidden="true">🔑</span>
+              <span>
+                {(() => {
+                  const mine = KEY_PROVIDERS.filter((x) => x.cards.some((c) => c.category === "voice") && keys.isConnected(x.id)).map((x) => x.name);
+                  return mine.length ? `Voice provider keys connected: ${mine.join(", ")}.` : "Want a premium voice (ElevenLabs, Cartesia …)? Connect its key.";
+                })()}
+              </span>
+              <button type="button" className="btn-secondary" style={{ fontSize: "0.66rem", padding: "0.2rem 0.55rem" }} onClick={() => addKey("elevenlabs")}>API Keys</button>
+            </div>
             <Row label="Voice" hint={cap.tts.find((t) => t.id === v.voiceId)?.note}>
               <div style={{ display: "flex", gap: "0.4rem" }}>
                 <select id="voice-tts-voice" value={v.voiceId} onChange={(e) => vsTune({ voiceId: e.target.value })} style={inputStyle}>
@@ -1444,6 +1471,7 @@ export function VoiceTab({
             <SubHead right={<span className={`badge ${v.toolSandbox ? "badge-warning" : "badge-success"}`} style={{ fontSize: "0.58rem" }}>{v.toolSandbox ? "sandbox" : "live"}</span>}>
               Tools (§9)
             </SubHead>
+            <KeyHint providerId="twilio" keys={keys} onAdd={() => addKey("twilio")} note="needed for the Send SMS tool and WhatsApp messages" />
             <Toggle id="voice-tool-sandbox" checked={v.toolSandbox} onChange={(on) => vs({ toolSandbox: on })} label="Test mode — tools run in the sandbox (no SMS, no payment links)" />
             <Note>Side-effect tools always route through the Policy Gate and the audit log, even though the provider triggers them.</Note>
             <div style={{ display: "grid", gap: "0.4rem", marginTop: "0.5rem" }}>
@@ -1685,8 +1713,8 @@ export function VoiceTab({
                       <span>{u.label}</span>
                       <span style={{ color: "var(--text-muted)" }}>{u.used} / {u.cap} min · {minutes.calls} calls</span>
                     </div>
-                    <div style={{ height: 8, background: "#171722", borderRadius: 6, overflow: "hidden", border: "1px solid var(--border)" }}>
-                      <div style={{ width: `${pct}%`, height: "100%", background: pct >= 100 ? "#F43F5E" : pct >= 80 ? "#F59E0B" : "#10B981" }} />
+                    <div style={{ height: 8, background: "var(--c-171722)", borderRadius: 6, overflow: "hidden", border: "1px solid var(--border)" }}>
+                      <div style={{ width: `${pct}%`, height: "100%", background: pct >= 100 ? "var(--rose-500)" : pct >= 80 ? "var(--amber-500)" : "var(--emerald-500)" }} />
                     </div>
                   </div>
                 );
@@ -1717,8 +1745,8 @@ export function VoiceTab({
                   ))}
                   {v.priorityProcessing ? (
                     <tr>
-                      <td style={{ color: "#F59E0B" }}>Priority premium ({v.priorityMultiplier}×)</td>
-                      <td style={{ textAlign: "right", color: "#F59E0B" }}>{fmtMoney(cost.priorityPremiumPerCall)}</td>
+                      <td style={{ color: "var(--amber-500)" }}>Priority premium ({v.priorityMultiplier}×)</td>
+                      <td style={{ textAlign: "right", color: "var(--amber-500)" }}>{fmtMoney(cost.priorityPremiumPerCall)}</td>
                     </tr>
                   ) : null}
                 </tbody>
@@ -1837,7 +1865,7 @@ export function VoiceTab({
             {testBlockers.length ? (
               <div style={{ marginTop: "0.4rem", display: "grid", gap: "0.2rem" }} id="voice-test-blockers">
                 {testBlockers.map((b) => (
-                  <div key={b} style={{ fontSize: "0.66rem", color: "#F43F5E" }}>● {b}</div>
+                  <div key={b} style={{ fontSize: "0.66rem", color: "var(--rose-500)" }}>● {b}</div>
                 ))}
               </div>
             ) : null}
@@ -1915,7 +1943,7 @@ export function VoiceTab({
                         className="btn-ghost"
                         id={`ab-delete-${exp.id}`}
                         aria-label="Delete experiment"
-                        style={{ color: "#F43F5E", fontSize: "0.66rem", padding: "0.15rem 0.45rem" }}
+                        style={{ color: "var(--rose-500)", fontSize: "0.66rem", padding: "0.15rem 0.45rem" }}
                         onClick={() => {
                           deleteAbExperiment(exp.id);
                           toast("Experiment deleted", "success");
@@ -1947,7 +1975,7 @@ export function VoiceTab({
                                 <b>{variant.label}</b> <span style={{ color: "var(--text-muted)" }}>({variant.id.toUpperCase()})</span>
                                 {exp.winner === variant.id && exp.status === "complete" ? <span className="badge badge-success" style={{ fontSize: "0.52rem", marginLeft: "0.3rem" }}>winner</span> : null}
                               </td>
-                              <td style={{ textAlign: "right", color: stats.n >= exp.sampleTarget ? "#10B981" : "var(--text-muted)" }}>{stats.n}/{exp.sampleTarget}</td>
+                              <td style={{ textAlign: "right", color: stats.n >= exp.sampleTarget ? "var(--emerald-500)" : "var(--text-muted)" }}>{stats.n}/{exp.sampleTarget}</td>
                               <td style={{ textAlign: "right" }}>{stats.latencyMedianMs} ms</td>
                               <td style={{ textAlign: "right" }}>{stats.latencyP95Ms} ms</td>
                               <td style={{ textAlign: "right" }}>{stats.sttConfidenceMean ?? "—"}</td>
@@ -1962,8 +1990,8 @@ export function VoiceTab({
                     <div
                       id={`ab-verdict-${exp.id}`}
                       style={{
-                        border: `1px solid ${verdict.winner ? "rgba(16,185,129,0.4)" : "var(--border)"}`,
-                        background: verdict.winner ? "rgba(16,185,129,0.07)" : "rgba(255,255,255,0.02)",
+                        border: `1px solid ${verdict.winner ? "color-mix(in srgb, var(--emerald-500) 40%, transparent)" : "var(--border)"}`,
+                        background: verdict.winner ? "color-mix(in srgb, var(--emerald-500) 7%, transparent)" : "color-mix(in srgb, var(--white) 2%, transparent)",
                         borderRadius: 10,
                         padding: "0.5rem 0.6rem",
                         fontSize: "0.7rem",
@@ -2063,7 +2091,7 @@ export function VoiceTab({
                   onClick={() => setOpenLog(openLog === c.id ? null : c.id)}
                   style={{
                     textAlign: "left", padding: "0.45rem 0.55rem", borderRadius: 10, cursor: "pointer",
-                    background: openLog === c.id ? "rgba(99,102,241,0.12)" : "rgba(255,255,255,0.02)",
+                    background: openLog === c.id ? "color-mix(in srgb, var(--indigo-500) 12%, transparent)" : "color-mix(in srgb, var(--white) 2%, transparent)",
                     border: "1px solid var(--border)", color: "var(--text-primary)",
                   }}
                 >
@@ -2161,7 +2189,7 @@ export function VoiceTab({
                           <b>{tc.name}</b>
                           <span style={{ color: "var(--text-muted)" }}>{tc.input}</span>
                           <span style={{ color: "var(--text-muted)" }}>{tc.durationMs} ms</span>
-                          {tc.reason ? <span style={{ color: "#F43F5E" }}>{tc.reason}</span> : null}
+                          {tc.reason ? <span style={{ color: "var(--rose-500)" }}>{tc.reason}</span> : null}
                         </div>
                       ))}
                     </div>
@@ -2221,7 +2249,7 @@ function TestSummary({ call, onOpen }: { call: VoiceCallSession; onOpen: () => v
       <div style={{ display: "grid", gap: "0.2rem" }}>
         {call.turns.slice(0, 3).map((t) => (
           <div key={t.idx} style={{ fontSize: "0.68rem" }}>
-            <b style={{ color: t.speaker === "agent" ? "#8B5CF6" : "var(--text-muted)" }}>{t.speaker === "agent" ? "AI" : "Lead"}:</b> {t.text.slice(0, 110)}
+            <b style={{ color: t.speaker === "agent" ? "var(--violet-500)" : "var(--text-muted)" }}>{t.speaker === "agent" ? "AI" : "Lead"}:</b> {t.text.slice(0, 110)}
           </div>
         ))}
       </div>

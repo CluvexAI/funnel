@@ -22,6 +22,8 @@ export interface InstantPublishInput {
   locations: string[];
   ageRange: [number, number];
   launchMode: "draft" | "paused" | "active";
+  /** Base64 (no data: prefix) PNG/JPEG for Meta's ad creative. Google search ads have no image. */
+  imageBase64?: string;
 }
 
 export interface PublishResult {
@@ -151,6 +153,7 @@ export async function publishMetaAds(
         locations: input.locations,
         ageRange: input.ageRange,
         accounts: [accountExternalId],
+        ...(input.imageBase64 ? { imageBase64: input.imageBase64 } : {}),
       }),
     });
     const body = (await res.json().catch(() => ({}))) as { error?: string; created?: unknown[] };

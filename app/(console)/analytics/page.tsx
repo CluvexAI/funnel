@@ -1,18 +1,22 @@
 "use client";
 
-// Analytics Dashboard stub — Phase 4
+import { useDashboardMetrics } from "@/components/nav/use-dashboard-metrics";
+import { useCrm } from "@/components/pipeline/store";
+
+// Real figures from this workspace's own data (never another account's). Page views are not tracked yet.
 export default function AnalyticsPage() {
+  const live = useDashboardMetrics();
+  const crm = useCrm();
   const metrics = [
-    { label: "Total Page Views", value: "8,432", delta: "+12%", color: "#4ADE80" },
-    { label: "Total Leads Captured", value: "2,847", delta: "+18%", color: "#4ADE80" },
-    { label: "Avg Conversion Rate", value: "33.8%", delta: "+4.1pp", color: "#4ADE80" },
-    { label: "Active Pages", value: "3", delta: "", color: "var(--text-muted)" },
+    { label: "Total Page Views", value: "—", delta: "", color: "var(--text-muted)" },
+    ...live.slice(0, 3).map((m) => ({ label: m.label === "Total Leads" ? "Total Leads Captured" : m.label === "Conversion Rate" ? "Conversion Rate" : m.label, value: m.value, delta: "", color: "var(--text-muted)" })),
   ];
+  const pages = live[2]?.value ?? "0";
+  const leads = live[0]?.value ?? "0";
 
   const tableData = [
-    { tool: "Lead Magnets", pages: 3, views: "8,432", leads: "2,847", cvr: "33.8%", trend: "↑" },
-    { tool: "Pipeline CRM", pages: 2, views: "—", leads: "—", cvr: "—", trend: "—" },
-    { tool: "AI Ads Portal", pages: 0, views: "1,200", leads: "—", cvr: "—", trend: "↑" },
+    { tool: "Lead Magnets", pages: pages, views: "—", leads, cvr: live[1]?.value ?? "—", trend: "—" },
+    { tool: "Pipeline CRM", pages: crm.pipelines.length, views: "—", leads: "—", cvr: "—", trend: "—" },
   ];
 
   return (
@@ -50,8 +54,8 @@ export default function AnalyticsPage() {
                   <td style={{ padding: "0.75rem 0.625rem", color: "var(--text-secondary)" }}>{row.pages}</td>
                   <td style={{ padding: "0.75rem 0.625rem", color: "var(--text-secondary)" }}>{row.views}</td>
                   <td style={{ padding: "0.75rem 0.625rem", color: "var(--text-secondary)" }}>{row.leads}</td>
-                  <td style={{ padding: "0.75rem 0.625rem", color: row.cvr !== "—" ? "#4ADE80" : "var(--text-muted)" }}>{row.cvr}</td>
-                  <td style={{ padding: "0.75rem 0.625rem", color: row.trend === "↑" ? "#4ADE80" : "var(--text-muted)" }}>{row.trend}</td>
+                  <td style={{ padding: "0.75rem 0.625rem", color: row.cvr !== "—" ? "var(--green-400)" : "var(--text-muted)" }}>{row.cvr}</td>
+                  <td style={{ padding: "0.75rem 0.625rem", color: row.trend === "↑" ? "var(--green-400)" : "var(--text-muted)" }}>{row.trend}</td>
                 </tr>
               ))}
             </tbody>

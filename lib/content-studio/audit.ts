@@ -32,6 +32,7 @@ export type CsAuditAction =
   | "variant.published"
   | "variant.rollback"
   | "media.uploaded"
+  | "media.generated"
   | "job.retry"
   | "job.cancelled"
   | "job.failed"

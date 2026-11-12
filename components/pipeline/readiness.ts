@@ -2,6 +2,7 @@
 // Spec: cluvex-ai-agent-configuration-implementation-plan.md §4.2, §6, §9;
 // cluvex-voice-ai-configuration-implementation-plan.md §7/§22 (R17).
 
+import { getFunnelsRaw, subscribeFunnels } from "@/components/funnel/storage";
 import {
   consentOf,
   getCrm,
@@ -41,7 +42,7 @@ function funnelConsentScan(pipelineId: string): { hasLinkedPage: boolean; consen
   let consentOnPages = false;
   let pageKey: string | null = null;
   try {
-    const raw = typeof window !== "undefined" ? window.localStorage.getItem("cluvex:funnels") : null;
+    const raw = typeof window !== "undefined" ? getFunnelsRaw() : null;
     if (raw) {
       const funnels = JSON.parse(raw) as Record<string, Record<string, unknown>>;
       for (const [key, page] of Object.entries(funnels)) {
@@ -76,6 +77,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("cluvex:crm-updated", invalidate);
   window.addEventListener("cluvex:funnels-updated", invalidate);
   window.addEventListener("cluvex:leads-updated", invalidate);
+  subscribeFunnels(invalidate); // saved pages changed on another tab / device
 }
 
 export function invalidateReadinessCache(): void {

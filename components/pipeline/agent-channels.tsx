@@ -13,19 +13,19 @@ import type { AgentConfig, ChannelConnectionStatus, SmsTemplate } from "./types"
 import { Field, toast } from "./ui";
 
 const STATUS_META: Record<ChannelConnectionStatus, { label: string; color: string }> = {
-  not_connected: { label: "Not connected", color: "#6B7280" },
-  connecting: { label: "Connecting…", color: "#0EA5E9" },
-  pending_verification: { label: "Pending verification", color: "#F59E0B" },
-  verified: { label: "Verified", color: "#22C55E" },
-  active: { label: "Active", color: "#10B981" },
-  degraded: { label: "Degraded", color: "#F59E0B" },
-  failed: { label: "Failed", color: "#F43F5E" },
+  not_connected: { label: "Not connected", color: "var(--gray-500)" },
+  connecting: { label: "Connecting…", color: "var(--sky-500)" },
+  pending_verification: { label: "Pending verification", color: "var(--amber-500)" },
+  verified: { label: "Verified", color: "var(--green-500)" },
+  active: { label: "Active", color: "var(--emerald-500)" },
+  degraded: { label: "Degraded", color: "var(--amber-500)" },
+  failed: { label: "Failed", color: "var(--rose-500)" },
 };
 
 const SENDER_META: Record<SmsTemplate["status"], { label: string; color: string }> = {
-  pending: { label: "Pending", color: "#F59E0B" },
-  approved: { label: "Approved", color: "#10B981" },
-  rejected: { label: "Rejected", color: "#F43F5E" },
+  pending: { label: "Pending", color: "var(--amber-500)" },
+  approved: { label: "Approved", color: "var(--emerald-500)" },
+  rejected: { label: "Rejected", color: "var(--rose-500)" },
 };
 
 const PROVIDERS: { value: AgentConfig["smsProvider"]; label: string }[] = [
@@ -39,7 +39,7 @@ const PROVIDERS: { value: AgentConfig["smsProvider"]; label: string }[] = [
 function StatusBadge({ status }: { status: ChannelConnectionStatus }) {
   const m = STATUS_META[status];
   return (
-    <span className="badge" style={{ fontSize: "0.6rem", color: m.color, border: `1px solid ${m.color}66`, background: `${m.color}14` }}>
+    <span className="badge" style={{ fontSize: "0.6rem", color: m.color, border: `1px solid color-mix(in srgb, ${m.color} 40%, transparent)`, background: `color-mix(in srgb, ${m.color} 7.8431%, transparent)` }}>
       ● {m.label}
     </span>
   );
@@ -254,8 +254,8 @@ export function ChannelsTab({ config, pipelineId }: { config: AgentConfig; pipel
       <div
         id={`channel-${key}`}
         style={{
-          border: `1px solid ${enabled ? "rgba(16,185,129,0.35)" : "var(--border)"}`,
-          background: enabled ? "rgba(16,185,129,0.05)" : "var(--bg-elevated)",
+          border: `1px solid ${enabled ? "color-mix(in srgb, var(--emerald-500) 35%, transparent)" : "var(--border)"}`,
+          background: enabled ? "color-mix(in srgb, var(--emerald-500) 5%, transparent)" : "var(--bg-elevated)",
           borderRadius: "var(--radius-md)",
           padding: "0.7rem 0.75rem",
           marginBottom: "0.7rem",
@@ -306,7 +306,7 @@ export function ChannelsTab({ config, pipelineId }: { config: AgentConfig; pipel
               <button type="button" className="btn-secondary" id={`channel-${key}-test`} style={{ fontSize: "0.7rem", padding: "0.35rem 0.7rem" }} onClick={() => runTest(key === "voice" ? "call" : key)}>
                 Send test
               </button>
-              <button type="button" className="btn-ghost" id={`channel-${key}-disconnect`} style={{ fontSize: "0.7rem", padding: "0.35rem 0.6rem", color: "#F43F5E" }} onClick={() => disconnect(key)}>
+              <button type="button" className="btn-ghost" id={`channel-${key}-disconnect`} style={{ fontSize: "0.7rem", padding: "0.35rem 0.6rem", color: "var(--rose-500)" }} onClick={() => disconnect(key)}>
                 Disconnect
               </button>
             </>
@@ -317,7 +317,7 @@ export function ChannelsTab({ config, pipelineId }: { config: AgentConfig; pipel
         {receipts[key] ? (
           <div
             id={`channel-${key}-receipt`}
-            style={{ marginTop: "0.5rem", fontSize: "0.66rem", color: "#10B981", border: "1px solid rgba(16,185,129,0.35)", background: "rgba(16,185,129,0.08)", borderRadius: "var(--radius-md)", padding: "0.3rem 0.5rem" }}
+            style={{ marginTop: "0.5rem", fontSize: "0.66rem", color: "var(--emerald-500)", border: "1px solid color-mix(in srgb, var(--emerald-500) 35%, transparent)", background: "color-mix(in srgb, var(--emerald-500) 8%, transparent)", borderRadius: "var(--radius-md)", padding: "0.3rem 0.5rem" }}
           >
             ✓ Delivery receipt — {receipts[key]}
           </div>
@@ -443,7 +443,7 @@ export function ChannelsTab({ config, pipelineId }: { config: AgentConfig; pipel
                         onChange={(e) => writeTemplates(cfg.smsTemplates.map((x) => (x.id === t.id ? { ...x, dltId: e.target.value } : x)))}
                         style={{ fontSize: "0.7rem", width: 130, padding: "0.25rem 0.4rem" }}
                       />
-                      <span className="badge" style={{ fontSize: "0.55rem", color: meta.color, border: `1px solid ${meta.color}66`, background: `${meta.color}14` }}>
+                      <span className="badge" style={{ fontSize: "0.55rem", color: meta.color, border: `1px solid color-mix(in srgb, ${meta.color} 40%, transparent)`, background: `color-mix(in srgb, ${meta.color} 7.8431%, transparent)` }}>
                         {meta.label}
                       </span>
                       <div style={{ flex: 1 }} />
@@ -451,7 +451,7 @@ export function ChannelsTab({ config, pipelineId }: { config: AgentConfig; pipel
                         type="button"
                         className="btn-ghost"
                         aria-label="Delete template"
-                        style={{ fontSize: "0.7rem", padding: "0.1rem 0.35rem", color: "#F43F5E" }}
+                        style={{ fontSize: "0.7rem", padding: "0.1rem 0.35rem", color: "var(--rose-500)" }}
                         onClick={() => writeTemplates(cfg.smsTemplates.filter((x) => x.id !== t.id))}
                       >
                         🗑
@@ -542,7 +542,7 @@ export function ChannelsTab({ config, pipelineId }: { config: AgentConfig; pipel
                   type="button"
                   aria-label={`Remove keyword ${k}`}
                   onClick={() => set({ optOut: { ...cfg.optOut, keywords: cfg.optOut.keywords.filter((x) => x !== k) } })}
-                  style={{ background: "none", border: "none", color: "#F43F5E", cursor: "pointer", padding: 0, fontSize: "0.7rem", lineHeight: 1 }}
+                  style={{ background: "none", border: "none", color: "var(--rose-500)", cursor: "pointer", padding: 0, fontSize: "0.7rem", lineHeight: 1 }}
                 >
                   ✕
                 </button>
@@ -759,7 +759,7 @@ export function ChannelsTab({ config, pipelineId }: { config: AgentConfig; pipel
             Record calls (off by default)
           </label>
           {cfg.voiceSetup.recordingEnabled ? (
-            <div style={{ border: "1px solid rgba(245,158,11,0.4)", background: "rgba(245,158,11,0.07)", borderRadius: "var(--radius-md)", padding: "0.45rem 0.55rem", marginTop: "0.35rem" }}>
+            <div style={{ border: "1px solid color-mix(in srgb, var(--amber-500) 40%, transparent)", background: "color-mix(in srgb, var(--amber-500) 7%, transparent)", borderRadius: "var(--radius-md)", padding: "0.45rem 0.55rem", marginTop: "0.35rem" }}>
               <textarea
                 id="channel-voice-recording-notice"
                 className="input"
@@ -791,8 +791,8 @@ export function ChannelsTab({ config, pipelineId }: { config: AgentConfig; pipel
             Test call (§7.2.4)
           </SubHead>
           {callTest ? (
-            <div id="channel-voice-test-result" style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.45rem 0.55rem", background: "rgba(0,0,0,0.15)", marginBottom: "0.4rem" }}>
-              <div style={{ fontSize: "0.64rem", color: callTest.p95 < 1000 ? "#10B981" : "#F59E0B", fontWeight: 700, marginBottom: "0.3rem" }}>
+            <div id="channel-voice-test-result" style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.45rem 0.55rem", background: "color-mix(in srgb, var(--black) 15%, transparent)", marginBottom: "0.4rem" }}>
+              <div style={{ fontSize: "0.64rem", color: callTest.p95 < 1000 ? "var(--emerald-500)" : "var(--amber-500)", fontWeight: 700, marginBottom: "0.3rem" }}>
                 p95 turn latency {callTest.p95} ms {callTest.p95 < 1000 ? "✓ under the 1 s target" : "— over the 1 s target"}
               </div>
               {callTest.transcript.map((t, i) => (
@@ -803,7 +803,7 @@ export function ChannelsTab({ config, pipelineId }: { config: AgentConfig; pipel
               ))}
             </div>
           ) : null}
-          {receipts.voice ? <div style={{ fontSize: "0.64rem", color: "#10B981", marginBottom: "0.4rem" }}>✓ {receipts.voice}</div> : null}
+          {receipts.voice ? <div style={{ fontSize: "0.64rem", color: "var(--emerald-500)", marginBottom: "0.4rem" }}>✓ {receipts.voice}</div> : null}
 
           {/* §7.2.5 — calling window + DND scrubbing */}
           <SubHead>Calling window &amp; DND scrubbing (§7.2.5)</SubHead>
@@ -862,7 +862,7 @@ export function ChannelsTab({ config, pipelineId }: { config: AgentConfig; pipel
           {dndResult ? (
             <div
               id="channel-voice-dnd-result"
-              style={{ fontSize: "0.66rem", marginTop: "0.3rem", color: dndResult.blocked ? "#10B981" : "#F59E0B" }}
+              style={{ fontSize: "0.66rem", marginTop: "0.3rem", color: dndResult.blocked ? "var(--emerald-500)" : "var(--amber-500)" }}
             >
               {dndResult.blocked ? "✓ " : "· "}
               {dndResult.number} — {dndResult.blocked ? `blocked by ${dndResult.source}, call suppressed` : `not on ${dndResult.source}`}

@@ -1,14 +1,16 @@
 // Marketing API launch adapter tests — request validation (untrusted client input),
 // safe-by-default payloads (everything created PAUSED) and budget unit conversion.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildAdPayload,
   buildAdSetPayload,
   buildCampaignPayload,
   buildCreativePayload,
   buildSpecs,
+  createMetaLaunch,
   sanitizeLaunchRequest,
+  uploadAdImage,
 } from "../ads";
 
 const validBody = {
@@ -93,10 +95,50 @@ describe("payload builders", () => {
     expect(ad.creative).toContain("cr-1");
   });
 
+  it("sets advantage_audience explicitly and puts page_id in the creative", () => {
+    expect(buildAdSetPayload(spec, "cid-1").targeting).toMatchObject({ targeting_automation: { advantage_audience: 0 } });
+    const creative = buildCreativePayload({ ...spec, pageId: "p-1" }) as { object_story_spec: { page_id?: string } };
+    expect(creative.object_story_spec.page_id).toBe("p-1");
+  });
+
   it("clamps age targeting into platform limits", () => {
     const weird = buildSpecs({ ...request, ageRange: [5, 99] as [number, number] }, ["act_123"])[0];
     const targeting = weird.targeting as { age_min: number; age_max: number };
     expect(targeting.age_min).toBe(13);
     expect(targeting.age_max).toBe(65);
+  });
+});
+
+describe("ad image (Claude AI Employee creative)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("accepts a base64 image, rejects junk or oversized images", () => {
+    const ok = sanitizeLaunchRequest({ ...validBody, imageBase64: "iVBORw0KGgo=" });
+    expect(ok.ok && ok.request.imageBase64).toBe("iVBORw0KGgo=");
+    expect(sanitizeLaunchRequest({ ...validBody, imageBase64: "data:image/png;base64,AAA" }).ok).toBe(false);
+    expect(sanitizeLaunchRequest({ ...validBody, imageBase64: "A".repeat(3_000_001) }).ok).toBe(false);
+  });
+
+  it("uploads the picture first, then creates campaign, ad set, creative (with the hash) and ad", async () => {
+    const calls: Array<{ url: string; body: string }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), body: String(init?.body ?? "") });
+      if (String(url).includes("/adimages")) return new Response(JSON.stringify({ images: { bytes: { hash: "HASH1" } } }), { status: 200 });
+      return new Response(JSON.stringify({ id: `id${calls.length}` }), { status: 200 });
+    }));
+    const parsed = sanitizeLaunchRequest({ ...validBody, imageBase64: "iVBORw0KGgo=" });
+    if (!parsed.ok) throw new Error("setup");
+    await createMetaLaunch("tok", buildSpecs(parsed.request, ["act_123"])[0]);
+    expect(calls[0].url).toContain("/act_123/adimages");
+    expect(new URLSearchParams(calls[0].body).get("bytes")).toBe("iVBORw0KGgo=");
+    expect(calls.find((c) => c.url.includes("/adcreatives"))!.body).toContain("HASH1");
+    expect(calls.length).toBe(5);
+  });
+
+  it("a failed upload stops the launch before anything is created", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: { message: "bad image", code: 100 } }), { status: 400 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(uploadAdImage("tok", "act_1", "AAAA")).rejects.toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

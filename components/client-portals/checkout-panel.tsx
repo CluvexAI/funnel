@@ -10,19 +10,7 @@ import { IMAGE_ACCEPT, uploadMedia } from "@/components/builder/media";
 import { toast } from "@/components/pipeline/ui";
 import type { CheckoutSettings } from "@/lib/client-portals/types";
 
-export const DEFAULT_CHECKOUT: CheckoutSettings = {
-  fulfillment: "delivery",
-  questions: [],
-  gstEnabled: false,
-  gstPercent: 18,
-  extraCharges: [],
-  paymentQrUrl: "",
-  paymentNote: "Scan to pay, then send a screenshot on WhatsApp to confirm",
-  autoInvoice: true,
-  invoiceMethods: { upi: false, phonepe: false, bank: false, cod: false },
-  invoiceNote: "Thanks for your order! Please pay within 24 hours.",
-  showMap: false,
-};
+export { DEFAULT_CHECKOUT } from "@/lib/client-portals/defaults-shared";
 
 const C = {
   text: "#F1F5F9",

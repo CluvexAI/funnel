@@ -1,10 +1,10 @@
 // Client Portals — notifications (CP-10, §13). Email + WhatsApp with the access code
-// always in a **separate message** from the links (§9). Providers are simulated behind
-// this adapter — swap `deliver()` for SES/SendGrid and the Cloud API without touching
-// the routes. Every message lands in notification_log with delivery status.
+// always in a **separate message** from the links (§9). Email is sent through InsForge when
+// configured (flushEmailNotifications); WhatsApp and in-app are still simulated in `deliver()`. Every message lands in notification_log with delivery status.
 
+import { emailConfigured, MAX_EMAIL_ATTEMPTS, sendEmail, type EmailSender } from "@/lib/mail/send";
 import { randomToken } from "./crypto";
-import { mutatePortalsDb, portalLinks, uid } from "./store";
+import { getPortalsDb, mutatePortalsDb, portalLinks, uid } from "./store";
 import type { ClientPortal, NotificationChannel, NotificationLogEntry, PortalsDb } from "./types";
 
 export const RESEND_RATE_LIMIT = 5;
@@ -154,12 +154,19 @@ function deliver(entry: NotificationLogEntry): DeliveryResult {
   return { ok: true, providerMessageId: `${prefix}-${randomToken(8)}`, error: null };
 }
 
-/** Move queued messages through the provider (called after commits and lazily by routes). */
+/**
+ * Move queued messages through the provider (called after commits and lazily by routes).
+ * Email goes out through InsForge when it is configured: those entries stay queued here and are sent by
+ * `flushEmailNotifications` (started in the background now, retried by the cron tick). WhatsApp and in-app
+ * messages are still simulated; with email unconfigured (local dev, tests) email is simulated as before.
+ */
 export function flushNotificationQueue(now: number = Date.now()): number {
   let sent = 0;
+  let emailPending = false;
   mutatePortalsDb((db) => {
     for (const entry of db.notifications) {
       if (entry.status !== "queued") continue;
+      if (entry.channel === "email" && emailConfigured()) { emailPending = true; continue; }
       const result = deliver(entry);
       entry.status = result.ok ? "delivered" : "failed";
       entry.providerMessageId = result.providerMessageId;
@@ -168,7 +175,36 @@ export function flushNotificationQueue(now: number = Date.now()): number {
       sent++;
     }
   });
+  if (emailPending) void flushEmailNotifications(sendEmail, now).catch(() => { /* retried by the cron tick */ });
   return sent;
+}
+
+const emailSending = ((globalThis as { __portalEmailSending?: Set<string> }).__portalEmailSending ??= new Set<string>());
+
+/** Sends queued portal emails for real. A failure keeps the entry queued for retry until the attempt limit. */
+export async function flushEmailNotifications(send: EmailSender = sendEmail, now: number = Date.now()): Promise<{ sent: number; failed: number }> {
+  const todo = getPortalsDb().notifications
+    .filter((n) => n.status === "queued" && n.channel === "email" && !emailSending.has(n.id))
+    .map((n) => ({ id: n.id, to: n.recipient, subject: n.subject, body: n.body }));
+  for (const t of todo) emailSending.add(t.id);
+  const results: { id: string; r: Awaited<ReturnType<EmailSender>> }[] = [];
+  try {
+    for (const t of todo) results.push({ id: t.id, r: await send({ to: t.to, subject: t.subject, text: t.body }) });
+  } finally {
+    if (results.length) {
+      mutatePortalsDb((db) => {
+        for (const { id, r } of results) {
+          const n = db.notifications.find((x) => x.id === id);
+          if (!n) continue;
+          n.attempts = (n.attempts ?? 0) + 1;
+          if (r.ok) { n.status = "delivered"; n.providerMessageId = r.id ?? "insforge-email"; n.error = null; n.deliveredAt = now; }
+          else { n.error = r.error; if (n.attempts >= MAX_EMAIL_ATTEMPTS) n.status = "failed"; }
+        }
+      });
+    }
+    for (const t of todo) emailSending.delete(t.id);
+  }
+  return { sent: results.filter((x) => x.r.ok).length, failed: results.filter((x) => !x.r.ok).length };
 }
 
 /** Resend is rate limited (5 resends per portal per hour) and always re-queues fresh messages. */

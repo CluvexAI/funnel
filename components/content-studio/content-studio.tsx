@@ -18,12 +18,14 @@ import { ConnectionsView } from "./connections";
 import { BrandProfileView } from "./brand-profile";
 import { AnalyticsView } from "./analytics-view";
 import { SettingsView } from "./settings-view";
+import { VideoStudio } from "./video-studio";
 
 const SECTIONS = [
   "Calendar",
   "Ideas Inbox",
   "Drafts & Approvals",
   "Publishing Queue",
+  "Video Studio",
   "Connections",
   "Brand Profile",
   "Analytics",
@@ -120,7 +122,7 @@ export function ContentStudio({
   const pausedAll = snapshot?.settings.pausedAll ?? false;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+    <div className="cs-light" style={{ display: "flex", flexDirection: "column", gap: "1rem", color: "var(--text-primary)" }}>
       {/* Header */}
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
         <div>
@@ -158,8 +160,8 @@ export function ContentStudio({
         <div
           className="card"
           style={{
-            borderColor: "rgba(239,68,68,0.5)",
-            background: "rgba(239,68,68,0.08)",
+            borderColor: "color-mix(in srgb, var(--red-500) 50%, transparent)",
+            background: "color-mix(in srgb, var(--red-500) 8%, transparent)",
             padding: "0.7rem 1rem",
             fontSize: "0.82rem",
           }}
@@ -171,7 +173,7 @@ export function ContentStudio({
       )}
 
       {error && (
-        <div className="card" style={{ borderColor: "rgba(239,68,68,0.5)", padding: "0.7rem 1rem", fontSize: "0.82rem" }}>
+        <div className="card" style={{ borderColor: "color-mix(in srgb, var(--red-500) 50%, transparent)", padding: "0.7rem 1rem", fontSize: "0.82rem" }}>
           {error}{" "}
           <button className="btn-ghost" style={{ padding: "0.2rem 0.6rem" }} onClick={refresh}>
             Retry
@@ -203,6 +205,7 @@ export function ContentStudio({
             <DraftsView portalId={portalId} snapshot={snapshot} businessName={businessName} refresh={refresh} withBusy={withBusy} />
           )}
           {section === "Publishing Queue" && <QueueView portalId={portalId} snapshot={snapshot} refresh={refresh} />}
+          {section === "Video Studio" && <VideoStudio portalId={portalId} snapshot={snapshot} refresh={refresh} />}
           {section === "Connections" && <ConnectionsView portalId={portalId} snapshot={snapshot} refresh={refresh} />}
           {section === "Brand Profile" && <BrandProfileView portalId={portalId} snapshot={snapshot} refresh={refresh} />}
           {section === "Analytics" && <AnalyticsView snapshot={snapshot} />}

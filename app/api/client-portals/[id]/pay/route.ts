@@ -13,12 +13,13 @@ export async function POST(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
+  const actorUserId = await currentUserId();
   await connection();
   const { id } = await params;
   const now = Date.now();
   let result!: ReturnType<typeof payPortal>;
   mutatePortalsDb((db) => {
-    result = payPortal(db, id, currentUserId(), now);
+    result = payPortal(db, id, actorUserId, now);
   });
   if (!result.ok) return jsonError(result.error, "pay_failed", 400);
   flushNotificationQueue(Date.now());

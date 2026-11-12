@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { APPS, appByKey, buildNavGroups, isOpenable, isUnlocked, NAV } from "../registry";
+
+const none = { leads: 0, audits: 0 };
+const flat = (facts: { leads: number; audits: number }) => buildNavGroups(facts).flatMap((g) => g.items.map((i) => i.label));
+
+describe("registry", () => {
+  it("has unique keys, ids and hrefs", () => {
+    for (const field of ["key", "id"] as const) expect(new Set(APPS.map((a) => a[field])).size).toBe(APPS.length);
+    const hrefs = APPS.map((a) => a.href).filter(Boolean);
+    expect(new Set(hrefs).size).toBe(hrefs.length);
+  });
+
+  it("every sidebar entry points at a real app or route", () => {
+    for (const n of NAV) {
+      if (n.appKey) expect(appByKey(n.appKey), n.label).toBeDefined();
+      else expect(n.href, n.label).toMatch(/^\//);
+    }
+  });
+
+  it("the six former dead-ends are real top-level routes", () => {
+    const routes: Record<string, string> = {
+      "link-in-bio": "/link-in-bio", "digital-products": "/digital-products", "lead-finder": "/lead-finder",
+      "ai-audit": "/ai-audit", "sales-pipeline": "/sales-pipeline", "record-sale": "/record-sale",
+    };
+    for (const [key, href] of Object.entries(routes)) expect(appByKey(key)?.href).toBe(href);
+  });
+});
+
+describe("unlock chain and sidebar", () => {
+  it("shows only unlocked tools; locked agency tools stay hidden", () => {
+    const labels = flat(none);
+    expect(labels).toEqual(expect.arrayContaining(["Lead Finder", "Link in Bio", "Digital Products", "Pipeline CRM", "Client Portals"]));
+    for (const hidden of ["AI Audit", "Sales Pipeline", "Record Sale"]) expect(labels).not.toContain(hidden);
+  });
+
+  it("one lead unlocks AI Audit, Sales Pipeline and Record Sale", () => {
+    const labels = flat({ leads: 1, audits: 0 });
+    for (const shown of ["AI Audit", "Sales Pipeline", "Record Sale"]) expect(labels).toContain(shown);
+  });
+
+  it("Outreach unlocks after an audit but has no page, so it never appears in the sidebar", () => {
+    const outreach = appByKey("outreach")!;
+    expect(isUnlocked(outreach, { leads: 1, audits: 1 })).toBe(true);
+    expect(isOpenable(outreach, { leads: 1, audits: 1 })).toBe(false);
+    expect(flat({ leads: 5, audits: 5 })).not.toContain("Outreach");
+  });
+
+  it("every sidebar link resolves to an href and no group is empty", () => {
+    for (const g of buildNavGroups({ leads: 9, audits: 9 })) {
+      expect(g.items.length).toBeGreaterThan(0);
+      for (const i of g.items) expect(i.href).toMatch(/^\//);
+    }
+  });
+});

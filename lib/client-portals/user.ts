@@ -1,16 +1,21 @@
-// Client Portals — the signed-in agency. No auth layer exists yet (same as the
-// Facebook/Google modules); wire this to the real session/user once auth lands.
-// Never trusted from the client.
+// Client Portals — the signed-in agency user, read from the session cookie (lib/auth/actor.ts).
+// Never trusted from the client. Before the first admin exists (development only) it falls back to the demo ids.
 
-export const DEMO_AGENCY_ID = "agency_demo";
-export const DEMO_USER_ID = "u_admin";
-/** Permission gate for the code reveal control (CP-4). */
-export const DEMO_CAN_REVEAL_CODE = true;
+import { LEGACY_AGENCY_ID, LEGACY_USER_ID, currentActor } from "@/lib/auth/actor";
 
-export function currentAgencyId(): string {
-  return DEMO_AGENCY_ID;
+export const DEMO_AGENCY_ID = LEGACY_AGENCY_ID;
+export const DEMO_USER_ID = LEGACY_USER_ID;
+
+export async function currentAgencyId(): Promise<string> {
+  return (await currentActor()).agencyId;
 }
 
-export function currentUserId(): string {
-  return DEMO_USER_ID;
+export async function currentUserId(): Promise<string> {
+  return (await currentActor()).userId;
+}
+
+/** Permission gate for the access-code reveal control (CP-4): admins and resellers, never client accounts. */
+export async function canRevealCode(): Promise<boolean> {
+  const a = await currentActor();
+  return a.kind === "admin" || a.kind === "reseller";
 }

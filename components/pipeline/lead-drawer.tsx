@@ -102,7 +102,7 @@ export function LeadDrawer({
     <>
       <div
         onClick={onClose}
-        style={{ position: "fixed", inset: 0, zIndex: 700, background: "rgba(0,0,0,0.55)", backdropFilter: "blur(3px)" }}
+        style={{ position: "fixed", inset: 0, zIndex: 700, background: "color-mix(in srgb, var(--black) 55%, transparent)", backdropFilter: "blur(3px)" }}
       />
       <aside
         id="lead-drawer"
@@ -119,7 +119,7 @@ export function LeadDrawer({
           zIndex: 800,
           background: "var(--bg-panel)",
           borderLeft: "1px solid var(--border)",
-          boxShadow: "-20px 0 60px rgba(0,0,0,0.5)",
+          boxShadow: "-20px 0 60px color-mix(in srgb, var(--black) 50%, transparent)",
           display: "flex",
           flexDirection: "column",
         }}
@@ -354,10 +354,10 @@ export function LeadDrawer({
 
 function VerificationSelect({ lead }: { lead: CrmLead }) {
   const meta: Record<VerificationStatus, { label: string; color: string }> = {
-    unverified: { label: "Unverified", color: "#94A3B8" },
-    verified: { label: "Verified", color: "#22C55E" },
-    invalid: { label: "Invalid", color: "#F43F5E" },
-    wrong_person: { label: "Wrong person", color: "#F59E0B" },
+    unverified: { label: "Unverified", color: "var(--slate-400)" },
+    verified: { label: "Verified", color: "var(--green-500)" },
+    invalid: { label: "Invalid", color: "var(--rose-500)" },
+    wrong_person: { label: "Wrong person", color: "var(--amber-500)" },
   };
   const m = meta[lead.verificationStatus];
   return (
@@ -372,7 +372,7 @@ function VerificationSelect({ lead }: { lead: CrmLead }) {
         fontSize: "0.68rem",
         fontWeight: 700,
         color: m.color,
-        border: `1px solid ${m.color}55`,
+        border: `1px solid color-mix(in srgb, ${m.color} 33.3333%, transparent)`,
       }}
       title="Verification status"
     >
@@ -423,7 +423,7 @@ function InfoTab({
       {/* stage info */}
       <Section title="Stage">
         <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontSize: "0.78rem", color: "var(--text-primary)", fontWeight: 700 }}>
-          <StageDot color={lane?.color ?? "#666"} />
+          <StageDot color={lane?.color ?? "var(--c-666666)"} />
           {lane?.name ?? "—"}
         </div>
         {lead.lostReason ? <KV k="Lost reason" v={lead.lostReason} /> : null}
@@ -439,7 +439,7 @@ function InfoTab({
           {(["sms", "call", "email"] as Channel[]).map((ch) => {
             const st = consentOf(lead.id, ch);
             const suppressed = isSuppressed(db, ch, lead);
-            const color = st === "granted" ? "#22C55E" : st === "withdrawn" ? "#F43F5E" : "#94A3B8";
+            const color = st === "granted" ? "var(--green-500)" : st === "withdrawn" ? "var(--rose-500)" : "var(--slate-400)";
             const recs = db.consentRecords.filter((r) => r.leadId === lead.id && r.channel === ch).sort((a, b) => a.at - b.at);
             const rec = recs[recs.length - 1];
             return (
@@ -448,8 +448,8 @@ function InfoTab({
                 style={{
                   flex: 1,
                   minWidth: 110,
-                  border: `1px solid ${color}44`,
-                  background: `${color}10`,
+                  border: `1px solid color-mix(in srgb, ${color} 26.6667%, transparent)`,
+                  background: `color-mix(in srgb, ${color} 6.2745%, transparent)`,
                   borderRadius: "var(--radius-md)",
                   padding: "0.5rem",
                 }}
@@ -487,7 +487,7 @@ function InfoTab({
                     style={{
                       fontSize: "0.64rem",
                       padding: "0.2rem 0.4rem",
-                      color: "#F43F5E",
+                      color: "var(--rose-500)",
                       opacity: canGrant ? 1 : 0.5,
                       cursor: canGrant ? "pointer" : "not-allowed",
                     }}
@@ -517,7 +517,7 @@ function InfoTab({
               type="button"
               className="btn-ghost"
               id="simulate-optout"
-              style={{ fontSize: "0.68rem", padding: "0.25rem 0.55rem", color: "#F43F5E", border: "1px dashed rgba(244,63,94,0.45)" }}
+              style={{ fontSize: "0.68rem", padding: "0.25rem 0.55rem", color: "var(--rose-500)", border: "1px dashed color-mix(in srgb, var(--rose-500) 45%, transparent)" }}
               onClick={() => {
                 const res = handleOptOut(lead.id, "STOP", "sms");
                 if (!res.ok) toast(res.error ?? "Keyword not tracked", "warn");
@@ -619,7 +619,7 @@ function InfoTab({
                   padding: "0.2rem 0.5rem",
                   borderRadius: "var(--radius-pill)",
                   border: `1px solid ${on ? t.color : "var(--border)"}`,
-                  background: on ? `${t.color}22` : "transparent",
+                  background: on ? `color-mix(in srgb, ${t.color} 13.3333%, transparent)` : "transparent",
                   color: on ? t.color : "var(--text-muted)",
                   cursor: "pointer",
                 }}
@@ -635,7 +635,7 @@ function InfoTab({
             onClick={() => {
               const name = window.prompt("Tag name?");
               if (!name?.trim()) return;
-              const id = ensureTag(name.trim(), "#6366F1");
+              const id = ensureTag(name.trim(), "var(--indigo-500)");
               toggleTagOnLead(lead.id, id);
             }}
           >
@@ -651,7 +651,7 @@ function InfoTab({
             type="button"
             className="btn-ghost"
             id="drawer-delete"
-            style={{ fontSize: "0.72rem", color: "#F43F5E" }}
+            style={{ fontSize: "0.72rem", color: "var(--rose-500)" }}
             onClick={async () => {
               const ok = await confirmDialog(`Delete ${lead.name}? Notes, tasks and history are removed.`, {
                 title: "Delete lead",
@@ -669,7 +669,7 @@ function InfoTab({
             type="button"
             className="btn-ghost"
             id="drawer-anonymize"
-            style={{ fontSize: "0.72rem", color: "#F59E0B" }}
+            style={{ fontSize: "0.72rem", color: "var(--amber-500)" }}
             onClick={async () => {
               const ok = await confirmDialog(
                 `Anonymize ${lead.name}? PII is erased; a suppression hash keeps them uncontactable.`,
@@ -759,7 +759,7 @@ function AgentStateSection({
     <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
         <StatusDot
-          color={lead.doNotContact || lead.agentPaused ? "#F59E0B" : lead.agentRunStatus === "scheduled" ? "#10B981" : "#6B7280"}
+          color={lead.doNotContact || lead.agentPaused ? "var(--amber-500)" : lead.agentRunStatus === "scheduled" ? "var(--emerald-500)" : "var(--gray-500)"}
           label={
             lead.doNotContact
               ? "DNC"
@@ -783,8 +783,8 @@ function AgentStateSection({
             display: "flex",
             gap: "0.4rem",
             alignItems: "center",
-            border: "1px solid rgba(245,158,11,0.4)",
-            background: "rgba(245,158,11,0.08)",
+            border: "1px solid color-mix(in srgb, var(--amber-500) 40%, transparent)",
+            background: "color-mix(in srgb, var(--amber-500) 8%, transparent)",
             borderRadius: "var(--radius-md)",
             padding: "0.45rem 0.6rem",
             flexWrap: "wrap",
@@ -807,7 +807,7 @@ function AgentStateSection({
           ) : null}
         </div>
       ) : (
-        <div style={{ fontSize: "0.72rem", color: "#10B981", fontWeight: 700 }}>✓ Active — following the playbook cadence</div>
+        <div style={{ fontSize: "0.72rem", color: "var(--emerald-500)", fontWeight: 700 }}>✓ Active — following the playbook cadence</div>
       )}
 
       {/* §9.2 — precheck chips (failing ones are clickable) */}
@@ -834,9 +834,9 @@ function AgentStateSection({
               fontWeight: 700,
               padding: "0.2rem 0.5rem",
               borderRadius: "var(--radius-pill)",
-              border: `1px solid ${chip.ok ? "rgba(34,197,94,0.45)" : "rgba(244,63,94,0.5)"}`,
-              background: chip.ok ? "rgba(34,197,94,0.1)" : "rgba(244,63,94,0.1)",
-              color: chip.ok ? "#22C55E" : "#F43F5E",
+              border: `1px solid ${chip.ok ? "color-mix(in srgb, var(--green-500) 45%, transparent)" : "color-mix(in srgb, var(--rose-500) 50%, transparent)"}`,
+              background: chip.ok ? "color-mix(in srgb, var(--green-500) 10%, transparent)" : "color-mix(in srgb, var(--rose-500) 10%, transparent)",
+              color: chip.ok ? "var(--green-500)" : "var(--rose-500)",
               cursor: !chip.ok && chip.action ? "pointer" : "default",
             }}
           >
@@ -848,7 +848,7 @@ function AgentStateSection({
 
       {/* §9.5 — compliance-safe wording (never suggests contacting "at your own risk") */}
       {nextChannel && nextConsent !== "granted" && !lead.doNotContact ? (
-        <div style={{ fontSize: "0.7rem", color: "#F59E0B", lineHeight: 1.5 }}>
+        <div style={{ fontSize: "0.7rem", color: "var(--amber-500)", lineHeight: 1.5 }}>
           {nextChannel === "call"
             ? "No call consent on record — the agent will not call this lead. Record consent with evidence, or contact the lead through a channel you have consent for."
             : `No ${CHANNEL_LABEL[nextChannel]} consent on record — the agent will not contact this lead on ${CHANNEL_LABEL[nextChannel]}. Record consent with evidence, or contact the lead through a channel you have consent for.`}
@@ -1017,7 +1017,7 @@ function ClearDncDialog({ lead, onClose }: { lead: CrmLead; onClose: () => void 
     >
       <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
         {!isAdmin ? (
-          <div style={{ fontSize: "0.74rem", color: "#F43F5E", fontWeight: 700 }}>
+          <div style={{ fontSize: "0.74rem", color: "var(--rose-500)", fontWeight: 700 }}>
             Your role ({user.role}) cannot clear do-not-contact — an owner or admin must do this.
           </div>
         ) : null}
@@ -1192,7 +1192,7 @@ function TimelineTab({ lead }: { lead: CrmLead }) {
                 padding: "0.5rem 0.6rem",
                 border: "1px solid var(--border)",
                 borderRadius: "var(--radius-md)",
-                background: item.kind === "agent" ? "rgba(99,102,241,0.06)" : "var(--bg-elevated)",
+                background: item.kind === "agent" ? "color-mix(in srgb, var(--indigo-500) 6%, transparent)" : "var(--bg-elevated)",
               }}
             >
               <span style={{ fontSize: "0.85rem", lineHeight: 1.4 }}>{KIND_ICON[item.kind]}</span>
@@ -1295,7 +1295,7 @@ function NotesTab({ leadId, notes }: { leadId: string; notes: ReturnType<typeof 
                 <button
                   type="button"
                   className="btn-ghost"
-                  style={{ fontSize: "0.62rem", padding: "0.15rem 0.35rem", color: "#F43F5E" }}
+                  style={{ fontSize: "0.62rem", padding: "0.15rem 0.35rem", color: "var(--rose-500)" }}
                   onClick={async () => {
                     const ok = await confirmDialog("Delete this note?", {
                       title: "Delete note",
@@ -1404,7 +1404,7 @@ function TasksTab({ leadId, tasks }: { leadId: string; tasks: ReturnType<typeof 
                   display: "flex",
                   alignItems: "flex-start",
                   gap: "0.5rem",
-                  border: `1px solid ${overdue ? "rgba(244,63,94,0.4)" : "var(--border)"}`,
+                  border: `1px solid ${overdue ? "color-mix(in srgb, var(--rose-500) 40%, transparent)" : "var(--border)"}`,
                   borderRadius: "var(--radius-md)",
                   padding: "0.5rem 0.6rem",
                   background: "var(--bg-elevated)",
@@ -1422,7 +1422,7 @@ function TasksTab({ leadId, tasks }: { leadId: string; tasks: ReturnType<typeof 
                   <div style={{ fontSize: "0.76rem", fontWeight: 600, color: "var(--text-primary)", textDecoration: t.status === "done" ? "line-through" : "none" }}>
                     {t.title}
                   </div>
-                  <div style={{ fontSize: "0.64rem", color: overdue ? "#F87171" : "var(--text-muted)", marginTop: "0.1rem" }}>
+                  <div style={{ fontSize: "0.64rem", color: overdue ? "var(--red-400)" : "var(--text-muted)", marginTop: "0.1rem" }}>
                     {t.status === "done" ? "Done" : overdue ? `Overdue · due ${timeAgo(t.dueAt)}` : `Due ${timeAgo(t.dueAt)}`} · {t.assigneeName}
                   </div>
                 </div>
@@ -1577,7 +1577,7 @@ function ComposeModal({ lead, channel, onClose }: { lead: CrmLead; channel: Chan
   return (
     <div
       onClick={onClose}
-      style={{ position: "fixed", inset: 0, zIndex: 950, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: "1rem" }}
+      style={{ position: "fixed", inset: 0, zIndex: 950, background: "color-mix(in srgb, var(--black) 60%, transparent)", display: "flex", alignItems: "center", justifyContent: "center", padding: "1rem" }}
     >
       <div onClick={(e) => e.stopPropagation()} className="animate-fade-up" style={{ width: "min(100%, 420px)", background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: "var(--radius-lg)", padding: "1rem" }}>
         <div style={{ fontWeight: 800, fontSize: "0.9rem", color: "var(--text-primary)", marginBottom: "0.2rem" }}>
@@ -1587,7 +1587,7 @@ function ComposeModal({ lead, channel, onClose }: { lead: CrmLead; channel: Chan
           To: {to || "—"} · logged as a manual human message in the timeline
         </div>
         {blocked ? (
-          <div style={{ fontSize: "0.74rem", color: "#F87171", marginBottom: "0.5rem" }}>
+          <div style={{ fontSize: "0.74rem", color: "var(--red-400)", marginBottom: "0.5rem" }}>
             ⚠️ This lead is DNC or suppressed on this channel. Sending would violate their opt-out.
           </div>
         ) : null}

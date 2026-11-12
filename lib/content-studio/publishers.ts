@@ -68,6 +68,10 @@ export interface PlatformPublisher {
 export const IG_DAILY_QUOTA = 50; // per IG account per rolling 24h — verify current cap
 
 const GRAPH = "https://graph.facebook.com/v22.0";
+const IG_LOGIN_GRAPH = "https://graph.instagram.com/v22.0";
+
+/** Instagram connections made with "Log in with Instagram" use graph.instagram.com; Page-linked ones use graph.facebook.com. */
+const igGraph = (c: SocialConnection): string => (c.extra?.login === "instagram" ? IG_LOGIN_GRAPH : GRAPH);
 
 function tokenOf(connection: SocialConnection): string {
   try {
@@ -94,7 +98,9 @@ class FacebookPublisher implements PlatformPublisher {
     const pageId = input.connection.externalId;
     const caption = input.variant.caption;
     const image = input.media.find((m) => m.type === "image");
-    const video = input.media.find((m) => m.type === "video");
+    // A draft can carry both a flyer and a reel: the format decides which one is posted.
+    const wantsVideo = input.variant.format === "video" || input.variant.format === "reel";
+    const video = wantsVideo || !image ? input.media.find((m) => m.type === "video") : undefined;
 
     let path = `/${pageId}/feed`;
     const body: Record<string, string> = { message: caption, access_token: token };
@@ -176,9 +182,10 @@ class InstagramPublisher implements PlatformPublisher {
     const token = tokenOf(input.connection);
     if (!token) throw new PublishError("Instagram token missing — reconnect needed.", "needs_attention", 401);
     const igId = input.connection.externalId;
+    const G = igGraph(input.connection);
     const image = input.media.find((m) => m.type === "image");
     const video = input.media.find((m) => m.type === "video");
-    const isReel = input.variant.format === "reel" || Boolean(video);
+    const isReel = Boolean(video) && (input.variant.format === "reel" || input.variant.format === "video" || !image);
 
     if (!image && !video) {
       throw new PublishError("Instagram requires media.", "fatal", 400);
@@ -193,7 +200,7 @@ class InstagramPublisher implements PlatformPublisher {
     if (isReel && video) containerBody.video_url = mediaUrl(video, input.publicBaseUrl);
     else if (image) containerBody.image_url = mediaUrl(image, input.publicBaseUrl);
 
-    const createRes = await fetch(`${GRAPH}/${igId}/media`, {
+    const createRes = await fetch(`${G}/${igId}/media`, {
       method: "POST",
       signal: AbortSignal.timeout(30_000),
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -209,7 +216,7 @@ class InstagramPublisher implements PlatformPublisher {
     // 2. Poll container status until FINISHED (video processing can take minutes).
     const deadline = Date.now() + (isReel ? 5 * 60_000 : 60_000);
     while (Date.now() < deadline) {
-      const statusRes = await fetch(`${GRAPH}/${containerId}?fields=status_code&access_token=${encodeURIComponent(token)}`, {
+      const statusRes = await fetch(`${G}/${containerId}?fields=status_code&access_token=${encodeURIComponent(token)}`, {
         signal: AbortSignal.timeout(30_000),
       });
       const status = (await statusRes.json().catch(() => ({}))) as { status_code?: string; error?: { message?: string } };
@@ -225,7 +232,7 @@ class InstagramPublisher implements PlatformPublisher {
     }
 
     // 3. Publish the container.
-    const publishRes = await fetch(`${GRAPH}/${igId}/media_publish`, {
+    const publishRes = await fetch(`${G}/${igId}/media_publish`, {
       method: "POST",
       signal: AbortSignal.timeout(30_000),
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -244,7 +251,8 @@ class InstagramPublisher implements PlatformPublisher {
 
   async deletePost(connection: SocialConnection, externalId: string): Promise<void> {
     const token = tokenOf(connection);
-    const res = await fetch(`${GRAPH}/${externalId}?access_token=${encodeURIComponent(token)}`, {
+    const G = igGraph(connection);
+    const res = await fetch(`${G}/${externalId}?access_token=${encodeURIComponent(token)}`, {
       method: "DELETE",
       signal: AbortSignal.timeout(30_000),
     });
@@ -255,8 +263,9 @@ class InstagramPublisher implements PlatformPublisher {
 
   async fetchMetrics(connection: SocialConnection, externalId: string): Promise<MetricsResult> {
     const token = tokenOf(connection);
+    const G = igGraph(connection);
     const res = await fetch(
-      `${GRAPH}/${externalId}/insights?metric=impressions,reach,engagement,saved,video_views&access_token=${encodeURIComponent(token)}`,
+      `${G}/${externalId}/insights?metric=impressions,reach,engagement,saved,video_views&access_token=${encodeURIComponent(token)}`,
       { signal: AbortSignal.timeout(30_000) },
     );
     if (!res.ok) {
@@ -363,6 +372,92 @@ class GbpPublisher implements PlatformPublisher {
   }
 }
 
+// ─── LinkedIn publisher (personal profile, w_member_social) ─────────────────
+
+const LI_VERSION = "202411";
+
+function liHeaders(token: string, json = true): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token}`,
+    "LinkedIn-Version": LI_VERSION,
+    "X-Restli-Protocol-Version": "2.0.0",
+    ...(json ? { "Content-Type": "application/json" } : {}),
+  };
+}
+
+class LinkedInPublisher implements PlatformPublisher {
+  platform: Platform = "linkedin";
+
+  /** Registers an image upload, sends the bytes, and returns the image URN to attach to the post. */
+  private async uploadImage(token: string, owner: string, url: string): Promise<string> {
+    const init = await fetch("https://api.linkedin.com/rest/images?action=initializeUpload", {
+      method: "POST",
+      signal: AbortSignal.timeout(30_000),
+      headers: liHeaders(token),
+      body: JSON.stringify({ initializeUploadRequest: { owner } }),
+    });
+    const d = (await init.json().catch(() => ({}))) as { value?: { uploadUrl?: string; image?: string }; message?: string };
+    if (!init.ok || !d.value?.uploadUrl || !d.value.image) {
+      const message = d.message || `LinkedIn image upload could not start (HTTP ${init.status})`;
+      throw new PublishError(message, classifyHttpError(init.status, message), init.status);
+    }
+    const src = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+    if (!src.ok) throw new PublishError(`Could not read the image to upload (HTTP ${src.status}).`, "retryable", src.status);
+    const put = await fetch(d.value.uploadUrl, { method: "PUT", signal: AbortSignal.timeout(60_000), headers: { Authorization: `Bearer ${token}` }, body: Buffer.from(await src.arrayBuffer()) });
+    if (!put.ok) throw new PublishError(`LinkedIn image upload failed (HTTP ${put.status})`, classifyHttpError(put.status, ""), put.status);
+    return d.value.image;
+  }
+
+  async publish(input: PublishInput): Promise<PublishResult> {
+    const token = tokenOf(input.connection);
+    if (!token) throw new PublishError("LinkedIn token missing — reconnect needed.", "needs_attention", 401);
+    const v = input.variant;
+    const author = `urn:li:person:${input.connection.externalId}`;
+    const tags = (v.hashtags ?? []).map((h) => (h.startsWith("#") ? h : `#${h}`)).join(" ");
+    const commentary = [v.caption, tags].filter(Boolean).join("\n\n").slice(0, 3000);
+    const image = input.media.find((m) => m.type === "image");
+    const body: Record<string, unknown> = {
+      author,
+      commentary,
+      visibility: "PUBLIC",
+      distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
+      lifecycleState: "PUBLISHED",
+      isReshareDisabledByAuthor: false,
+    };
+    if (image) {
+      const id = await this.uploadImage(token, author, mediaUrl(image, input.publicBaseUrl));
+      body.content = { media: { id, altText: (image.altText || v.extra?.altText || "").slice(0, 300) } };
+    }
+    const res = await fetch("https://api.linkedin.com/rest/posts", {
+      method: "POST",
+      signal: AbortSignal.timeout(30_000),
+      headers: liHeaders(token),
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { message?: string };
+      const message = data.message || `LinkedIn publish failed (HTTP ${res.status})`;
+      throw new PublishError(message, classifyHttpError(res.status, message), res.status);
+    }
+    const urn = res.headers.get("x-restli-id") ?? "";
+    return { externalId: urn, permalink: urn ? `https://www.linkedin.com/feed/update/${urn}` : "https://www.linkedin.com/feed/" };
+  }
+
+  async deletePost(connection: SocialConnection, externalId: string): Promise<void> {
+    const res = await fetch(`https://api.linkedin.com/rest/posts/${encodeURIComponent(externalId)}`, {
+      method: "DELETE",
+      signal: AbortSignal.timeout(30_000),
+      headers: liHeaders(tokenOf(connection), false),
+    });
+    if (!res.ok && res.status !== 404) throw new PublishError(`LinkedIn delete failed (HTTP ${res.status})`, classifyHttpError(res.status, ""), res.status);
+  }
+
+  /** LinkedIn gives no post analytics for personal profiles through this API — report zeros. */
+  async fetchMetrics(): Promise<MetricsResult> {
+    return { reach: 0, impressions: 0, engagement: 0, clicks: 0, videoViews: 0, shares: 0, saves: 0, calls: 0, directionRequests: 0 };
+  }
+}
+
 // ─── Sandbox publisher (default) — deterministic, drill-friendly ────────────
 
 function sandboxSeed(s: string): number {
@@ -421,6 +516,7 @@ const LIVE: Record<Platform, () => PlatformPublisher> = {
   facebook: () => new FacebookPublisher(),
   instagram: () => new InstagramPublisher(),
   gbp: () => new GbpPublisher(),
+  linkedin: () => new LinkedInPublisher(),
 };
 
 /** Live only when explicitly enabled AND the connection carries a token; sandbox otherwise. */
@@ -436,4 +532,4 @@ export function igQuotaExceeded(publishedLast24h: number): boolean {
   return publishedLast24h >= IG_DAILY_QUOTA;
 }
 
-export { FacebookPublisher, InstagramPublisher, GbpPublisher, SandboxPublisher };
+export { FacebookPublisher, InstagramPublisher, GbpPublisher, LinkedInPublisher, SandboxPublisher };

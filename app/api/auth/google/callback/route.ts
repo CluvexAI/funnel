@@ -21,6 +21,8 @@ import {
 } from "@/lib/google/oauth";
 import { getConfig, isRealOAuth } from "@/lib/google/config";
 import { resultPage } from "@/lib/google/result-page";
+import { createGrant } from "@/lib/content-studio/social-grants";
+import { gbpCandidates } from "@/lib/content-studio/social-oauth";
 
 const MAX_CUSTOMERS = 12;
 
@@ -70,12 +72,36 @@ export async function GET(request: NextRequest): Promise<Response> {
     );
   }
 
+  // Content Studio flow: keep the tokens server-side, hand the browser only the location pick list.
+  if (session?.purpose === "social" && session.portalId) {
+    try {
+      const tokens = await exchangeCode(query.code as string, cfg.redirectUri);
+      const me = await fetchUserInfo(tokens.accessToken);
+      const found = await gbpCandidates(tokens.accessToken, tokens.refreshToken, tokens.expiresAt);
+      const { grantId, options } = createGrant(session.portalId, "google", found.candidates);
+      return done(
+        {
+          type: "google-auth-success",
+          social: true,
+          grantId,
+          options,
+          googleUser: { id: me.id, email: me.email, name: me.name },
+          note: found.error ?? (found.candidates.length === 0 ? "No Business Profile locations were found for this Google account." : undefined),
+        },
+        "Google sign-in complete",
+      );
+    } catch (e) {
+      const info = e instanceof GoogleApiError ? e.info : null;
+      return done({ type: "google-auth-error", reason: info?.message ?? "Unexpected error during Google sign-in.", code: info?.permissionLost ? "permission_missing" : "error" }, "Google sign-in failed");
+    }
+  }
+
   try {
     // Owner-portal flow: the start route tagged the session cookie with the portal id
     // (verified there) — the grant is filed under the PORTAL's key so the agency vault
     // grant ("u_admin") is never touched. Otherwise this is the agency flow.
     const isOwnerFlow = session?.identity === "owner" && !!session.portalId;
-    const userId = isOwnerFlow ? ownerUserId(session!.portalId!) : currentUserId();
+    const userId = isOwnerFlow ? ownerUserId(session!.portalId!) : (await currentUserId());
 
     const tokens = await exchangeCode(query.code as string, cfg.redirectUri);
     const me = await fetchUserInfo(tokens.accessToken);
@@ -128,7 +154,7 @@ export async function GET(request: NextRequest): Promise<Response> {
       // Expired or revoked grant — clear the stored token so the client can immediately
       // reopen the popup for a fresh authentication.
       const isOwnerFlow = session?.identity === "owner" && !!session.portalId;
-      deleteToken(isOwnerFlow ? ownerUserId(session!.portalId!) : currentUserId());
+      deleteToken(isOwnerFlow ? ownerUserId(session!.portalId!) : (await currentUserId()));
     }
     return done(
       {

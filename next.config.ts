@@ -6,12 +6,17 @@ const nextConfig: NextConfig = {
   // and covers accordion rows (appearance plan §4.2 #6). Production builds
   // never render it; disabling it in dev stops it overlapping the UI.
   devIndicators: false,
+  // e2e (Playwright) builds into its own folder so it never clobbers a running `next dev`.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   // Dev assets (/_next/*, HMR) are blocked for cross-origin hosts by default,
   // which froze /shop/:slug on its "Loading…" skeleton when opened via the LAN
   // IP from a phone. Hostname-only entries (no scheme/port) per Next.js docs.
   allowedDevOrigins: ["192.168.31.94", "192.168.*.*"],
   experimental: {
     agentFeedback: true,
+    // Bodies that do pass through proxy.ts are buffered up to this size (default 10MB, then silently cut).
+    // Keep it above the 200MB video-upload cap so nothing is ever truncated.
+    proxyClientMaxBodySize: "220mb",
   },
   cacheComponents: true,
   partialPrefetching: true,

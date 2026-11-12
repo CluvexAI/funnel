@@ -134,3 +134,84 @@ export async function uploadMedia(portalId: string, file: File, altText = ""): P
 export function fetchAnalytics(portalId: string): Promise<Record<string, unknown>> {
   return api(`${base(portalId)}/analytics`);
 }
+
+/** Creates (or remakes) the flyer image and/or viral reel for a draft's topic. The reel renders in the background. */
+export function createCreatives(portalId: string, variantId: string, kinds: ("flyer" | "video")[] = ["flyer", "video"]): Promise<{ status: "working" | "ready" | "failed" }> {
+  return api(`${base(portalId)}/variants/${encodeURIComponent(variantId)}/creative`, { method: "POST", body: JSON.stringify({ kinds }) });
+}
+
+export interface GrantOption {
+  kind: "facebook" | "instagram" | "gbp" | "linkedin";
+  id: string;
+  label: string;
+  sub?: string;
+}
+
+/** Connects the accounts picked after a Facebook / Google sign-in popup (tokens never reach the browser). */
+export function redeemGrant(portalId: string, grantId: string, picks: { kind: string; id: string }[]): Promise<{ connected: number }> {
+  return api(`${base(portalId)}/connections/grant`, { method: "POST", body: JSON.stringify({ grantId, picks }) });
+}
+
+export interface PostNowResponse {
+  ok: boolean;
+  state: "published" | "failed" | "retrying" | "blocked";
+  permalink?: string;
+  error?: string;
+  mode: "live" | "sandbox";
+}
+
+/** One-click direct posting of one platform variant. Resolves (does not throw) on a failed post so the UI can show why. */
+export async function publishNow(portalId: string, variantId: string): Promise<PostNowResponse> {
+  const res = await fetch(`${base(portalId)}/variants/${encodeURIComponent(variantId)}/publish-now`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const json = (await res.json().catch(() => ({}))) as Partial<PostNowResponse> & { error?: string };
+  if (res.status === 403) throw new CsApiError(json.error ?? "Not allowed.", "forbidden", 403);
+  return { ok: Boolean(json.ok), state: json.state ?? "failed", permalink: json.permalink, error: json.error, mode: json.mode ?? "sandbox" };
+}
+
+// ── Video Studio (edit uploads, make reels from long videos, AI editor) ──
+export interface EditClip {
+  start: number;
+  end: number;
+  caption?: string;
+}
+export interface EditSpec {
+  clips: EditClip[];
+  aspect: "9:16" | "1:1" | "4:5" | "original";
+  fit: "crop" | "blur";
+  mute?: boolean;
+}
+export interface ReelPlan {
+  title: string;
+  hook?: string;
+  reason?: string;
+  clips: EditClip[];
+}
+export interface PlanVideoResponse {
+  plans: ReelPlan[];
+  provider: "anthropic" | "builtin";
+  note?: string;
+  durationSec: number;
+  scenes: number;
+  framesSeen: number;
+}
+export interface VideoJobView {
+  id: string;
+  state: "running" | "ready" | "failed";
+  message: string;
+  done: number;
+  total: number;
+  mediaId?: string;
+  error?: string;
+}
+
+export function planVideo(portalId: string, body: { mediaId: string; instruction: string; mode: "edit" | "reels"; targetSeconds: number; count: number }): Promise<PlanVideoResponse> {
+  return api(`${base(portalId)}/video`, { method: "POST", body: JSON.stringify({ action: "plan", ...body }) });
+}
+
+export function renderVideo(portalId: string, mediaId: string, spec: EditSpec, title: string): Promise<{ jobId: string }> {
+  return api(`${base(portalId)}/video`, { method: "POST", body: JSON.stringify({ action: "render", mediaId, spec, title }) });
+}
+
+export function videoJob(portalId: string, jobId: string): Promise<{ job: VideoJobView }> {
+  return api(`${base(portalId)}/video?jobId=${encodeURIComponent(jobId)}`);
+}

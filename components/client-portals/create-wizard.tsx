@@ -6,10 +6,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Field, Modal, toast } from "@/components/pipeline/ui";
-import { createPortal, fetchSnapshot, listSnapshots, searchPlaces, type CreatePortalPayload, type SnapshotPublic } from "./api";
+import { fetchCategories, fetchSnapshot, listSnapshots, type CategoryOption, searchPlaces, lookupBusiness, analyzeBusiness, getAnalysisJob, launchPortal, getCreateJob, type AnalysisJobView, type CreatePortalPayload, type SnapshotPublic } from "./api";
 import type { PortalCard } from "@/lib/client-portals/types";
 import type { PlaceSuggestion } from "@/lib/client-portals/places";
 import { slugify } from "@/lib/client-portals/slugs";
+import { LaunchProgress, type LaunchState } from "./launch-progress";
 
 const STEPS = ["Select Snapshot", "Find Address", "Company Details"] as const;
 
@@ -35,16 +36,7 @@ function sampleSuggestions(query: string): PlaceSuggestion[] {
   ).slice(0, 5);
 }
 
-const NICHES = [
-  "Restaurant & Food",
-  "Retail & Shopping",
-  "Beauty & Wellness",
-  "Health & Fitness",
-  "Education & Coaching",
-  "Home Services",
-  "Professional Services",
-  "Other",
-];
+const OTHER = "__other";
 
 const TIMEZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "America/New_York"];
 
@@ -65,6 +57,8 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
   // Address step
   const [manual, setManual] = useState(false);
   const [placeQuery, setPlaceQuery] = useState("");
+  const [hoverPlace, setHoverPlace] = useState<PlaceSuggestion | null>(null);
+  const [mapQuery, setMapQuery] = useState("");
   const [place, setPlace] = useState<PlaceSuggestion | null>(null);
   const [address, setAddress] = useState({ address: "", city: "", state: "", country: "India", zip: "" });
   const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
@@ -76,7 +70,6 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
     lastName: "",
     email: "",
     businessName: "",
-    niche: NICHES[0],
     phone: "",
     website: "",
     timezone: TIMEZONES[0],
@@ -84,9 +77,33 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
     accountType: "business",
     codeDigits: 6,
   });
+  // Business category — preset from the chosen snapshot template, editable. It decides which
+  // Products & Services the AI agent prepares for the portal.
+  const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [category, setCategory] = useState<string>("");
+  const [customType, setCustomType] = useState("");
   const [linkName, setLinkName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [autofill, setAutofill] = useState<"idle" | "loading" | "done" | "none">("idle");
+  const categoryTouched = useRef(false);
+  const [autofillNote, setAutofillNote] = useState("");
+  // The launch sequence: 360° analysis first, then the build.
+  const [launch, setLaunch] = useState<LaunchState | null>(null);
+  // Resolvers the launch sequence waits on (Screen A "continue", Screen B "every step shown").
+  const continueRef = useRef<(() => void) | null>(null);
+  const settledRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    fetchCategories().then((r) => setCategories(r.categories)).catch(() => setCategories([]));
+  }, []);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    const blank = snapshot.id === "snap_blank";
+    setCategory(blank ? "" : snapshot.businessCategory ?? OTHER);
+    setCustomType(blank || snapshot.businessCategory ? "" : snapshot.name);
+  }, [snapshot]);
 
   useEffect(() => {
     let cancelled = false;
@@ -148,6 +165,13 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
     };
   }, [placeQuery]);
 
+  // The map follows what is typed (debounced so the embed doesn't reload on every keystroke).
+  useEffect(() => {
+    const q = placeQuery.trim();
+    const timer = setTimeout(() => setMapQuery(q.length >= 3 ? q : ""), 600);
+    return () => clearTimeout(timer);
+  }, [placeQuery]);
+
   const slugPreview = useMemo(() => slugify(linkName || details.businessName), [linkName, details.businessName]);
 
   function choosePlace(p: PlaceSuggestion) {
@@ -156,6 +180,40 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
     setAddress({ address: p.address, city: p.city, state: p.state, country: p.country, zip: p.zip });
     setDetails((d) => (d.businessName ? d : { ...d, businessName: p.name }));
     setManual(true);
+  }
+
+  // Continue: leaving Find Address pre-fills Company Details from what was picked / typed.
+  function goNext() {
+    if (step === 1) {
+      const typed = placeQuery.trim();
+      // Nothing picked yet: use the top result of the lookup the map is showing (real places only, not the simulated list).
+      const p = place ?? (!manual && placesConfigured && suggestions[0] ? suggestions[0] : null);
+      if (p) {
+        setPlace(p);
+        setAddress({ address: p.address, city: p.city, state: p.state, country: p.country || "India", zip: p.zip });
+      }
+      const name = p?.name || typed;
+      if (name) setDetails((d) => (d.businessName ? d : { ...d, businessName: name }));
+      void autofillFromGoogle([name, p?.address, p?.city].filter(Boolean).join(" ") || typed);
+    }
+    setStep(step + 1);
+  }
+
+  /** After Find Address: look the business up on Google and fill every EMPTY Company Details field (never overwrites typing). */
+  async function autofillFromGoogle(q: string) {
+    if (q.trim().length < 2) return;
+    setAutofill("loading");
+    try {
+      const r = await lookupBusiness(q);
+      setAutofillNote(r.error ?? "");
+      setDetails((d) => ({ ...d, phone: d.phone || r.phone, website: d.website || r.website }));
+      setAddress((a) => ({ address: a.address || r.address, city: a.city || r.city, state: a.state || r.state, country: a.country || "India", zip: a.zip || r.zip }));
+      // Google's category is more accurate than the template's preset — unless the reseller already picked one.
+      if (r.categoryId && !categoryTouched.current) setCategory(r.categoryId);
+      setAutofill(r.found || r.categoryId ? "done" : "none");
+    } catch {
+      setAutofill("none");
+    }
   }
 
   function openGuide(id: string, name: string) {
@@ -170,6 +228,12 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
       setFormError("First name, business name and a client email are required.");
       return;
     }
+    const categoryLabel = categories.find((c) => c.id === category)?.label ?? "";
+    const niche = category === OTHER || !category ? customType.trim() : categoryLabel;
+    if (details.includeSampleData && !niche) {
+      setFormError("Pick the business category (or describe the business type) so the AI agent can prepare its products & services.");
+      return;
+    }
     setSubmitting(true);
     const payload: CreatePortalPayload = {
       snapshotId: snapshot?.id ?? "snap_blank",
@@ -177,7 +241,9 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
       lastName: details.lastName.trim(),
       email: details.email.trim(),
       businessName: details.businessName.trim(),
-      niche: details.niche,
+      niche,
+      ...(category && category !== OTHER ? { category } : {}),
+      ...(snapshot && snapshot.id !== "snap_blank" ? { templateName: snapshot.name } : {}),
       phone: details.phone.trim(),
       website: details.website.trim(),
       timezone: details.timezone,
@@ -193,31 +259,80 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
     };
     if (linkName.trim()) payload.slug = slugPreview;
     try {
-      const res = await createPortal(payload);
+      // 1) 360° analysis as a job — each step appears as the server finishes it. Never blocks the launch.
+      setLaunch({ phase: "analyzing", analysis: null });
+      let analysis: AnalysisJobView | null = null;
+      try {
+        const { jobId } = await analyzeBusiness({ businessName: payload.businessName, city: address.city, niche, ...(category && category !== OTHER ? { category } : {}), idempotencyKey: payload.idempotencyKey });
+        const t0 = Date.now();
+        for (;;) {
+          analysis = (await getAnalysisJob(jobId)).job;
+          setLaunch({ phase: "analyzing", analysis });
+          if (analysis.status === "done" || Date.now() - t0 > 60_000) break;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      } catch {
+        analysis = null;
+      }
+      // Let the reseller read the findings; the screen auto-continues (Pause / Continue now).
+      if (analysis) await new Promise<void>((resolve) => { continueRef.current = resolve; setTimeout(resolve, 45_000); });
+      continueRef.current = null;
+
+      // 2) the real build job — poll its stages.
+      setLaunch({ phase: "building", analysis, build: null });
+      const started = await launchPortal(payload);
+      let build = null as Awaited<ReturnType<typeof getCreateJob>> | null;
+      for (;;) {
+        build = await getCreateJob(started.jobId);
+        setLaunch({ phase: "building", analysis, build: build.job });
+        if (build.job.status !== "running") break;
+        await new Promise((r) => setTimeout(r, 600));
+      }
+      if (build.job.status !== "done" || !build.portal) {
+        throw new Error(build.job.error ?? "The portal could not be built. Nothing was charged.");
+      }
+      await new Promise<void>((resolve) => { settledRef.current = resolve; setTimeout(resolve, 8_000); }); // show every step ticked
+      settledRef.current = null;
+      const portal = build.portal;
       toast(
-        res.billingState === "due"
-          ? `${res.portal.businessName} created — billing is Due (not enough Build Credits).`
-          : `${res.portal.businessName} created — ${res.charged} credits charged.`,
-        res.billingState === "due" ? "warn" : "success",
+        build.job.dueCredits > 0 ? `${portal.businessName} created — ${build.job.dueCredits} credits (billing Due).` : `${portal.businessName} created.`,
+        "success",
       );
-      onCreated(res.portal);
+      onCreated(portal);
+      setLaunch(null);
+      setSubmitting(false);
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : "Creation failed.");
-      idempotencyKey.current = newIdempotencyKey(); // let the user retry with a fresh key
-    } finally {
+      idempotencyKey.current = newIdempotencyKey(); // a retry gets a fresh key
+      setLaunch({ phase: "error", message: e instanceof Error ? e.message : "Creation failed." });
       setSubmitting(false);
     }
   }
 
   return (
+    <>
+    {launch ? (
+      <LaunchProgress
+        state={launch}
+        business={details.businessName.trim()}
+        categoryLabel={categories.find((c) => c.id === category)?.label ?? customType}
+        onContinue={() => continueRef.current?.()}
+        onBuildSettled={() => settledRef.current?.()}
+        onRetry={() => { setLaunch(null); void submit(); }}
+        onClose={() => setLaunch(null)}
+      />
+    ) : null}
     <Modal
       id="create-portal-wizard"
       title={step === 0 ? "Select Snapshot Template" : STEPS[step]}
       subtitle={step === 0 ? undefined : `Step ${step + 1} of 3 · New Client Portal`}
       onClose={onClose}
       width={step === 0 ? 1120 : 640}
+      maxHeight={step === 0 ? "98vh" : undefined}
+      avoidSidebar={step === 0 && !maximized}
       maximizable={step === 0}
-      maximized={maximized}
+      // Maximize only exists on the template gallery (step 1). Steps 2–3 are a compact form —
+      // a leftover "maximized" flag made them full-screen and pushed their content under the sidebar.
+      maximized={step === 0 && maximized}
       onToggleMaximize={() => setMaximized((m) => !m)}
       footer={
         step === 0 ? (
@@ -242,12 +357,12 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
               Back
             </button>
             {step < 2 ? (
-              <button type="button" id="wizard-next" className="btn-primary" onClick={() => setStep(step + 1)}>
+              <button type="button" id="wizard-next" className="btn-primary" onClick={goNext}>
                 Continue
               </button>
             ) : (
               <button type="button" id="wizard-submit" className="btn-primary" disabled={submitting} onClick={submit}>
-                {submitting ? "Creating…" : "Create Client Portal"}
+                {submitting ? (details.includeSampleData ? "Researching your business, then preparing products & services…" : "Creating…") : "Create Client Portal"}
               </button>
             )}
           </>
@@ -272,9 +387,9 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
         <div
           className="snap-gallery"
           style={{
-            background: "#FFFFFF",
+            background: "rgba(255,255,255,0.03)",
             borderRadius: "var(--radius-lg)",
-            border: "1px solid #E5E7EB",
+            border: "1px solid rgba(255,255,255,0.1)",
             padding: "1.15rem 1.25rem 1.35rem",
             // Scrollable gallery — vertical scrollbar at the right edge; the fixed
             // 4-column grid below overflows horizontally on narrow windows, so the
@@ -284,12 +399,13 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
             // padding leave 100vh − 231px in maximized mode, 90vh − 245px otherwise.
             maxHeight: maximized
               ? "calc(100vh - 245px)"
-              : "min(calc(100vh - 335px), calc(90vh - 245px))",
+              : "calc(98vh - 190px)",
             overflow: "auto",
           }}
         >
           {/* Tabs with counts — "Snapshot Templates (123)" per Template.png */}
-          <div style={{ display: "flex", gap: "1.6rem", borderBottom: "1px solid #E2E8F0", marginBottom: "1.15rem" }}>
+          <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", flexWrap: "wrap", gap: "0.6rem 1rem", borderBottom: "1px solid rgba(255,255,255,0.1)", marginBottom: "1rem" }}>
+          <div style={{ display: "flex", gap: "1.6rem" }}>
             {(["system", "mine", "imported"] as const).map((t) => (
               <button
                 key={t}
@@ -303,8 +419,8 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
                   marginBottom: "-1px",
                   fontSize: "0.82rem",
                   fontWeight: tab === t ? 700 : 500,
-                  color: tab === t ? "#2563EB" : "#64748B",
-                  borderBottom: tab === t ? "2px solid #2563EB" : "2px solid transparent",
+                  color: tab === t ? "var(--text-primary)" : "var(--text-muted)",
+                  borderBottom: tab === t ? "2px solid var(--accent)" : "2px solid transparent",
                 }}
               >
                 {t === "system" ? "Snapshot Templates" : t === "mine" ? "My Snapshots" : "Imported Snapshots"} ({counts[t]})
@@ -312,8 +428,8 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
             ))}
           </div>
 
-          {/* Search — right aligned, placeholder "Snapshot name" */}
-          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "1.15rem" }}>
+          {/* Search — right aligned on the tab row, placeholder "Snapshot name" */}
+          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "0.5rem" }}>
             <div style={{ position: "relative", width: 230 }}>
               <svg
                 viewBox="0 0 20 20"
@@ -335,26 +451,27 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
                   width: "100%",
                   padding: "0.55rem 0.75rem 0.55rem 2.1rem",
                   borderRadius: 10,
-                  border: "1px solid #E2E8F0",
-                  background: "#fff",
-                  color: "#334155",
+                  border: "1px solid rgba(255,255,255,0.14)",
+                  background: "rgba(255,255,255,0.05)",
+                  color: "var(--text-primary)",
                   fontSize: "0.8rem",
                 }}
               />
             </div>
+          </div>
           </div>
 
           {/* Template cards — category chip, illustration, label (Template.png) */}
           {/* 4 columns with a roomy minimum (the reference sheet's card width) so the
               grid always overflows horizontally in the dialog — the bottom scrollbar
               is always visible and pans left/right meaningfully. */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(280px, 1fr))", gap: "1.15rem" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: "0.75rem" }}>
             {snapshots === null ? (
               <>
-                <div className="skeleton" style={{ height: 215, borderRadius: 14 }} />
-                <div className="skeleton" style={{ height: 215, borderRadius: 14 }} />
-                <div className="skeleton" style={{ height: 215, borderRadius: 14 }} />
-                <div className="skeleton" style={{ height: 215, borderRadius: 14 }} />
+                <div className="skeleton" style={{ height: 100, borderRadius: 14 }} />
+                <div className="skeleton" style={{ height: 100, borderRadius: 14 }} />
+                <div className="skeleton" style={{ height: 100, borderRadius: 14 }} />
+                <div className="skeleton" style={{ height: 100, borderRadius: 14 }} />
               </>
             ) : (
               snapshots.map((s) => {
@@ -375,15 +492,17 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
                     }}
                     style={{
                       position: "relative",
-                      background: selected ? "#EBF2FF" : "#fff",
-                      border: selected ? "2px solid #2563EB" : "1px solid #E5E7EB",
+                      background: selected ? "rgba(236,72,153,0.14)" : "rgba(255,255,255,0.05)",
+                      border: selected ? "2px solid var(--accent)" : "1px solid rgba(255,255,255,0.12)",
                       borderRadius: 14,
-                      padding: "1.1rem 0.9rem 1rem",
+                      // Compact cards so three full rows are visible before scrolling; width follows the grid.
+                      minHeight: "clamp(80px, calc((100vh - 300px) / 5), 150px)",
+                      padding: "0.55rem 0.7rem 0.5rem",
                       cursor: "pointer",
                       display: "flex",
                       flexDirection: "column",
                       alignItems: "center",
-                      gap: "0.85rem",
+                      gap: "0.4rem",
                       transition: "border-color 0.15s, background 0.15s",
                     }}
                   >
@@ -397,8 +516,8 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
                         fontWeight: 600,
                         padding: "0.22rem 0.6rem",
                         borderRadius: 999,
-                        background: blank ? "#F1F3F6" : "#EAF1FE",
-                        color: blank ? "#4B5563" : "#2563EB",
+                        background: blank ? "rgba(255,255,255,0.12)" : "rgba(236,72,153,0.2)",
+                        color: blank ? "#cbd5e1" : "#f9a8d4",
                         zIndex: 2,
                       }}
                     >
@@ -407,17 +526,23 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
 
                     {/* Thumbnail / icon */}
                     {s.thumbnailUrl ? (
-                      <img src={s.thumbnailUrl} alt="" style={{ width: "100%", height: 132, objectFit: "contain" }} />
+                      <img
+                        src={s.thumbnailUrl}
+                        alt=""
+                        // The artwork is dark line-art on a white PNG. Inverting + rotating the hue back makes it light line-art with the
+                        // original colours; "lighten" then lets the (now black) page colour fall away to the card's own background.
+                        style={{ width: "100%", height: "clamp(36px, calc((100vh - 300px) / 5 - 58px), 88px)", objectFit: "contain", filter: "invert(1) hue-rotate(180deg)", mixBlendMode: "lighten" }}
+                      />
                     ) : (
                       <div
                         style={{
                           width: "100%",
-                          height: 132,
+                          height: "clamp(36px, calc((100vh - 300px) / 5 - 58px), 88px)",
                           borderRadius: 12,
-                          background: selected ? "#DBEAFE" : "#EEF1F5",
+                          background: selected ? "rgba(236,72,153,0.2)" : "rgba(255,255,255,0.07)",
                           display: "grid",
                           placeItems: "center",
-                          fontSize: "2.4rem",
+                          fontSize: "1.9rem",
                           transition: "background 0.15s",
                         }}
                       >
@@ -426,7 +551,7 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
                     )}
 
                     {/* Card name */}
-                    <div style={{ fontSize: "0.8rem", fontWeight: 500, color: "#374151", textAlign: "center" }}>
+                    <div style={{ fontSize: "0.8rem", fontWeight: 500, color: "#e5e7eb", textAlign: "center" }}>
                       {blank ? "Blank snapshot" : s.name}
                     </div>
 
@@ -459,7 +584,7 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
                           display: "flex",
                           alignItems: "center",
                           gap: "0.45rem",
-                          background: "#2563EB",
+                          background: "var(--accent)",
                           color: "#fff",
                           border: "none",
                           borderRadius: 8,
@@ -548,10 +673,20 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
                   className="btn-ghost"
                   style={{ width: "100%", justifyContent: "flex-start", fontSize: "0.75rem", padding: "0.5rem 0.65rem" }}
                   onClick={() => choosePlace(p)}
+                  onMouseEnter={() => setHoverPlace(p)}
+                  onMouseLeave={() => setHoverPlace(null)}
+                  onFocus={() => setHoverPlace(p)}
                 >
                   📍 {p.name} — {p.city}
                 </button>
               ))}
+            </div>
+          ) : null}
+
+          {!manual && !place && mapQuery && suggestions.length === 0 ? (
+            <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginBottom: "0.6rem", lineHeight: 1.5 }}>
+              No address data found for this search in the free directory, so only the business name can be carried over.
+              Use “Add manually”, or set <code>GOOGLE_MAPS_API_KEY</code> to fill the address straight from Google.
             </div>
           ) : null}
 
@@ -568,24 +703,38 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
             }}
           >
             <div style={{ position: "absolute", inset: 0, backgroundImage: "linear-gradient(rgba(255,255,255,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px)", backgroundSize: "28px 28px" }} />
-            {place ? (
-              <>
-                <iframe
-                  title="Map preview"
-                  src={`https://www.google.com/maps?q=${place.lat},${place.lng}&z=15&output=embed`}
-                  loading="lazy"
-                  referrerPolicy="no-referrer-when-downgrade"
-                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0 }}
-                />
-                <div style={{ position: "absolute", left: "0.75rem", bottom: "0.6rem", fontSize: "0.68rem", color: "#E2E8F0", background: "rgba(10,22,38,0.75)", padding: "0.2rem 0.45rem", borderRadius: "0.4rem" }}>
-                  {place.lat.toFixed(4)}, {place.lng.toFixed(4)} · {place.city}
-                </div>
-              </>
-            ) : (
-              <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#475569", fontSize: "0.72rem" }}>
-                Map preview — pick a result or add the address manually
-              </div>
-            )}
+            {(() => {
+              // What the map shows: the chosen place, else the highlighted / top suggestion, else a search for the typed text.
+              const hasCoords = (p: PlaceSuggestion | null | undefined) => !!p && (p.lat !== 0 || p.lng !== 0);
+              const shown = place ?? (hasCoords(hoverPlace) ? hoverPlace : null) ?? (!manual && hasCoords(suggestions[0]) ? suggestions[0] : null);
+              const src = shown
+                ? `https://www.google.com/maps?q=${shown.lat},${shown.lng}&z=15&output=embed`
+                : mapQuery
+                  ? `https://www.google.com/maps?q=${encodeURIComponent(mapQuery)}&z=14&output=embed`
+                  : null;
+              if (!src) {
+                return (
+                  <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#475569", fontSize: "0.72rem" }}>
+                    Map preview — type an address or pick a result
+                  </div>
+                );
+              }
+              return (
+                <>
+                  <iframe
+                    key={src}
+                    title="Map preview"
+                    src={src}
+                    loading="lazy"
+                    referrerPolicy="no-referrer-when-downgrade"
+                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0 }}
+                  />
+                  <div style={{ position: "absolute", left: "0.75rem", bottom: "0.6rem", fontSize: "0.68rem", color: "#E2E8F0", background: "rgba(10,22,38,0.75)", padding: "0.2rem 0.45rem", borderRadius: "0.4rem" }}>
+                    {shown ? `${shown.name ? shown.name + " · " : ""}${shown.city || `${shown.lat.toFixed(4)}, ${shown.lng.toFixed(4)}`}` : mapQuery}
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           <button type="button" className="btn-secondary" style={{ fontSize: "0.72rem" }} onClick={() => setManual(true)}>
@@ -632,14 +781,26 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
           <Field label="Business name *">
             <input id="details-business-name" className="input" value={details.businessName} onChange={(e) => setDetails({ ...details, businessName: e.target.value })} />
           </Field>
+          {autofill !== "idle" ? (
+            <div id="details-autofill-status" style={{ fontSize: "0.72rem", color: "var(--text-muted)", margin: "-0.2rem 0 0.5rem" }}>
+              {autofill === "loading" ? "Looking up this business on Google to fill the details…" : autofill === "done" ? `Filled what we could find${autofillNote ? "" : " from the Google listing"} — check and edit if needed.${autofillNote ? ` Google details unavailable: ${autofillNote}` : ""}` : `Nothing found automatically — fill the details in manually.${autofillNote ? ` ${autofillNote}` : ""}`}
+            </div>
+          ) : null}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.6rem" }}>
-            <Field label="Niche">
-              <select className="input" value={details.niche} onChange={(e) => setDetails({ ...details, niche: e.target.value })}>
-                {NICHES.map((n) => (
-                  <option key={n} value={n}>{n}</option>
+            <Field label="Business category *" hint="The AI agent prepares products & services for this category.">
+              <select id="details-category" className="input" value={category} onChange={(e) => { categoryTouched.current = true; setCategory(e.target.value); }}>
+                <option value="" disabled>Select a category…</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.label}</option>
                 ))}
+                <option value={OTHER}>Other — describe it</option>
               </select>
             </Field>
+            {category === OTHER ? (
+              <Field label="Business type *" hint="e.g. Tax accounting, Towing service">
+                <input id="details-business-type" className="input" value={customType} maxLength={80} onChange={(e) => setCustomType(e.target.value)} />
+              </Field>
+            ) : null}
             <Field label="Phone">
               <input className="input" value={details.phone} onChange={(e) => setDetails({ ...details, phone: e.target.value })} placeholder="+91 98765 43210" />
             </Field>
@@ -697,7 +858,7 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
           >
             <span className="toggle-knob" />
           </button>
-          <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>Include sample data (menu/products from the snapshot)</span>
+          <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>Include sample data — the AI agent prepares products & services for the business category (falls back to the template's samples)</span>
 
           <div style={{ marginTop: "0.75rem", fontSize: "0.72rem", color: "var(--text-muted)" }}>
             Creating charges <strong style={{ color: "var(--text-secondary)" }}>1,500 credits · 1 year</strong> when the balance
@@ -728,5 +889,6 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
         </div>
       ) : null}
     </Modal>
+    </>
   );
 }
