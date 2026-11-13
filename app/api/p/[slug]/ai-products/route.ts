@@ -11,9 +11,9 @@ import { guardOwner } from "@/lib/client-portals/guard";
 import { getPortalsDb } from "@/lib/client-portals/store";
 import {
   generateCatalogFromPrompt,
-  generateWithClaude,
   validateGeneratedProducts,
 } from "@/lib/client-portals/ai-products";
+import { generateWithClaude } from "@/lib/client-portals/ai-products-server";
 
 // In-memory rate limiting per portal (max 15 runs per 5 minutes)
 const rateLimits = new Map<string, { count: number; resetAt: number }>();

@@ -59,7 +59,7 @@ export function AdminOverview() {
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: "0.75rem", marginTop: "1.5rem" }}>
-        {[["/control/accounts", "Accounts", "Search, block, extend, grant credits"], ["/control/portals", "Client Portals", "All portals, all resellers"], ["/control/courses", "Courses", "Academies and owners"], ["/control/webinars", "Webinars", "Evergreen webinars and owners"], ["/control/tools", "Apps and tools", "Records per owner"], ["/control/credits", "Credits", "Balances, ledger, prices"], ["/control/plans", "Plans and limits", "Trial and Active presets"], ["/control/audit", "Audit log", "Every admin action"]].map(([href, t, d]) => (
+        {[["/control/accounts", "Accounts", "Search, block, extend, grant credits"], ["/control/portals", "Client Portals", "All portals, all resellers"], ["/control/courses", "Courses", "Academies and owners"], ["/control/webinars", "Webinars", "Evergreen webinars and owners"], ["/control/tools", "Apps and tools", "Records per owner"], ["/control/credits", "Credits", "Balances, ledger, prices"], ["/control/plans", "Plans and limits", "Trial and Active presets"], ["/control/agents", "AI agents", "Roles, skills, tiers, tests and versions"], ["/control/audit", "Audit log", "Every admin action"]].map(([href, t, d]) => (
           <Link key={href} href={href} className="card" style={{ display: "block" }}>
             <b style={{ color: "var(--text-primary)" }}>{t}</b>
             <p style={{ margin: "0.25rem 0 0", fontSize: "0.78rem", color: "var(--text-muted)" }}>{d}</p>

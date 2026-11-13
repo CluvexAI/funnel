@@ -149,7 +149,7 @@ export function extendTrial(resellerId: string, days: number, reason: string, ac
   if (!Number.isFinite(days) || days < 1 || days > 365) return refuse(400, "Enter between 1 and 365 days.");
   const base = Math.max(now, u.trialEndsAt ?? now);
   const end = base + Math.floor(days) * DAY;
-  mutateAuthDb((db) => { const x = db.users.find((y) => y.id === u.id)!; x.trialEndsAt = end; if (x.accountState === "expired") x.accountState = "trial"; });
+  mutateAuthDb((db) => { const x = db.users.find((y) => y.id === u.id)!; x.trialEndsAt = end; if (x.accountState === "expired" || (x.accountState === "paid" && (x.paidUntil ?? 0) <= now)) { x.accountState = "trial"; x.paidUntil = null; } });
   mutateResellerRow(resellerId, (r) => { r.status = "trial"; r.trialEndsAt = end; r.expiresAt = null; });
   recordAudit({ actorId: actor.id, actorEmail: actor.email, action: "account.extend-trial", targetType: "reseller", targetId: resellerId, reason: reason || `Extended by ${days} days`, details: { days, until: end } });
   return { ok: true, account: getAccount(resellerId)! };

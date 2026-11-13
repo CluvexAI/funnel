@@ -4,9 +4,10 @@
 
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { addRecommendations, applyRecommendation, dismissRecommendation, setEmployeeGoal, useAdsState } from "./store";
-import { analyze, goalOf, proposeActions, type Verdict } from "./employee";
+import { loadAdAgentRules } from "./agent-rules";
+import { DEFAULT_RULES, analyze, goalOf, proposeActions, type EmployeeRules, type Verdict } from "./employee";
 import { confirmDialog, fmtMoney, toast } from "@/components/pipeline/ui";
 
 const VERDICT_META: Record<Verdict, { label: string; tone: string }> = {
@@ -50,7 +51,15 @@ export function EmployeeView({ onCreate, onOpenCampaigns }: { onCreate: () => vo
   const [roasDraft, setRoasDraft] = useState<string | null>(null);
   const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
 
-  const analysis = useMemo(() => analyze(state, goal, 14), [state, goal]);
+  // The judging rules the admin published for this employee (defaults until then). Loaded after mount so the first render is identical.
+  const [rules, setRules] = useState<EmployeeRules>(DEFAULT_RULES);
+  useEffect(() => {
+    let alive = true;
+    void loadAdAgentRules().then((r) => { if (alive && r) setRules(r.employee); });
+    return () => { alive = false; };
+  }, []);
+
+  const analysis = useMemo(() => analyze(state, goal, 14, rules), [state, goal, rules]);
   const active = state.campaigns.filter((c) => c.status === "active").length;
   const drafts = state.drafts.filter((d) => d.status !== "launched" && d.status !== "rejected").length;
   const pending = state.recommendations.filter((r) => r.status === "pending" && r.id.startsWith("emp-"));
@@ -68,7 +77,7 @@ export function EmployeeView({ onCreate, onOpenCampaigns }: { onCreate: () => vo
   };
 
   const runAnalysis = () => {
-    const added = addRecommendations(proposeActions(state, analysis, goal));
+    const added = addRecommendations(proposeActions(state, analysis, goal, Date.now(), rules));
     toast(added ? `${added} new action${added === 1 ? "" : "s"} proposed` : "Nothing new to propose — campaigns are on track or already queued", added ? "success" : "info");
   };
 

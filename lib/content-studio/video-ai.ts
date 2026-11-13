@@ -3,6 +3,7 @@
 // order, with what caption. The plan is then clamped by sanitizeSpec and rendered by video-edit.ts, so the model never
 // touches files or ffmpeg. Without a key a built-in planner picks well-spread shots at scene cuts.
 
+import { openAgentCall, type AgentCall } from "@/lib/agents/use";
 import { extractJson } from "./llm";
 import { MAX_OUTPUT_SECONDS, MIN_CLIP_SECONDS, sanitizeSpec, type EditClip } from "./video-edit";
 
@@ -70,7 +71,7 @@ const SYSTEM =
 
 const SCHEMA = '{"reels":[{"title":string,"hook":string,"reason":string,"clips":[{"start":number,"end":number,"caption":string}]}]}';
 
-async function askClaude(req: PlanRequest, apiKey: string): Promise<unknown> {
+async function askClaude(req: PlanRequest, apiKey: string, call: AgentCall): Promise<{ raw: unknown; tokensIn: number; tokensOut: number }> {
   const content: unknown[] = [
     {
       type: "text",
@@ -95,11 +96,15 @@ async function askClaude(req: PlanRequest, apiKey: string): Promise<unknown> {
     method: "POST",
     signal: AbortSignal.timeout(90_000),
     headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ model: process.env.CS_ANTHROPIC_MODEL || "claude-sonnet-4-5", max_tokens: 3000, temperature: 0.5, system: SYSTEM, messages: [{ role: "user", content }] }),
+    body: JSON.stringify({ model: call.model, max_tokens: call.maxTokens, temperature: 0.5, system: call.system(SYSTEM), messages: [{ role: "user", content }] }),
   });
   if (!res.ok) throw new Error(`Anthropic HTTP ${res.status}`);
-  const body = (await res.json()) as { content?: { type: string; text?: string }[] };
-  return extractJson((body.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n"));
+  const body = (await res.json()) as { content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
+  return {
+    raw: extractJson((body.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n")),
+    tokensIn: Number(body.usage?.input_tokens) || 0,
+    tokensOut: Number(body.usage?.output_tokens) || 0,
+  };
 }
 
 /** Validates what the model returned; anything unusable is dropped. */
@@ -135,11 +140,23 @@ export function cleanPlans(raw: unknown, durationSec: number, targetSeconds: num
 export async function planEdits(req: PlanRequest): Promise<PlanResult> {
   const key = process.env.ANTHROPIC_API_KEY?.trim();
   if (key) {
+    // Prompt additions, model and limit come from the agent's published config (Admin > AI agents); until then, today's values.
+    const call = openAgentCall("content-studio-video-ai", { model: process.env.CS_ANTHROPIC_MODEL || "claude-sonnet-4-5", maxTokens: 3000 }, { task: req.businessName ?? "", action: "draft_video_script" });
+    if (call.stopped) return { plans: builtinPlans(req), provider: "builtin", note: "The video planner is paused or has reached its spend cap, so a built-in plan was made instead." };
+    const started = Date.now();
+    const label = `${req.fileName ?? "upload"} · ${req.mode}`;
     try {
-      const plans = cleanPlans(await askClaude(req, key), req.durationSec, req.targetSeconds);
-      if (plans.length > 0) return { plans, provider: "anthropic" };
+      const got = await askClaude(req, key, call);
+      const plans = cleanPlans(got.raw, req.durationSec, req.targetSeconds);
+      const usage = { tokensIn: got.tokensIn, tokensOut: got.tokensOut, latencyMs: Date.now() - started };
+      if (plans.length > 0) {
+        call.log({ input: label, output: plans.map((p) => p.title).join(" | "), ok: true, engine: "claude", fallback: false, outcome: "video plan drafted", ...usage });
+        return { plans, provider: "anthropic" };
+      }
+      call.log({ input: label, output: "No usable plan", ok: false, engine: "fallback", fallback: true, ...usage });
       return { plans: builtinPlans(req), provider: "builtin", note: "Claude's plan could not be used, so a built-in plan was made instead." };
     } catch (e) {
+      call.log({ input: label, output: e instanceof Error ? e.message : "error", ok: false, engine: "fallback", fallback: true });
       return { plans: builtinPlans(req), provider: "builtin", note: `Claude could not be reached (${e instanceof Error ? e.message : "error"}) — a built-in plan was made instead.` };
     }
   }

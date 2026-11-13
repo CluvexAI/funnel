@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { builtinOffers, improveOffer, suggestOffers } from "../promote";
+import { builtinOffers } from "../promote";
+import { improveOffer, suggestOffers } from "../promote-server";
 
 const ctx = { niche: "Tanning", discount: "30% off", businessName: "Glow Studio", city: "Kolkata" };
 const claudeReply = (text: string) => vi.fn(async () => new Response(JSON.stringify({ content: [{ type: "text", text }] }), { status: 200 }));

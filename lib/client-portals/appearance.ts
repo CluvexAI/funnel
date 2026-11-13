@@ -22,7 +22,7 @@ export interface StoreAppearance {
   /** STORE_BACKGROUNDS id, "template", or "custom:#RRGGBB". */
   background: string;
   fonts: { heading: string; body: string };
-  sizes: { text: "small" | "default" | "large"; heading: "small" | "default" | "large" };
+  sizes: { text: "small" | "default" | "large" | "xlarge"; heading: "small" | "default" | "large" | "xlarge" };
   /** Surprise-me provenance (plan §2.3 / §6.5): reproducible via `seed`. */
   meta?: { origin?: "manual" | "surprise"; seed?: number };
 }
@@ -34,7 +34,7 @@ export const DEFAULT_APPEARANCE: StoreAppearance = {
   layout: "grid",
   finish: "aurora-glass",
   background: "template",
-  fonts: { heading: "template", body: "inter" },
+  fonts: { heading: "template", body: "template" },
   sizes: { text: "default", heading: "default" },
 };
 
@@ -63,6 +63,10 @@ export interface AppearancePalette {
   /** 3 dots shown on the palette card. */
   swatch: string[];
   tokens: AppearanceTokens;
+  /** FONTS id the theme's name is shown in (named premium / classic themes). */
+  font?: string;
+  /** Older palettes stay resolvable (saved stores keep their look) but are no longer offered in the picker. */
+  legacy?: boolean;
 }
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -315,9 +319,123 @@ const generatedClassic: AppearancePalette[] = CLASSIC_GEN.map(([name, hue, mode]
   genPal(`cls-${name.toLowerCase().replace(/\s+/g, "-")}`, name, "classic", hue, mode),
 );
 
+// ─── Named premium & classic themes (Appearance ▸ Premium theme / Classic themes) ───────────────────────────
+// Each is [name, mode, accent, hue, nameFont]: the hue tints the surfaces, the accent is the brand colour and the
+// font is the one the theme's name is shown in (and a good heading choice for it). Contrast-guarded like every palette.
+
+type NamedPaletteRow = [string, "dark" | "light", string, number, string];
+
+const PREMIUM_49: NamedPaletteRow[] = [
+  ["Obsidian Gold", "dark", "#D4AF37", 45, "playfair-display"],
+  ["Royal Noir", "dark", "#8B5CF6", 255, "playfair-display"],
+  ["Emerald Court", "dark", "#10B981", 160, "playfair-display"],
+  ["Sapphire Suite", "dark", "#3B82F6", 220, "inter"],
+  ["Crimson Velvet", "dark", "#EF4444", 350, "playfair-display"],
+  ["Amethyst Dusk", "dark", "#A855F7", 275, "poppins"],
+  ["Midnight Teal", "dark", "#14B8A6", 185, "poppins"],
+  ["Rosewood", "dark", "#E58FA0", 350, "playfair-display"],
+  ["Copper Forge", "dark", "#D17A2E", 28, "poppins"],
+  ["Platinum Noir", "dark", "#C5CBD3", 215, "montserrat"],
+  ["Jade Onyx", "dark", "#6EE7A3", 150, "playfair-display"],
+  ["Electric Plum", "dark", "#D946EF", 290, "poppins"],
+  ["Aurora Noir", "dark", "#5EEAD4", 230, "poppins"],
+  ["Burgundy Lux", "dark", "#DB5C85", 340, "playfair-display"],
+  ["Graphite Lime", "dark", "#A3E635", 80, "montserrat"],
+  ["Cobalt Ember", "dark", "#4F7DF5", 220, "poppins"],
+  ["Champagne", "light", "#BE9B3A", 45, "playfair-display"],
+  ["Ivory Rose", "light", "#D9567C", 345, "playfair-display"],
+  ["Pearl Azure", "light", "#3B72E8", 220, "poppins"],
+  ["Sage Marble", "light", "#4E9B6E", 150, "playfair-display"],
+  ["Blush Cream", "light", "#E27A63", 15, "poppins"],
+  ["Lavender Silk", "light", "#8B6BF0", 255, "poppins"],
+  ["Porcelain Gold", "light", "#C9A144", 45, "playfair-display"],
+  ["Mint Marble", "light", "#10A47D", 160, "raleway"],
+  ["Coral Linen", "light", "#E8754F", 15, "raleway"],
+  ["Sky Pearl", "light", "#1E9BC0", 195, "raleway"],
+  ["Amber Cream", "light", "#E09A2B", 40, "poppins"],
+  ["Orchid Pearl", "light", "#BC5BD6", 290, "montserrat"],
+  ["Slate Lux", "light", "#4B5C74", 215, "montserrat"],
+  ["Rose Gold", "light", "#CD8F7A", 15, "playfair-display"],
+  ["Seafoam Glass", "light", "#2BB5A6", 175, "raleway"],
+  ["Electric Pop", "dark", "#3BC4F0", 215, "poppins"],
+  ["Candy Pop", "dark", "#E94CB8", 320, "poppins"],
+  ["Sunset Blaze", "dark", "#FF7A59", 15, "montserrat"],
+  ["Neon Cyber", "dark", "#22D3EE", 190, "oswald"],
+  ["Retro Arcade", "dark", "#F472B6", 260, "poppins"],
+  ["Lime Punch", "dark", "#84E83A", 100, "poppins"],
+  ["Tangerine Pop", "dark", "#FF9A2E", 28, "montserrat"],
+  ["Magenta Flash", "dark", "#D946EF", 300, "poppins"],
+  ["Cobalt Punch", "dark", "#5B8DEF", 225, "poppins"],
+  ["Tropic Teal", "dark", "#22D3C5", 185, "poppins"],
+  ["Coral Reef", "light", "#F0566A", 5, "poppins"],
+  ["Bubblegum", "light", "#EC4899", 330, "poppins"],
+  ["Citrus Splash", "light", "#8FB91F", 70, "poppins"],
+  ["Sky Breeze", "light", "#2E7CF6", 215, "poppins"],
+  ["Sunrise Glow", "light", "#FF7A2B", 20, "poppins"],
+  ["Mint Fizz", "light", "#10C79B", 165, "poppins"],
+  ["Grape Soda", "light", "#A233E0", 285, "poppins"],
+  ["Honey Pop", "light", "#F59E0B", 40, "poppins"],
+];
+
+const CLASSIC_40: NamedPaletteRow[] = [
+  ["Noir Gold", "dark", "#D4AF37", 45, "playfair-display"],
+  ["Midnight", "dark", "#3B82F6", 220, "montserrat"],
+  ["Emerald", "dark", "#10B981", 155, "playfair-display"],
+  ["Crimson", "dark", "#EF4444", 355, "playfair-display"],
+  ["Royal", "dark", "#8B5CF6", 260, "playfair-display"],
+  ["Slate Cyan", "dark", "#22D3EE", 195, "poppins"],
+  ["Sunset", "dark", "#F97316", 25, "playfair-display"],
+  ["Obsidian", "dark", "#D1D5DB", 220, "montserrat"],
+  ["Deep Ocean", "dark", "#06B6D4", 195, "poppins"],
+  ["Rose", "light", "#EC4899", 335, "playfair-display"],
+  ["Ivory", "light", "#B8860B", 45, "playfair-display"],
+  ["Azure", "light", "#2563EB", 220, "inter"],
+  ["Mint", "light", "#14B8A6", 170, "poppins"],
+  ["Sand", "light", "#D97706", 38, "playfair-display"],
+  ["Mono", "light", "#111111", 0, "inter"],
+  ["Forest", "light", "#15803D", 140, "playfair-display"],
+  ["Plum", "light", "#9333EA", 285, "poppins"],
+  ["Coral", "light", "#FB7185", 350, "poppins"],
+  ["Lavender", "light", "#6366F1", 245, "poppins"],
+  ["Champagne", "light", "#A8802A", 42, "playfair-display"],
+  ["Cyber", "dark", "#22D3EE", 195, "oswald"],
+  ["Synthwave", "dark", "#EC4899", 310, "oswald"],
+  ["Matrix", "dark", "#22C55E", 140, "space-grotesk"],
+  ["Aurora", "dark", "#2DD4BF", 175, "poppins"],
+  ["Plasma", "dark", "#A855F7", 275, "montserrat"],
+  ["Solaris", "dark", "#FB923C", 28, "oswald"],
+  ["Cobalt", "dark", "#3B82F6", 222, "montserrat"],
+  ["Ultraviolet", "dark", "#7C3AED", 265, "poppins"],
+  ["Infrared", "dark", "#F43F5E", 350, "oswald"],
+  ["Carbon", "dark", "#A3E635", 85, "poppins"],
+  ["Titanium", "dark", "#94A3B8", 215, "montserrat"],
+  ["Gold Tech", "dark", "#E0B84C", 45, "oswald"],
+  ["Arctic", "light", "#2563EB", 215, "poppins"],
+  ["Porcelain", "light", "#7E22CE", 275, "montserrat"],
+  ["Neo Mint", "light", "#059669", 160, "lato"],
+  ["Blush", "light", "#DB2777", 335, "montserrat"],
+  ["Citrus", "light", "#EA580C", 20, "oswald"],
+  ["Skyline", "light", "#0891B2", 190, "poppins"],
+  ["Graphite", "light", "#1F2937", 215, "poppins"],
+  ["Lagoon", "light", "#0D9488", 175, "poppins"],
+];
+
+function namedPal(prefix: string, group: "luxury" | "classic", [name, mode, accent, hue, font]: NamedPaletteRow): AppearancePalette {
+  const id = `${prefix}-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+  const p =
+    mode === "dark"
+      ? pal(id, name, group, "dark", hslToHex(hue, 28, 7), hslToHex(hue, 24, 11), hslToHex(hue, 22, 16), "#F8FAFC", hslToHex(hue, 12, 68), accent, hslToHex(hue, 20, 23))
+      : pal(id, name, group, "light", hslToHex(hue, 30, 96), "#FFFFFF", hslToHex(hue, 28, 93), hslToHex(hue, 30, 14), hslToHex(hue, 12, 42), accent, hslToHex(hue, 26, 86));
+  return { ...p, font };
+}
+
+const premiumPalettes: AppearancePalette[] = PREMIUM_49.map((r) => namedPal("pt", "luxury", r));
+const classicPalettes: AppearancePalette[] = CLASSIC_40.map((r) => namedPal("ct", "classic", r));
+
 // ─── Palette registry (Presets + Luxury + Classic — plan §3) ─────────────────
 
-export const PALETTES: AppearancePalette[] = [
+/** Everything offered before the named 49 + 40 themes: still valid for saved stores, hidden from the picker. */
+const LEGACY_PALETTES: AppearancePalette[] = [
   // Presets — bright, modern looks
   pal("ocean", "Ocean Blue", "preset", "dark", "#0A1220", "#101B2E", "#16253C", "#EAF2FF", "#93A7C4", "#3B82F6", "#22344F"),
   pal("violet", "Violet Dusk", "preset", "dark", "#0D0A1C", "#171229", "#201937", "#F1EDFF", "#A79BCB", "#7C3AED", "#2E2450"),
@@ -374,6 +492,20 @@ export const PALETTES: AppearancePalette[] = [
   ...generatedLuxury,
   ...generatedClassic,
 ];
+
+/** The picker shows `!legacy`: 49 premium + 40 classic named themes. Saved looks using an older palette still render. */
+export const PALETTES: AppearancePalette[] = [
+  ...premiumPalettes,
+  ...classicPalettes,
+  ...LEGACY_PALETTES.map((p) => ({ ...p, legacy: true })),
+];
+
+/** The accent a store ends up with: the accent row's override, else the palette's, else the template's. */
+export function effectiveAccent(appearance: StoreAppearance, templateAccent: string): string {
+  if (appearance.accent !== "template") return appearance.accent;
+  if (appearance.palette.id === "template") return templateAccent;
+  return paletteById(appearance.palette.id)?.tokens.accent ?? templateAccent;
+}
 
 export function paletteById(id: string): AppearancePalette | null {
   return PALETTES.find((p) => p.id === id) ?? null;
@@ -510,12 +642,20 @@ export interface AppearanceFont {
   stack: string;
   /** Google Fonts family string for the on-demand <link>. */
   google: string;
+  /** Shown in the font pickers as "Name (tag)" — the eight curated choices. */
+  tag?: string;
 }
 
 export const FONTS: AppearanceFont[] = [
   { id: "space-grotesk", name: "Space Grotesk", stack: '"Space Grotesk", sans-serif', google: "Space+Grotesk:wght@400;500;700;800" },
-  { id: "inter", name: "Inter", stack: '"Inter", sans-serif', google: "Inter:wght@400;500;600;700;800" },
-  { id: "playfair-display", name: "Playfair Display", stack: '"Playfair Display", serif', google: "Playfair+Display:wght@400;600;700;800" },
+  { id: "inter", name: "Inter", tag: "Modern", stack: '"Inter", sans-serif', google: "Inter:wght@400;500;600;700;800" },
+  { id: "playfair-display", name: "Playfair Display", tag: "Elegant", stack: '"Playfair Display", serif', google: "Playfair+Display:wght@400;600;700;800" },
+  { id: "poppins", name: "Poppins", tag: "Friendly", stack: '"Poppins", sans-serif', google: "Poppins:wght@400;500;600;700;800" },
+  { id: "raleway", name: "Raleway", tag: "Premium", stack: '"Raleway", sans-serif', google: "Raleway:wght@400;500;600;700;800" },
+  { id: "merriweather", name: "Merriweather", tag: "Classic", stack: '"Merriweather", serif', google: "Merriweather:wght@400;700;900" },
+  { id: "oswald", name: "Oswald", tag: "Bold", stack: '"Oswald", sans-serif', google: "Oswald:wght@400;500;600;700" },
+  { id: "lato", name: "Lato", tag: "Clean", stack: '"Lato", sans-serif', google: "Lato:wght@400;700;900" },
+  { id: "montserrat", name: "Montserrat", tag: "Strong", stack: '"Montserrat", sans-serif', google: "Montserrat:wght@400;500;600;700;800" },
   { id: "dm-sans", name: "DM Sans", stack: '"DM Sans", sans-serif', google: "DM+Sans:wght@400;500;700;800" },
   { id: "sora", name: "Sora", stack: '"Sora", sans-serif', google: "Sora:wght@400;600;700;800" },
   { id: "manrope", name: "Manrope", stack: '"Manrope", sans-serif', google: "Manrope:wght@400;500;700;800" },
@@ -564,6 +704,7 @@ const SIZE_SCALE: Record<StoreAppearance["sizes"]["text"], number> = {
   small: 0.9,
   default: 1,
   large: 1.12,
+  xlarge: 1.25,
 };
 
 function templateTokens(fallback: AppearanceFallback): AppearanceTokens {
@@ -636,6 +777,11 @@ export const FONT_PAIRS: { heading: string; body: string }[] = [
   { heading: "sora", body: "inter" },
   { heading: "outfit", body: "manrope" },
   { heading: "dm-sans", body: "inter" },
+  { heading: "playfair-display", body: "lato" },
+  { heading: "montserrat", body: "inter" },
+  { heading: "poppins", body: "inter" },
+  { heading: "oswald", body: "lato" },
+  { heading: "raleway", body: "poppins" },
 ];
 
 /** Stable fingerprint of a look (used for history + analytics, plan §6.3). */
@@ -680,7 +826,7 @@ export function surpriseLook(
 
   const build = (rng: () => number, strict: boolean): SurpriseLookResult | null => {
     const pick = <T,>(arr: T[]): T => arr[Math.floor(rng() * arr.length)];
-    const palette = pick(PALETTES);
+    const palette = pick(PALETTES.filter((p) => !p.legacy));
     const bgPool = STORE_BACKGROUNDS.filter((b) => b.mode === palette.tokens.mode);
     if (bgPool.length === 0) return null;
     const background = pick(bgPool);
@@ -751,7 +897,7 @@ export function surpriseLook(
 
 // ─── Sanitising (server-side validation — plan §7) ───────────────────────────
 
-const SIZE_KEYS = ["small", "default", "large"] as const;
+const SIZE_KEYS = ["small", "default", "large", "xlarge"] as const;
 const PALETTE_GROUPS = ["preset", "luxury", "classic", "template"] as const;
 
 function pick<T extends { id: string }>(registry: T[], id: unknown, fallback: string): string {
@@ -801,7 +947,7 @@ export function sanitizeAppearance(raw: unknown): StoreAppearance {
         r.fonts?.heading === "template"
           ? "template"
           : pick(FONTS, r.fonts?.heading, DEFAULT_APPEARANCE.fonts.heading),
-      body: pick(FONTS, r.fonts?.body, DEFAULT_APPEARANCE.fonts.body),
+      body: r.fonts?.body === "template" ? "template" : pick(FONTS, r.fonts?.body, DEFAULT_APPEARANCE.fonts.body),
     },
     sizes: {
       text: (SIZE_KEYS as readonly string[]).includes(r.sizes?.text as string)

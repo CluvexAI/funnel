@@ -4,6 +4,8 @@
 // uses the same facts, so an audit always completes. The model never sees raw pages and never invents numbers: its text is
 // clamped and shown as plain text.
 
+import { connectorAllowed } from "@/lib/agents/runtime";
+import { openAgentCall, type AgentCall } from "@/lib/agents/use";
 import type { BusinessInput, Finding, Scores } from "./analyze";
 import { gradeFor } from "./analyze";
 import { fameLabel, inr, type Competitor, type LocalFinding, type Metrics, type Scripts } from "./local";
@@ -204,10 +206,10 @@ const OPENCODE_URL = "https://opencode.ai/zen/v1/chat/completions";
 const OPENCODE_MODEL = process.env.OPENCODE_MODEL?.trim() || "deepseek-v4.1-flash";
 
 /** One request to a model. Returns the text, or the reason it could not answer (in words a reseller can act on). */
-async function askModel(system: string, user: string, env: NodeJS.ProcessEnv): Promise<{ text: string; engine: "opencode" | "claude" } | { problem: string }> {
+async function askModel(system: string, user: string, env: NodeJS.ProcessEnv, call: AgentCall): Promise<{ text: string; engine: "opencode" | "claude"; tokensIn?: number; tokensOut?: number } | { problem: string }> {
   const problems: string[] = [];
   const opencode = env.OPENCODE_API_KEY?.trim();
-  if (opencode) {
+  if (opencode && connectorAllowed("ai-audit-agent", "llm")) {
     try {
       const res = await fetch(OPENCODE_URL, {
         method: "POST",
@@ -228,13 +230,13 @@ async function askModel(system: string, user: string, env: NodeJS.ProcessEnv): P
       const res = await fetch(CLAUDE_API_URL, {
         method: "POST",
         headers: { "content-type": "application/json", "x-api-key": claude, "anthropic-version": "2023-06-01" },
-        body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 2800, system, messages: [{ role: "user", content: user }] }),
+        body: JSON.stringify({ model: call.model, max_tokens: call.maxTokens, system, messages: [{ role: "user", content: user }] }),
         signal: AbortSignal.timeout(60_000),
       });
       if (res.ok) {
-        const payload = (await res.json()) as { content?: { type: string; text?: string }[] };
+        const payload = (await res.json()) as { content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
         const text = (payload.content ?? []).filter((x) => x.type === "text").map((x) => x.text ?? "").join("");
-        if (text.trim()) return { text, engine: "claude" };
+        if (text.trim()) return { text, engine: "claude", tokensIn: Number(payload.usage?.input_tokens) || 0, tokensOut: Number(payload.usage?.output_tokens) || 0 };
       }
       problems.push(`Claude: HTTP ${res.status}`);
     } catch { problems.push("Claude: could not be reached"); }
@@ -244,9 +246,22 @@ async function askModel(system: string, user: string, env: NodeJS.ProcessEnv): P
 
 export async function runAgent(i: AgentInput, env: NodeJS.ProcessEnv = process.env): Promise<AgentOutput> {
   const builtin = builtinAgent(i);
-  const { system, user } = prompt(i);
-  const got = await askModel(system, user, env);
-  if ("problem" in got) return { ...builtin, aiProblem: got.problem };
+  const { system: baseSystem, user } = prompt(i);
+  // The administrator's additions (Admin > AI agents) are added to the built-in prompt; model and limit follow the published version.
+  const call = openAgentCall("ai-audit-agent", { model: CLAUDE_MODEL, maxTokens: 2800 }, { task: i.business.name, action: "write_audit_report" });
+  const label = i.business.name;
+  if (call.stopped) {
+    call.log({ input: label, output: "Stopped: this agent is paused, over its spend cap or gated.", ok: true, engine: "fallback", fallback: true });
+    return { ...builtin, aiProblem: "The audit agent is paused or has reached its spend cap, so the built-in writer was used." };
+  }
+  const system = call.system(baseSystem);
+  const started = Date.now();
+  const got = await askModel(system, user, env, call);
+  const usage = "problem" in got ? {} : { tokensIn: "tokensIn" in got ? got.tokensIn : 0, tokensOut: "tokensOut" in got ? got.tokensOut : 0, latencyMs: Date.now() - started };
+  if ("problem" in got) {
+    call.log({ input: label, output: got.problem, ok: false, engine: "fallback", fallback: true });
+    return { ...builtin, aiProblem: got.problem };
+  }
   const text = got.text;
   try {
     const j = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as Record<string, unknown>;
@@ -266,8 +281,12 @@ export async function runAgent(i: AgentInput, env: NodeJS.ProcessEnv = process.e
     const proposal = clamp(j.proposal, 700), summary = clamp(j.summary, 600);
     const top = Array.isArray(j.topOpportunities) ? j.topOpportunities.map((x) => clamp(x, 220)).filter(Boolean).slice(0, 5) : [];
     // Anything the model left out comes from the built-in writer, so one bad field never costs the whole audit.
-    if (findings.length === 0 || !scripts.whatsapp || !summary) return { ...builtin, aiProblem: "The AI answered, but left out required parts of the report." };
+    if (findings.length === 0 || !scripts.whatsapp || !summary) {
+      call.log({ input: label, output: text.slice(0, 500), ok: false, engine: "fallback", fallback: true, ...usage });
+      return { ...builtin, aiProblem: "The AI answered, but left out required parts of the report." };
+    }
     if (!scripts.whatsapp.includes("{link}")) scripts.whatsapp += "\n{link}";
+    call.log({ input: label, output: summary, ok: true, engine: got.engine === "claude" ? "claude" : "fallback", fallback: got.engine !== "claude", outcome: "audit written", ...usage });
     return {
       localFindings: findings,
       sectionNotes,
@@ -279,6 +298,7 @@ export async function runAgent(i: AgentInput, env: NodeJS.ProcessEnv = process.e
       engine: got.engine,
     };
   } catch {
+    call.log({ input: label, output: "Could not use the model's answer", ok: false, engine: "fallback", fallback: true, ...usage });
     return { ...builtin, aiProblem: "The AI answered, but not in a form we could use." };
   }
 }

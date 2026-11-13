@@ -9,9 +9,10 @@ import type { AdsState, Campaign, EmployeeGoal, Recommendation } from "./types";
 
 export const DEFAULT_EMPLOYEE: EmployeeGoal = { goal: "sales", targetRoas: 3, monthlyBudget: 50_000 };
 
-/** Spend / clicks a campaign needs before the employee judges it. */
-export const MIN_SPEND = 500;
-export const MIN_CLICKS = 30;
+import { DEFAULT_RULES, MIN_CLICKS, MIN_SPEND, cleanRules, type EmployeeRules } from "./employee-rules";
+
+export { DEFAULT_RULES, MIN_CLICKS, MIN_SPEND, cleanRules };
+export type { EmployeeRules };
 
 export type Verdict = "scale" | "hold" | "improve" | "pause" | "learning";
 
@@ -41,7 +42,7 @@ export function goalOf(state: AdsState): EmployeeGoal {
   return { ...DEFAULT_EMPLOYEE, ...(state.employee ?? {}) };
 }
 
-export function analyze(state: AdsState, goal: EmployeeGoal, days = 14): EmployeeAnalysis {
+export function analyze(state: AdsState, goal: EmployeeGoal, days = 14, rules: EmployeeRules = DEFAULT_RULES): EmployeeAnalysis {
   const rows = rowsInRange(state, { accountId: state.selectedAccountId, days });
   const totals = totalsFor(rows);
   const per = byCampaign(rows);
@@ -54,13 +55,13 @@ export function analyze(state: AdsState, goal: EmployeeGoal, days = 14): Employe
     const target = goal.targetRoas;
     let verdict: Verdict;
     let reason: string;
-    if (t.spend < MIN_SPEND || t.clicks < MIN_CLICKS) {
+    if (t.spend < rules.minSpend || t.clicks < rules.minClicks) {
       verdict = "learning";
       reason = `Only ₹${Math.round(t.spend).toLocaleString("en-IN")} spent and ${t.clicks} clicks in ${days} days — too early to judge.`;
-    } else if (m.roas >= target * 1.2) {
+    } else if (m.roas >= target * rules.scaleAt) {
       verdict = "scale";
       reason = `ROAS ${m.roas.toFixed(1)}x is above your ${target.toFixed(1)}x goal — room to spend more.`;
-    } else if (m.roas < target * 0.5) {
+    } else if (m.roas < target * rules.pauseAt) {
       verdict = "pause";
       reason = `ROAS ${m.roas.toFixed(1)}x is less than half of your ${target.toFixed(1)}x goal after ₹${Math.round(t.spend).toLocaleString("en-IN")} spent.`;
     } else if (m.roas < target) {
@@ -89,7 +90,7 @@ export function analyze(state: AdsState, goal: EmployeeGoal, days = 14): Employe
 const money = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 /** Turn the verdicts into pending recommendations (the Act step). Ids are stable per campaign + kind. */
-export function proposeActions(state: AdsState, a: EmployeeAnalysis, goal: EmployeeGoal, now = Date.now()): Recommendation[] {
+export function proposeActions(state: AdsState, a: EmployeeAnalysis, goal: EmployeeGoal, now = Date.now(), rules: EmployeeRules = DEFAULT_RULES): Recommendation[] {
   const guard = orgGuardrail(state);
   const out: Recommendation[] = [];
   let projected = a.projectedMonthlySpend;
@@ -112,7 +113,7 @@ export function proposeActions(state: AdsState, a: EmployeeAnalysis, goal: Emplo
       });
     } else if (v.verdict === "scale") {
       // Stay inside the org guardrails: at most +20%, never above the daily cap or the allowed change per step.
-      const maxStep = Math.min(20, guard.maxBudgetChangePct);
+      const maxStep = Math.min(rules.maxStepPct, guard.maxBudgetChangePct);
       let next = Math.round(c.dailyBudget * (1 + maxStep / 100));
       next = Math.min(next, guard.dailyCap);
       const extraMonthly = (next - c.dailyBudget) * 30;

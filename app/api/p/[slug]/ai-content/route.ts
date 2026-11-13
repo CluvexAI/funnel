@@ -10,6 +10,9 @@ import type { NextRequest } from "next/server";
 import { jsonError, readJsonBody } from "@/lib/client-portals/api-helpers";
 import { guardOwner } from "@/lib/client-portals/guard";
 import { getPortalsDb } from "@/lib/client-portals/store";
+import { effectiveAccent } from "@/lib/client-portals/appearance";
+import { storeTemplateById } from "@/lib/client-portals/store-templates";
+import { resolveStoreBackground } from "@/lib/client-portals/backgrounds";
 import {
   generateBrandVideo,
   generateStoreContent,
@@ -53,6 +56,9 @@ export async function POST(
     imageKind?: "product" | "cover";
     itemName?: string;
     itemType?: string;
+    /** The studio's live accent / canvas mode (unsaved edits included); the saved appearance is used when absent. */
+    accent?: string;
+    mode?: string;
   }>(request);
   if (!body.ok) return body.response;
 
@@ -84,7 +90,20 @@ export async function POST(
   }
 
   if (action === "image") {
+    // The hero banner is made in the store's own colours: the studio's live accent when sent, else the saved appearance.
+    let palette: { accent: string; mode: "dark" | "light" } | undefined;
+    if ((imageKind ?? "product") === "cover") {
+      const settings = getPortalsDb().settings.find((s) => s.portalId === guard.portal.id);
+      const tpl = storeTemplateById(settings?.branding?.templateKey);
+      const saved = settings?.appearance ? effectiveAccent(settings.appearance, tpl.primary) : tpl.primary;
+      const sentAccent = typeof body.body.accent === "string" && /^#[0-9a-f]{6}$/i.test(body.body.accent.trim()) ? body.body.accent.trim().toUpperCase() : null;
+      const mode = body.body.mode === "light" || body.body.mode === "dark"
+        ? body.body.mode
+        : resolveStoreBackground(settings?.appearance?.background, tpl.bg).mode;
+      palette = { accent: sentAccent ?? saved, mode };
+    }
     const result = await generateStoreImage({
+      ...(palette ? { palette } : {}),
       kind: imageKind ?? "product",
       name: itemName || businessName,
       type: itemType || undefined,

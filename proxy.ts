@@ -66,6 +66,13 @@ function gateConsole(request: NextRequest): NextResponse | undefined {
     return NextResponse.redirect(url);
   }
   const rule = KIND_HOME[r.user.kind];
+  // Trial (or paid year) over: the only page is "Free Trial Ended". Support stays open so they can ask to upgrade.
+  if (r.user.kind === "reseller" && r.user.accountState === "expired" && pathname !== "/support" && !pathname.startsWith("/support/")) {
+    const ended = request.nextUrl.clone();
+    ended.pathname = "/trial-ended";
+    ended.search = "";
+    return NextResponse.redirect(ended);
+  }
   // A tool the admin switched off for this reseller shows "Coming soon", also when the address is typed by hand.
   if (r.user.kind === "reseller" && pathname !== "/coming-soon" && accessRefusal(r.user.resellerId, r.user.accountState, pathname)) {
     const off = request.nextUrl.clone();

@@ -46,6 +46,8 @@ export interface OwnerWorkspace {
     shouldChangeCode: boolean;
     timezone: string;
     accountType: string;
+    /** Create-flow business type; absent for a custom type. */
+    category?: string;
   };
   links: { shopUrl: string; ownerUrl: string };
   settings: PortalSettings | null;
@@ -106,6 +108,7 @@ export function ownerWorkspaceData(db: PortalsDb, portal: ClientPortal): OwnerWo
       shouldChangeCode: portal.codeChangedAt == null,
       timezone: portal.timezone,
       accountType: portal.accountType,
+      ...(portal.category ? { category: portal.category } : {}),
     },
     links: portalLinks(portal.slug, originOf()),
     settings: findSettings(db, portal.id),

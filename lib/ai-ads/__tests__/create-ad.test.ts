@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { builtinAd, createAd, fit, parseCreateAdInput } from "../create-ad";
+import { builtinAd, fit, parseCreateAdInput } from "../create-ad";
+import { createAd } from "../create-ad-server";
 
 const input = {
   niche: "Tanning", discount: "30% off", offer: "30% off — Tanning visit 🚀",

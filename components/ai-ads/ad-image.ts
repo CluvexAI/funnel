@@ -3,16 +3,15 @@
 // Owners can also upload their own picture. Browser-only helpers (canvas) are at the bottom.
 
 import type { AdImageSpec, ImageTheme } from "@/lib/ai-ads/create-ad";
+import { getImageRules } from "./agent-rules";
 
 export const AD_IMAGE_W = 1200;
 export const AD_IMAGE_H = 628;
 
-const THEMES: Record<ImageTheme, { from: string; to: string; ink: string; chip: string }> = {
-  sunrise: { from: "#F97316", to: "#DB2777", ink: "#FFFFFF", chip: "#FDE68A" },
-  ocean: { from: "#0EA5E9", to: "#4338CA", ink: "#FFFFFF", chip: "#A5F3FC" },
-  bold: { from: "#111827", to: "#7C3AED", ink: "#FFFFFF", chip: "#FACC15" },
-  fresh: { from: "#10B981", to: "#0F766E", ink: "#FFFFFF", chip: "#FEF08A" },
-  night: { from: "#0F172A", to: "#1E3A8A", ink: "#FFFFFF", chip: "#38BDF8" },
+/** The theme colours come from the ad image agent's published settings (Admin > AI agents); the defaults are the original palette. */
+const theme = (name: ImageTheme): { from: string; to: string; ink: string; chip: string } => {
+  const t = getImageRules().themes;
+  return { ...(t[name] ?? t.bold), ink: "#FFFFFF" };
 };
 
 const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -39,8 +38,9 @@ export function wrapLines(text: string, maxChars: number, maxLines: number): str
 
 /** The ad image as SVG markup. Works anywhere (preview, tests); converted to PNG only when it has to be uploaded. */
 export function renderAdSvg(spec: AdImageSpec, brand: { name: string; cta: string }): string {
-  const t = THEMES[spec.theme] ?? THEMES.bold;
-  const lines = wrapLines(spec.headline, 20, 3);
+  const rules = getImageRules();
+  const t = theme(spec.theme);
+  const lines = wrapLines(spec.headline, rules.wrapChars, rules.maxLines);
   const size = lines.length >= 3 ? 74 : lines.length === 2 ? 88 : 104;
   const startY = 330 - ((lines.length - 1) * size * 1.08) / 2;
   const head = lines

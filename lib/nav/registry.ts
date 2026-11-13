@@ -118,6 +118,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/control/plans", icon: "settings", label: "Plans and limits" },
   { href: "/control/support", icon: "headset", label: "Support inbox" },
   { href: "/control/notifications", icon: "bell", label: "Notifications" },
+  { href: "/control/agents", icon: "ads", label: "AI agents" },
   { href: "/control/audit", icon: "shield", label: "Audit log" },
 ];
 

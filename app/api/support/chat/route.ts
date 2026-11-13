@@ -31,8 +31,8 @@ export async function GET(request: NextRequest): Promise<Response> {
   await connection();
   const w = who(request);
   if (w.error) return w.error;
-  const t = getThread(w.me.resellerId);
-  if (t && t.resellerUnread > 0) markRead(w.me.resellerId, "reseller");
+  const t = await getThread(w.me.resellerId);
+  if (t && t.resellerUnread > 0) await markRead(w.me.resellerId, "reseller");
   return done({ thread: { status: t?.status ?? "open", messages: t?.messages ?? [] } }, { headers: { "Cache-Control": "no-store" } });
 }
 
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   if ("blocked" in r) return r.blocked;
   const now = Date.now();
   if (tooFast(w.me.resellerId, now)) return failure({ error: "You're sending messages too fast. Wait a moment.", code: "rate", status: 429, retryInMs: 30_000 });
-  const out = postFromReseller(w.me, r.body.text, now);
+  const out = await postFromReseller(w.me, r.body.text, now);
   if (!out.ok) return failure({ error: out.error, code: out.code, status: out.code === "full" ? 503 : 400 });
   return done({ message: out.message });
 }

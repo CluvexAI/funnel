@@ -14,6 +14,8 @@ export interface Narrative {
   engine: "opencode" | "claude" | "builtin";
 }
 
+import { openAgentCall } from "@/lib/agents/use";
+
 const CLAUDE_API_URL = "https://api.anthropic.com/v1/messages";
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-4-5";
 
@@ -60,23 +62,29 @@ export async function generateNarrative(biz: BusinessInput, findings: Finding[],
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey) return builtin;
   const { system, user } = buildPrompt(biz, findings, scores);
+  const call = openAgentCall("ai-audit-narrative", { model: CLAUDE_MODEL, maxTokens: 1024 }, { task: biz.name, action: "write_narrative" });
+  if (call.stopped) return builtin;
+  const started = Date.now();
   try {
     const res = await fetch(CLAUDE_API_URL, {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: CLAUDE_MODEL, max_tokens: 1024, system, messages: [{ role: "user", content: user }] }),
+      body: JSON.stringify({ model: call.model, max_tokens: call.maxTokens, system: call.system(system), messages: [{ role: "user", content: user }] }),
       signal: AbortSignal.timeout(30_000),
     });
-    if (!res.ok) return builtin;
-    const payload = (await res.json()) as { content?: { type: string; text?: string }[] };
+    if (!res.ok) { call.log({ input: biz.name, output: `HTTP ${res.status}`, ok: false, engine: "fallback", fallback: true }); return builtin; }
+    const payload = (await res.json()) as { content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
+    const usage = { tokensIn: Number(payload.usage?.input_tokens) || 0, tokensOut: Number(payload.usage?.output_tokens) || 0, latencyMs: Date.now() - started };
     const text = (payload.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
     const json = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as Partial<Narrative>;
     const opportunities = Array.isArray(json.topOpportunities) ? json.topOpportunities.map((o) => clamp(o, 220)).filter(Boolean).slice(0, 5) : [];
     const summary = clamp(json.summary, 600);
     const pitch = clamp(json.pitch, 400);
-    if (!summary || opportunities.length === 0 || !pitch) return builtin;
+    if (!summary || opportunities.length === 0 || !pitch) { call.log({ input: biz.name, output: text.slice(0, 500), ok: false, engine: "fallback", fallback: true, ...usage }); return builtin; }
+    call.log({ input: biz.name, output: summary, ok: true, engine: "claude", fallback: false, outcome: "narrative written", ...usage });
     return { summary, topOpportunities: opportunities, pitch, engine: "claude" };
   } catch {
+    call.log({ input: biz.name, output: "Could not use Claude's answer", ok: false, engine: "fallback", fallback: true });
     return builtin;
   }
 }

@@ -209,6 +209,7 @@ export interface WorkspaceResponse extends Record<string, unknown> {
       shouldChangeCode: boolean;
       timezone: string;
       accountType: string;
+      category?: string;
     };
     links: { shopUrl: string; ownerUrl: string };
     settings: PortalSettings | null;

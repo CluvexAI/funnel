@@ -1,0 +1,215 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { DataTable, Metric, PageHead, StatusBadge, api, fmtTime, td, tdStrong, useApi } from "@/components/control/ui";
+import { toast } from "@/components/pipeline/ui";
+import type { registrySummary } from "@/lib/agents/admin";
+import { CONNECTOR_TYPES, CLASS_LABEL, type AgentClass } from "@/lib/agents/types";
+import { Field, Panel, pct, usd } from "./shared";
+
+type Summary = ReturnType<typeof registrySummary>;
+type Row = Summary["agents"][number];
+type Conn = Summary["connectors"][number];
+
+const CLASS_TONE: Record<AgentClass, string> = { A: "badge-accent", B: "badge-success", C: "badge-neutral" };
+
+/** The Agent Registry: every AI agent and employee, with status, version, activity, pending approvals and test pass rate. */
+export function AgentRegistryScreen() {
+  const list = useApi<Summary>("/api/control/agents");
+  const [adding, setAdding] = useState(false);
+  const [filter, setFilter] = useState<"all" | AgentClass>("all");
+  const { reload } = list;
+  const data = list.data;
+  const rows = (data?.agents ?? []).filter((r) => filter === "all" || r.cls === filter);
+
+  const run = async (body: object, okText: string) => {
+    const r = await api("/api/control/agents", body);
+    if (!r.ok) toast(String(r.error ?? "That didn't work."), "error");
+    else { toast(okText, "success"); reload(); }
+    return !!r.ok;
+  };
+
+  return (
+    <>
+      <PageHead title="AI agents" subtitle="Every AI agent and employee: its role, instructions, skills, limits and approvals. Changes here take effect on the next run, with no deploy.">
+        <button className="btn-secondary" onClick={() => void run({ action: "master-pause", on: !data?.masterPause }, data?.masterPause ? "All agents resumed." : "All agents paused.")} style={data?.masterPause ? { color: "var(--green-400)" } : { color: "var(--red-400)" }}>
+          {data?.masterPause ? "Resume all agents" : "Pause all agents"}
+        </button>
+        <button className="btn-primary" onClick={() => setAdding((a) => !a)}>{adding ? "Close" : "+ Add agent"}</button>
+      </PageHead>
+
+      {list.error ? <div className="card" role="alert">{list.error}</div> : null}
+      {data?.masterPause ? <div className="card" role="status" style={{ borderColor: "var(--red-400)", marginBottom: "1rem" }}><b>All agents are paused.</b> They answer with their built-in behaviour only, and no scheduled task runs.</div> : null}
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "0.75rem", marginBottom: "1rem" }}>
+        <Metric label="Agents" value={data?.agents.length ?? "—"} hint={`${data?.agents.filter((a) => a.wired && a.filesFound === a.filesTotal && a.filesConnected > 0).length ?? 0} verified connected to their code`} />
+        <Metric label="Active" value={data?.agents.filter((a) => a.status === "active").length ?? "—"} />
+        <Metric label="Pending approvals" value={data?.pendingApprovals ?? "—"} tone={data?.pendingApprovals ? "var(--yellow-400)" : undefined} />
+        <Metric label="Suggestions to review" value={data?.agents.reduce((n, a) => n + a.pendingSuggestions, 0) ?? "—"} />
+        <Metric label="Model spend this month" value={data ? usd(data.globalSpendUsd) : "—"} hint={data?.settings.globalCapUsd != null ? `of ${usd(data.settings.globalCapUsd)} ceiling` : "no ceiling set"} tone={data?.settings.globalCapUsd != null && data.globalSpendUsd >= data.settings.globalCapUsd * 0.8 ? "var(--yellow-400)" : undefined} />
+        <Metric label="Need an owner" value={data?.agents.filter((a) => a.needsOwner).length ?? "—"} tone={data?.agents.some((a) => a.needsOwner) ? "var(--yellow-400)" : undefined} hint="Cannot publish until named" />
+      </div>
+
+      <LimitsPanel data={data} reload={reload} />
+
+      {adding ? <AddAgent onDone={() => { setAdding(false); reload(); }} /> : null}
+
+      <div style={{ display: "flex", gap: "0.4rem", marginBottom: "0.75rem", flexWrap: "wrap" }}>
+        {(["all", "A", "B", "C"] as const).map((c) => (
+          <button key={c} className={filter === c ? "btn-primary" : "btn-secondary"} style={{ fontSize: "0.74rem", padding: "0.3rem 0.8rem" }} onClick={() => setFilter(c)}>
+            {c === "all" ? "All" : `${c} · ${CLASS_LABEL[c]}`}
+          </button>
+        ))}
+      </div>
+
+      <DataTable head={["Agent", "Class", "Status", "Version", "Last run", "Pending", "Tests", "Spend", ""]} empty={rows.length ? undefined : list.loading ? "Loading…" : "No agents."}>
+        {rows.map((r) => <RegistryRow key={r.slug} r={r} onToggle={() => void run({ action: "status", slug: r.slug, status: r.status === "active" ? "paused" : "active" }, r.status === "active" ? "Paused." : "Resumed.")} />)}
+      </DataTable>
+
+      <ConnectorLibrary connectors={data?.connectors ?? []} reload={reload} />
+      <ExistingControls />
+    </>
+  );
+}
+
+function LimitsPanel({ data, reload }: { data: Summary | null; reload: () => void }) {
+  const [f, setF] = useState<{ global: string; each: string; fails: string } | null>(null);
+  const cur = f ?? { global: data?.settings.globalCapUsd == null ? "" : String(data.settings.globalCapUsd), each: data?.settings.defaultAgentCapUsd == null ? "" : String(data.settings.defaultAgentCapUsd), fails: String(data?.settings.maxScheduleFailures ?? 3) };
+  const save = async () => {
+    const r = await api("/api/control/agents", { action: "save-limits", globalCapUsd: cur.global === "" ? null : Number(cur.global), defaultAgentCapUsd: cur.each === "" ? null : Number(cur.each), maxScheduleFailures: Number(cur.fails) });
+    if (!r.ok) return toast(String(r.error ?? "Could not save the limits."), "error");
+    toast("Limits saved.", "success");
+    setF(null);
+    reload();
+  };
+  if (!data) return null;
+  return (
+    <Panel title="Spend limits and schedules" subtitle="Checked before every model call, including test runs and the learning job. An agent at its cap answers from its built-in behaviour (or says the cap was reached) until next month. Leave a box empty for no limit.">
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0 1rem" }}>
+        <Field label="Global monthly ceiling (USD)" hint="All agents together."><input className="input" inputMode="decimal" value={cur.global} onChange={(e) => setF({ ...cur, global: e.target.value.replace(/[^\d.]/g, "") })} /></Field>
+        <Field label="Default monthly cap per agent (USD)" hint="Used by an agent that has no cap of its own (set one on its Performance tab)."><input className="input" inputMode="decimal" value={cur.each} onChange={(e) => setF({ ...cur, each: e.target.value.replace(/[^\d.]/g, "") })} /></Field>
+        <Field label="Failures before a schedule is switched off" hint="In a row, 1 to 20."><input className="input" inputMode="numeric" value={cur.fails} onChange={(e) => setF({ ...cur, fails: e.target.value.replace(/\D/g, "") })} /></Field>
+      </div>
+      <button className="btn-primary" disabled={!f} onClick={() => void save()}>Save limits</button>
+    </Panel>
+  );
+}
+
+function RegistryRow({ r, onToggle }: { r: Row; onToggle: () => void }) {
+  return (
+    <tr>
+      <td style={tdStrong}>
+        <Link href={`/control/agents/${r.slug}`} style={{ color: "var(--text-primary)", textDecoration: "none" }}>{r.name}</Link>
+        <div style={{ fontSize: "0.68rem", fontWeight: 400, color: "var(--text-muted)", marginTop: 2 }}>{r.owner ? `Owner: ${r.owner}` : <b style={{ color: "var(--yellow-400)" }}>No owner — publishing is held</b>}{r.confFail ? <b style={{ color: "var(--red-400)" }}> · {r.confFail} check{r.confFail > 1 ? "s" : ""} failing</b> : r.confWarn ? <span style={{ color: "var(--yellow-400)" }}> · {r.confWarn} to review</span> : <span style={{ color: "var(--green-400)" }}> · conforms</span>} · <code>{r.codePath || "—"}</code></div>
+      </td>
+      <td style={td}><span className={`badge ${CLASS_TONE[r.cls]}`}>{r.cls}</span><div style={{ fontSize: "0.68rem", color: "var(--text-muted)", marginTop: 2 }}>{r.classLabel}</div></td>
+      <td style={td}>
+        <StatusBadge value={r.status} />
+        <div style={{ fontSize: "0.66rem", color: "var(--text-muted)", marginTop: 3 }}>{r.wired ? `Connected · ${r.filesConnected}/${r.filesTotal} files read this config` : "Registered, not connected yet"}</div>
+      </td>
+      <td style={td}>{r.liveVersion ? `v${r.liveVersion}` : "—"}{r.hasDraft ? <span className="badge badge-warning" style={{ marginLeft: 6 }}>draft</span> : null}</td>
+      <td style={td}>{r.lastRunAt ? fmtTime(r.lastRunAt) : "—"}<div style={{ fontSize: "0.66rem", color: "var(--text-muted)" }}>{r.runs30d} in 30 days</div></td>
+      <td style={td}>{r.pendingApprovals ? <span className="badge badge-warning">{r.pendingApprovals} approval{r.pendingApprovals > 1 ? "s" : ""}</span> : null}{r.pendingSuggestions ? <span className="badge badge-accent" style={{ marginLeft: 4 }}>{r.pendingSuggestions} idea{r.pendingSuggestions > 1 ? "s" : ""}</span> : null}{!r.pendingApprovals && !r.pendingSuggestions ? "—" : null}</td>
+      <td style={td}>{pct(r.passRate)}</td>
+      <td style={td}>{usd(r.spendMonthUsd)}{r.effectiveCapUsd != null ? <div style={{ fontSize: "0.66rem", color: r.capStoppedBy ? "var(--red-400)" : r.capWarn ? "var(--yellow-400)" : "var(--text-muted)" }}>of {usd(r.effectiveCapUsd)}{r.capStoppedBy ? " · cap reached" : r.capWarn ? " · 80%+" : ""}</div> : null}{r.schedulesDisabled ? <div style={{ fontSize: "0.66rem", color: "var(--red-400)" }}>{r.schedulesDisabled} schedule{r.schedulesDisabled > 1 ? "s" : ""} switched off</div> : null}</td>
+      <td style={{ ...td, whiteSpace: "nowrap" }}>
+        <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.25rem 0.6rem", marginRight: 6 }} onClick={onToggle}>{r.status === "active" ? "Pause" : "Resume"}</button>
+        <Link href={`/control/agents/${r.slug}`} className="btn-primary" style={{ fontSize: "0.72rem", padding: "0.25rem 0.7rem", textDecoration: "none" }}>Open</Link>
+      </td>
+    </tr>
+  );
+}
+
+function AddAgent({ onDone }: { onDone: () => void }) {
+  const [f, setF] = useState({ slug: "", name: "", cls: "B", codePath: "", summary: "", owner: "" });
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const submit = async () => {
+    setBusy(true);
+    const r = await api("/api/control/agents", { action: "create", ...f });
+    setBusy(false);
+    if (!r.ok) return toast(String(r.error ?? "Could not add the agent."), "error");
+    toast("Agent registered.", "success");
+    onDone();
+  };
+  return (
+    <Panel title="Add an agent" subtitle="Register an agent or employee that isn't in the list yet. You can then give it a role, skills, tiers and tests. Its code still has to read this config (the loader) for the changes to affect it.">
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0 1rem" }}>
+        <Field label="Name"><input className="input" value={f.name} onChange={set("name")} placeholder="e.g. Review Reply agent" /></Field>
+        <Field label="Id" hint="Lowercase letters, numbers and hyphens."><input className="input" value={f.slug} onChange={set("slug")} placeholder="review-reply-agent" /></Field>
+        <Field label="Class"><select className="input" value={f.cls} onChange={set("cls")}>{(["A", "B", "C"] as const).map((c) => <option key={c} value={c}>{c} · {CLASS_LABEL[c]}</option>)}</select></Field>
+        <Field label="Owner (a named person)"><input className="input" value={f.owner} onChange={set("owner")} /></Field>
+        <Field label="Code path"><input className="input" value={f.codePath} onChange={set("codePath")} placeholder="lib/…" /></Field>
+      </div>
+      <Field label="What it does"><textarea className="input" rows={2} value={f.summary} onChange={set("summary")} /></Field>
+      <button className="btn-primary" disabled={busy || !f.name || !f.slug} onClick={() => void submit()}>{busy ? "Adding…" : "Add agent"}</button>
+    </Panel>
+  );
+}
+
+function ConnectorLibrary({ connectors, reload }: { connectors: Conn[]; reload: () => void }) {
+  const [edit, setEdit] = useState<Partial<Conn> | null>(null);
+  const save = async () => {
+    if (!edit) return;
+    const r = await api("/api/control/agents", { action: "save-connector", ...edit });
+    if (!r.ok) return toast(String(r.error ?? "Could not save."), "error");
+    toast("Connector saved.", "success");
+    setEdit(null);
+    reload();
+  };
+  const remove = async (id: string) => {
+    const r = await api("/api/control/agents", { action: "delete-connector", id });
+    if (!r.ok) return toast(String(r.error ?? "Could not delete."), "error");
+    reload();
+  };
+  return (
+    <div style={{ marginTop: "1.5rem" }}>
+      <Panel
+        title="Shared connector library"
+        subtitle="Tools and data sources agents can be allowed to use. Each points at a secret by NAME (an environment variable); the key itself is never stored here or sent to the browser. The Content Studio model layer (Claude, OpenAI, Gemini) is a connector here, not an agent."
+        action={<button className="btn-secondary" style={{ fontSize: "0.74rem" }} onClick={() => setEdit({ type: "other", name: "", secretRef: "", notes: "" })}>+ Add connector</button>}
+      >
+        <DataTable head={["Connector", "Type", "Secret reference", "Health", ""]} empty={connectors.length ? undefined : "No connectors."}>
+          {connectors.map((c) => (
+            <tr key={c.id}>
+              <td style={tdStrong}>{c.name}<div style={{ fontSize: "0.68rem", fontWeight: 400, color: "var(--text-muted)" }}>{c.notes}</div></td>
+              <td style={td}>{c.type}</td>
+              <td style={td}><code>{c.secretRef || "—"}</code></td>
+              <td style={td}>{c.secretRef ? <span className={`badge ${c.configured ? "badge-success" : "badge-danger"}`}>{c.configured ? "key is set" : "key missing"}</span> : <span className="badge badge-neutral">no secret</span>}</td>
+              <td style={{ ...td, whiteSpace: "nowrap" }}>
+                <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.55rem", marginRight: 6 }} onClick={() => setEdit(c)}>Edit</button>
+                <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.55rem", color: "var(--red-400)" }} onClick={() => void remove(c.id)}>Delete</button>
+              </td>
+            </tr>
+          ))}
+        </DataTable>
+        {edit ? (
+          <div style={{ marginTop: "1rem", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0 1rem" }}>
+            <Field label="Name"><input className="input" value={edit.name ?? ""} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
+            <Field label="Type"><select className="input" value={edit.type ?? "other"} onChange={(e) => setEdit({ ...edit, type: e.target.value as Conn["type"] })}>{CONNECTOR_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select></Field>
+            <Field label="Secret reference" hint="The NAME of the environment variable, like ANTHROPIC_API_KEY."><input className="input" value={edit.secretRef ?? ""} onChange={(e) => setEdit({ ...edit, secretRef: e.target.value.toUpperCase() })} /></Field>
+            <Field label="Notes"><input className="input" value={edit.notes ?? ""} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} /></Field>
+            <div style={{ gridColumn: "1 / -1", display: "flex", gap: "0.5rem" }}>
+              <button className="btn-primary" onClick={() => void save()}>Save connector</button>
+              <button className="btn-secondary" onClick={() => setEdit(null)}>Cancel</button>
+            </div>
+          </div>
+        ) : null}
+      </Panel>
+    </div>
+  );
+}
+
+/** Three existing pieces are controls, not agents: they stay where they are and are listed here so nothing is hidden. */
+function ExistingControls() {
+  return (
+    <Panel title="Existing controls (not agents)" subtitle="These keep working as they do today. They are configuration, so they are not in the registry.">
+      <ul style={{ margin: 0, paddingLeft: "1.1rem", fontSize: "0.8rem", color: "var(--text-secondary)", lineHeight: 1.8 }}>
+        <li><b>AI agent master switch</b> — Settings → AI agent master switch (stops every pipeline agent from sending, calling or moving leads).</li>
+        <li><b>Consent capture</b> — the lead-magnet editor (what the Sales Agent&apos;s Policy Gate checks before any send).</li>
+        <li><b>Pipeline kill switch</b> — each pipeline&apos;s own pause control.</li>
+      </ul>
+    </Panel>
+  );
+}

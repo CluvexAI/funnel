@@ -2,6 +2,7 @@
 // campaign translation. Deterministic (the same niche always drafts the same
 // campaign), like the creative agent, so every generated ad is testable.
 
+import { getNicheRules } from "./agent-rules";
 import type { CampaignPlan, Goal, KeywordSpec } from "./types";
 
 export interface Niche {
@@ -145,11 +146,13 @@ export interface NicheOffer {
 /** The AI agent's default offer for a niche (deterministic, editable). */
 export function offerFor(nicheLabel: string): NicheOffer {
   const niche = nicheLabel.trim();
+  // The discount, list, button and urgency line come from the niche agent's published settings (Admin > AI agents).
+  const r = getNicheRules();
   return {
-    title: `20% Off Your First ${niche} Visit`,
-    includes: "Free consultation\nUpfront pricing\nSatisfaction guarantee",
-    cta: "Book Now",
-    urgency: "This week only",
+    title: r.discountPct > 0 ? `${r.discountPct}% Off Your First ${niche} Visit` : `Your First ${niche} Visit`,
+    includes: r.includes,
+    cta: r.cta,
+    urgency: r.urgency,
   };
 }
 
@@ -186,13 +189,13 @@ export function nicheAdDraft(nicheLabel: string, offer?: NicheOffer): NicheAdDra
       `What you get: ${ofr.includes.replace(/\n/g, ", ")}. ` +
       `Transparent pricing, fast turnaround and a satisfaction-first approach. ` +
       `${ofr.cta} today.`,
-    descriptions: ["Free consultation", "Upfront pricing", `${ofr.cta} — ${ofr.urgency}`],
+    descriptions: [ofr.includes.split("\n").map((s) => s.trim()).filter(Boolean)[0] ?? "Free consultation", ofr.includes.split("\n").map((s) => s.trim()).filter(Boolean)[1] ?? "Upfront pricing", ofr.urgency ? `${ofr.cta} — ${ofr.urgency}` : ofr.cta],
     keywords: [
       { text: `${lower} near me`, matchType: "phrase" },
       { text: `best ${lower}`, matchType: "phrase" },
       { text: `${lower} services`, matchType: "exact" },
     ],
-    dailyBudget: 500,
+    dailyBudget: getNicheRules().dailyBudget,
   };
 }
 

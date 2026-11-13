@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import TechnicalSupport from "@/components/support/technical-support";
+import SupportEntry from "@/components/support/support-entry";
 
 export const metadata: Metadata = { title: "Technical Support" };
 
-// Resellers chat with the admin technical team here. They only ever see their own conversation.
+// Resellers chat with the admin technical team here and only ever see their own conversation. Admins see the inbox.
 export default function SupportPage() {
-  return <TechnicalSupport />;
+  return <SupportEntry />;
 }

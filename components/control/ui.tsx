@@ -73,8 +73,17 @@ function ask(props: Omit<Parameters<typeof AskDialog>[0], "onDone">): Promise<st
     const host = document.createElement("div");
     document.body.appendChild(host);
     const root = createRoot(host);
-    const done = (v: string | null) => { root.unmount(); host.remove(); resolve(v); };
-    root.render(<AskDialog {...props} onDone={done} />);
+    let closed = false;
+    // Unmounting a root from inside its own event handler (or while another root is rendering) corrupts React's fiber stack
+    // ("Unexpected Fiber popped"), so close it on a later task, never synchronously.
+    const done = (v: string | null) => {
+      if (closed) return;
+      closed = true;
+      resolve(v);
+      setTimeout(() => { root.unmount(); host.remove(); }, 0);
+    };
+    // Start rendering after the caller's current render / event has finished, for the same reason.
+    setTimeout(() => root.render(<AskDialog {...props} onDone={done} />), 0);
   });
 }
 

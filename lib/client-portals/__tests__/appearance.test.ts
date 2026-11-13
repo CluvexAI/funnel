@@ -11,6 +11,7 @@ import {
   PALETTES,
   autoContrastOn,
   contrastRatio,
+  effectiveAccent,
   ensureAccentContrast,
   googleFontsHref,
   lookFingerprint,
@@ -19,7 +20,8 @@ import {
   sanitizeAppearance,
   surpriseLook,
 } from "../appearance";
-import { STORE_BACKGROUNDS } from "../backgrounds";
+import { resolveStoreBackground, STORE_BACKGROUNDS } from "../backgrounds";
+import { STORE_TEMPLATES } from "../store-templates";
 
 describe("palette registry", () => {
   it("has unique ids and the three groups", () => {
@@ -32,12 +34,22 @@ describe("palette registry", () => {
 
   it("offers many colour options (curated + generated spectrum)", () => {
     const presets = PALETTES.filter((p) => p.group === "preset");
-    const luxury = PALETTES.filter((p) => p.group === "luxury");
-    const classic = PALETTES.filter((p) => p.group === "classic");
     expect(PALETTES.length).toBeGreaterThanOrEqual(140);
     expect(presets.length).toBeGreaterThanOrEqual(60);
-    expect(luxury.length).toBe(40);
-    expect(classic.length).toBe(40);
+  });
+
+  it("offers 49 named premium themes and 40 classic themes (older palettes stay valid but hidden)", () => {
+    const premium = PALETTES.filter((p) => p.group === "luxury" && !p.legacy);
+    const classic = PALETTES.filter((p) => p.group === "classic" && !p.legacy);
+    expect(premium).toHaveLength(49);
+    expect(classic).toHaveLength(40);
+    expect(premium.map((p) => p.name)).toEqual(expect.arrayContaining(["Obsidian Gold", "Royal Noir", "Honey Pop", "Grape Soda"]));
+    expect(classic.map((p) => p.name)).toEqual(expect.arrayContaining(["Noir Gold", "Synthwave", "Matrix", "Lagoon"]));
+    // every named theme has its own name font, and that font is one we can load
+    for (const p of [...premium, ...classic]) expect(FONTS.some((f) => f.id === p.font), `${p.name} → ${p.font}`).toBe(true);
+    // palettes saved before the named themes still resolve
+    expect(paletteById("gold-onyx")?.legacy).toBe(true);
+    expect(PALETTES.filter((p) => p.legacy).length).toBeGreaterThan(100);
   });
 
   it("keeps on-accent text at WCAG AA for every palette", () => {
@@ -133,10 +145,49 @@ describe("surpriseLook (plan §6)", () => {
 });
 
 describe("registries", () => {
-  it("exposes 15 layouts, 5 finishes and 8 fonts", () => {
+  it("exposes 15 layouts, 5 finishes and the eight curated picker fonts", () => {
     expect(LAYOUTS).toHaveLength(15);
     expect(FINISHES).toHaveLength(5);
-    expect(FONTS).toHaveLength(8);
+    const curated = FONTS.filter((f) => f.tag).map((f) => `${f.name} (${f.tag})`);
+    expect(curated).toEqual([
+      "Inter (Modern)", "Playfair Display (Elegant)", "Poppins (Friendly)", "Raleway (Premium)",
+      "Merriweather (Classic)", "Oswald (Bold)", "Lato (Clean)", "Montserrat (Strong)",
+    ]);
+  });
+
+  it("offers 150 template looks, each with its own canvas", () => {
+    expect(STORE_TEMPLATES).toHaveLength(150);
+    expect(new Set(STORE_TEMPLATES.map((t) => t.id)).size).toBe(150);
+    expect(new Set(STORE_TEMPLATES.map((t) => t.bg)).size).toBe(150);
+  });
+
+  it("offers the 16 animated background looks, painted in the store's accent", () => {
+    for (const id of ["fx-aurora", "fx-glow", "mesh", "fx-rays", "fx-grid", "waves", "fx-beams", "fx-stripes", "fx-spotlight", "fx-orbit", "dots", "fx-mandala", "fx-blockprint", "fx-vintage", "fx-weave"]) {
+      expect(STORE_BACKGROUNDS.some((b) => b.id === id), id).toBe(true);
+    }
+    const violet = resolveStoreBackground("fx-grid", undefined, "#8B5CF6").css;
+    const orange = resolveStoreBackground("fx-grid", undefined, "#F97316").css;
+    expect(violet).not.toBe(orange);
+    expect(orange).toContain("249, 115, 22");
+    // a look that isn't accent-aware paints the same whatever the accent is
+    expect(resolveStoreBackground("midnight", undefined, "#F97316").css).toBe(resolveStoreBackground("midnight").css);
+  });
+
+  it("works out the accent a store ends up with", () => {
+    const base = { ...DEFAULT_APPEARANCE };
+    expect(effectiveAccent(base, "#F97316")).toBe("#F97316");
+    expect(effectiveAccent({ ...base, accent: "#EC4899" }, "#F97316")).toBe("#EC4899");
+    const gold = paletteById("pt-obsidian-gold")!;
+    expect(effectiveAccent({ ...base, palette: { type: "luxury", id: gold.id } }, "#F97316")).toBe(gold.tokens.accent);
+  });
+
+  it("accepts the extra-large sizes and a body font that follows the theme", () => {
+    const s = sanitizeAppearance({ ...DEFAULT_APPEARANCE, sizes: { text: "xlarge", heading: "xlarge" }, fonts: { heading: "template", body: "template" } });
+    expect(s.sizes).toEqual({ text: "xlarge", heading: "xlarge" });
+    expect(s.fonts.body).toBe("template");
+    const r = resolveAppearance(s, { templateAccent: "#F97316", templateLight: false, templateHeadingStack: "serif" });
+    expect(r.textScale).toBeGreaterThan(1.12);
+    expect(r.bodyStack).toContain("Inter");
   });
 
   it("builds a Google Fonts href for the chosen fonts only", () => {

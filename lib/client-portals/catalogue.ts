@@ -10,12 +10,12 @@ import {
   LOW_CONFIDENCE_THRESHOLD,
   coerceProductType,
   generateCatalogFromPrompt,
-  generateWithClaude,
   imageForProduct,
   specificImageForProduct,
   validateGeneratedProducts,
   type GeneratedCatalog,
 } from "./ai-products";
+import { generateWithClaude } from "./ai-products-server";
 import type { CategoryDef } from "./categories";
 import { groundingText, productAllowed, type BusinessProfile } from "./business-profile";
 

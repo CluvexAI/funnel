@@ -11,6 +11,8 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { connectorAllowed } from "@/lib/agents/runtime";
+import { openAgentCall } from "@/lib/agents/use";
 import { saveUploadBytes } from "@/lib/uploads/storage";
 import {
   classifyIndustry,
@@ -19,6 +21,7 @@ import {
   INDUSTRY_LABEL,
 } from "@/lib/client-portals/ai-products";
 import type { IndustryId, ProductType } from "@/lib/client-portals/ai-products";
+import { coverPrompt, type CoverPalette } from "@/lib/client-portals/cover-prompt";
 
 export interface StoreContentDraft {
   tagline: string;
@@ -335,7 +338,11 @@ export async function generateStoreContent(input: {
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey) return builtin;
 
-  const { system, user } = buildContentPrompt(input);
+  const { system: baseSystem, user } = buildContentPrompt(input);
+  const call = openAgentCall("ai-content-agent", { model: CLAUDE_MODEL, maxTokens: 4096 }, { task: input.businessName, action: "draft_store_copy" });
+  if (call.stopped) return builtin;
+  const system = call.system(baseSystem);
+  const started = Date.now();
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const response = await fetch(CLAUDE_API_URL, {
@@ -346,26 +353,29 @@ export async function generateStoreContent(input: {
           "anthropic-version": "2023-06-01",
         },
         body: JSON.stringify({
-          model: CLAUDE_MODEL,
-          max_tokens: 4096,
+          model: call.model,
+          max_tokens: call.maxTokens,
           system,
           messages: [{ role: "user", content: user }],
         }),
         signal: AbortSignal.timeout(30_000),
       });
       // Rejected key or upstream outage won't improve on retry — degrade now.
-      if (!response.ok) return builtin;
+      if (!response.ok) { call.log({ input: input.businessName, output: `HTTP ${response.status}`, ok: false, engine: "fallback", fallback: true }); return builtin; }
 
-      const payload = (await response.json()) as { content?: { type: string; text?: string }[] };
+      const payload = (await response.json()) as { content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
       const text = (payload.content ?? [])
         .filter((block) => block.type === "text")
         .map((block) => block.text ?? "")
         .join("");
-      return claudeDraft(parseContentJson(text), input);
+      const draft = claudeDraft(parseContentJson(text), input);
+      call.log({ input: input.businessName, output: text.slice(0, 2000), ok: true, engine: "claude", fallback: false, outcome: "store copy drafted", tokensIn: Number(payload.usage?.input_tokens) || 0, tokensOut: Number(payload.usage?.output_tokens) || 0, latencyMs: Date.now() - started });
+      return draft;
     } catch {
       // Malformed JSON or network hiccup: retry once, then fall back to builtin.
     }
   }
+  call.log({ input: input.businessName, output: "Claude's answer could not be used", ok: false, engine: "fallback", fallback: true });
   return builtin;
 }
 
@@ -377,12 +387,18 @@ function buildImagePrompt(opts: {
   type?: string;
   businessName: string;
   niche: string;
+  scene?: string;
+  /** Store hero banner: the cinematic picture in the store's own colours (lib/client-portals/cover-prompt.ts). */
+  palette?: CoverPalette;
 }): string {
   const industry = classifyIndustry({
     prompt: `${opts.name} ${opts.type ?? ""}`,
     portalNiche: opts.niche,
     categoryHint: opts.niche,
   });
+  if (opts.kind === "cover" && opts.palette) {
+    return coverPrompt({ businessName: opts.businessName, niche: opts.niche, industry, palette: opts.palette });
+  }
   const subject =
     opts.kind === "cover"
       ? `Wide hero image of ${opts.businessName}, a ${INDUSTRY_LABEL[industry ?? "retail"].toLowerCase()} business`
@@ -392,8 +408,9 @@ function buildImagePrompt(opts: {
     industry === "restaurant"
       ? "Appetizing, warm and inviting; natural window light, shallow depth of field, crisp texture."
       : "Premium, polished and inviting; soft studio light, shallow depth of field, crisp detail.",
+    opts.scene ? opts.scene.slice(0, 600) : "",
     "No text, no watermarks, no logos anywhere in the frame.",
-  ].join(" ");
+  ].filter(Boolean).join(" ");
 }
 
 /**
@@ -408,6 +425,8 @@ async function generateWithOpenAI(
     type?: string;
     businessName: string;
     niche: string;
+    scene?: string;
+    palette?: CoverPalette;
   },
   apiKey: string,
 ): Promise<string | null> {
@@ -651,9 +670,14 @@ export async function generateStoreImage(opts: {
   type?: string;
   businessName: string;
   niche: string;
+  /** Extra art direction (what to depict / never show) — used by the Instant Ad Builder. */
+  scene?: string;
+  /** Store hero banner colours — switches the cover to the cinematic, palette-matched prompt. */
+  palette?: CoverPalette;
 }): Promise<{ url: string; engine: "openai" | "art" }> {
   const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (apiKey) {
+  // An administrator can switch a service off for this agent (Admin > AI agents > Connectors); the in-app art is used instead.
+  if (apiKey && connectorAllowed("ai-content-agent", "openai")) {
     const url = await generateWithOpenAI(opts, apiKey);
     if (url) return { url, engine: "openai" };
   }
@@ -685,7 +709,7 @@ export async function generateBrandVideo(opts: {
   prompt: string;
 }): Promise<{ url: string } | null> {
   const apiKey = process.env.FAL_KEY?.trim();
-  if (!apiKey) return null;
+  if (!apiKey || !connectorAllowed("ai-content-agent", "fal")) return null;
 
   try {
     const response = await fetch(FAL_SEEDANCE_URL, {

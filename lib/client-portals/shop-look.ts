@@ -4,6 +4,7 @@
 // Client-safe: pure data + maths.
 
 import {
+  effectiveAccent,
   googleFontsHref,
   resolveAppearance,
   type AppearanceTokens,
@@ -42,7 +43,7 @@ export interface ShopLook {
 export function lookFor(appearance: StoreAppearance, templateKey: string | null | undefined): { theme: ShopCatalog["theme"]; look: ShopLook } {
   const tpl = storeTemplateById(templateKey);
   // Same rule the studio has always used for the canvas: an explicit background wins, "template" follows the template.
-  const canvas = resolveStoreBackground(appearance.background, appearance.background === "template" ? tpl.bg : undefined);
+  const canvas = resolveStoreBackground(appearance.background, appearance.background === "template" ? tpl.bg : undefined, effectiveAccent(appearance, tpl.primary));
   const r = resolveAppearance(appearance, {
     templateAccent: tpl.primary,
     templateLight: canvas.mode === "light",

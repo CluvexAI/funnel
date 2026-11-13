@@ -25,6 +25,34 @@ export interface StoreBackground {
    * injection site (see backgroundMotionCss()).
    */
   keyframes?: string;
+  /**
+   * Accent-aware canvases (Appearance ▸ Background "fx" looks): the same pattern painted in the store's accent colour.
+   * `css` is this painted with FX_DEFAULT_ACCENT, for callers that don't know the accent.
+   */
+  cssFor?: (accent: string) => string;
+}
+
+export const FX_DEFAULT_ACCENT = "#8B5CF6";
+const FX_BASE = "#0A0A12";
+
+function rgba(hex: string, alpha: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return `rgba(139,92,246,${alpha})`;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+/** Lighten toward white — the second glow colour of the aurora. */
+function lift(hex: string, amount: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return "#C4B5FD";
+  const n = parseInt(m[1], 16);
+  const mix = (c: number) => Math.round(c + (255 - c) * amount).toString(16).padStart(2, "0");
+  return `#${mix((n >> 16) & 255)}${mix((n >> 8) & 255)}${mix(n & 255)}`.toUpperCase();
+}
+
+function fx(id: string, name: string, make: (accent: string) => string, keyframes?: string): StoreBackground {
+  return { id, name, mode: "dark", css: make(FX_DEFAULT_ACCENT), cssFor: make, ...(keyframes ? { keyframes } : {}) };
 }
 
 /** Fallback for the public shop when nothing is chosen yet. */
@@ -112,6 +140,73 @@ export const STORE_BACKGROUNDS: StoreBackground[] = [
     keyframes:
       "@keyframes neonPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.82; } }",
   },
+  // ── Accent-aware animated looks (the Background grid in Appearance) ───────
+  fx(
+    "fx-aurora",
+    "Aurora",
+    (a) => `radial-gradient(ellipse at 20% 10%, ${rgba(a, 0.38)} 0%, transparent 55%) 0 0/170% 170%, radial-gradient(ellipse at 85% 20%, ${rgba(lift(a, 0.35), 0.28)} 0%, transparent 55%) 0 0/170% 170%, ${FX_BASE}`,
+    "@keyframes fxAurora { 0%,100% { background-position: 0% 0%; } 50% { background-position: 14% 10%; } }",
+  ),
+  fx(
+    "fx-glow",
+    "Glow",
+    (a) => `radial-gradient(circle at 50% 0%, ${rgba(a, 0.34)} 0%, transparent 58%) 0 0/140% 140%, ${FX_BASE}`,
+    "@keyframes fxGlow { 0%,100% { background-position: 0% 0%; } 50% { background-position: 0% 12%; } }",
+  ),
+  fx(
+    "fx-rays",
+    "Rays",
+    (a) => `repeating-conic-gradient(from 160deg at 50% -8%, ${rgba(a, 0.16)} 0deg 3deg, transparent 3deg 11deg), radial-gradient(ellipse at 50% -10%, ${rgba(a, 0.35)} 0%, transparent 60%), ${FX_BASE}`,
+  ),
+  fx(
+    "fx-grid",
+    "Grid",
+    (a) => `repeating-linear-gradient(0deg, ${rgba(a, 0.16)} 0 1px, transparent 1px 28px), repeating-linear-gradient(90deg, ${rgba(a, 0.16)} 0 1px, transparent 1px 28px), ${FX_BASE}`,
+    "@keyframes fxGrid { 0% { background-position: 0 0, 0 0; } 100% { background-position: 0 28px, 28px 0; } }",
+  ),
+  fx(
+    "fx-beams",
+    "Beams",
+    (a) => `repeating-linear-gradient(115deg, ${rgba(a, 0.14)} 0 2px, transparent 2px 40px), ${FX_BASE}`,
+    "@keyframes fxBeams { 0% { background-position: 0 0; } 100% { background-position: 160px 0; } }",
+  ),
+  fx(
+    "fx-stripes",
+    "Stripes",
+    (a) => `repeating-linear-gradient(135deg, ${rgba(a, 0.16)} 0 46px, transparent 46px 120px), ${FX_BASE}`,
+    "@keyframes fxStripes { 0% { background-position: 0 0; } 100% { background-position: 340px 0; } }",
+  ),
+  fx(
+    "fx-spotlight",
+    "Spotlight",
+    (a) => `radial-gradient(ellipse at 50% 18%, ${rgba(a, 0.4)} 0%, transparent 52%) 0 0/130% 130%, ${FX_BASE}`,
+    "@keyframes fxSpot { 0%,100% { background-position: 0% 0%; } 50% { background-position: 10% 6%; } }",
+  ),
+  fx(
+    "fx-orbit",
+    "Orbit",
+    (a) => `radial-gradient(circle at 50% 50%, ${rgba(a, 0.16)} 0%, transparent 38%), repeating-radial-gradient(circle at 50% 50%, transparent 0 46px, ${rgba(a, 0.14)} 46px 47px), ${FX_BASE}`,
+  ),
+  fx(
+    "fx-mandala",
+    "Mandala",
+    (a) => `repeating-conic-gradient(from 0deg at 50% 50%, ${rgba(a, 0.2)} 0deg 5deg, transparent 5deg 15deg), radial-gradient(circle at 50% 50%, transparent 0 22%, ${FX_BASE} 72%), ${FX_BASE}`,
+  ),
+  fx(
+    "fx-blockprint",
+    "Block Print",
+    (a) => `linear-gradient(45deg, ${rgba(a, 0.14)} 25%, transparent 25%) 0 0/30px 30px, linear-gradient(-45deg, ${rgba(a, 0.14)} 25%, transparent 25%) 0 0/30px 30px, radial-gradient(${rgba(a, 0.2)} 2px, transparent 2.5px) 15px 15px/30px 30px, ${FX_BASE}`,
+  ),
+  fx(
+    "fx-vintage",
+    "Vintage",
+    (a) => `radial-gradient(${rgba(a, 0.2)} 0.9px, transparent 1.3px) 0 0/7px 7px, radial-gradient(ellipse at 50% 40%, ${rgba(a, 0.14)} 0%, transparent 62%), ${FX_BASE}`,
+  ),
+  fx(
+    "fx-weave",
+    "Weave",
+    (a) => `repeating-linear-gradient(0deg, ${rgba(a, 0.2)} 0 2px, transparent 2px 9px), repeating-linear-gradient(90deg, ${rgba(a, 0.2)} 0 2px, transparent 2px 9px), ${FX_BASE}`,
+  ),
   {
     id: "silk",
     name: "Silk",
@@ -141,6 +236,12 @@ const BACKGROUND_ANIMATIONS: Record<string, string> = {
   waves: "wavesSlide 18s linear infinite",
   "neon-grid": "neonPulse 5s ease-in-out infinite",
   silk: "silkSheen 20s ease-in-out infinite",
+  "fx-aurora": "fxAurora 24s ease-in-out infinite",
+  "fx-glow": "fxGlow 9s ease-in-out infinite",
+  "fx-grid": "fxGrid 14s linear infinite",
+  "fx-beams": "fxBeams 26s linear infinite",
+  "fx-stripes": "fxStripes 40s linear infinite",
+  "fx-spotlight": "fxSpot 14s ease-in-out infinite",
 };
 
 export function backgroundAnimation(id: string): string | undefined {
@@ -178,12 +279,14 @@ export function makeCustomBackground(hex: string): string {
 export function resolveStoreBackground(
   value: string | null | undefined,
   fallbackCss: string = DEFAULT_SHOP_BACKGROUND,
+  /** The store's accent: accent-aware looks (Aurora, Rays, Grid…) are painted in it. */
+  accent?: string,
 ): { css: string; mode: "dark" | "light" } {
   if (!value || value === TEMPLATE_BACKGROUND) {
     return { css: fallbackCss, mode: "dark" };
   }
   const preset = STORE_BACKGROUNDS.find((b) => b.id === value);
-  if (preset) return { css: preset.css, mode: preset.mode };
+  if (preset) return { css: preset.cssFor ? preset.cssFor(accent ?? FX_DEFAULT_ACCENT) : preset.css, mode: preset.mode };
 
   if (value.startsWith(CUSTOM_BACKGROUND_PREFIX)) {
     const hex = value.slice(CUSTOM_BACKGROUND_PREFIX.length);

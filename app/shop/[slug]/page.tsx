@@ -10,6 +10,7 @@ import { createShopPaymentLink, fetchShop, submitCheckout, submitInquiry } from 
 import type { ShopCatalog, ShopItem } from "@/lib/client-portals/shop";
 import { shopLookVars, type ShopLook } from "@/lib/client-portals/shop-look";
 import { shopAccentVars } from "@/lib/client-portals/theme-color";
+import { DEFAULT_COVER_FILTER } from "@/lib/client-portals/default-cover";
 import { STUDIO_READY_MSG, applyStudioDraft, isStudioDraftMessage, type StudioDraft } from "@/lib/client-portals/studio-draft";
 import { promptInstall, useInstallState } from "@/components/client-portals/pwa-install";
 import { GoogleGIcon, GoogleReviewFlow, GoogleWordmark } from "@/components/client-portals/google-review-flow";
@@ -300,6 +301,10 @@ function ShopPageInner() {
         >
           {catalog.about.coverImageUrl ? (
             <img src={catalog.about.coverImageUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+          ) : catalog.about.coverFallbackUrl ? (
+            // No cover of their own yet: a photo that fits the business type, darkened so the title reads.
+            // eslint-disable-next-line @next/next/no-img-element -- remote stock photo
+            <img src={catalog.about.coverFallbackUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", filter: DEFAULT_COVER_FILTER }} />
           ) : null}
         </div>
         <div style={{ maxWidth: 860, margin: "-62px auto 0", padding: "0 1.15rem", position: "relative" }}>

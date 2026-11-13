@@ -5,6 +5,7 @@
 
 import { getFunnelsRaw } from "@/components/funnel/storage";
 import { useEffect } from "react";
+import { getSalesRules, loadSalesRules } from "./center-rules";
 import { defaultPlaybookSteps, type PlaybookTemplateKey } from "./playbooks";
 import {
   addLane,
@@ -206,6 +207,25 @@ function isWithinQuietHours(config: AgentConfig, at: number): boolean {
   return minutes >= (sh || 0) * 60 + (sm || 0) && minutes < (eh || 24) * 60 + (em || 0);
 }
 
+/** The platform send window the administrator set (Admin > AI agents > AI Sales Agent). 00:00 to 23:59 means no extra limit. */
+function isWithinPlatformWindow(at: number): boolean {
+  const w = getSalesRules().window;
+  if (w.start === "00:00" && w.end === "23:59") return true;
+  const d = new Date(at);
+  const minutes = d.getHours() * 60 + d.getMinutes();
+  const [sh, sm] = w.start.split(":").map(Number);
+  const [eh, em] = w.end.split(":").map(Number);
+  return minutes >= (sh || 0) * 60 + (sm || 0) && minutes <= (eh || 0) * 60 + (em || 0);
+}
+
+function nextPlatformWindowStart(from: Date): number {
+  const [h, m] = getSalesRules().window.start.split(":").map(Number);
+  const next = new Date(from);
+  next.setHours(h || 0, m || 0, 0, 0);
+  if (next.getTime() <= from.getTime()) next.setDate(next.getDate() + 1);
+  return next.getTime();
+}
+
 /** §7.2.5 — calls only inside the configured calling window (separate from quiet hours). */
 function isWithinCallingWindow(config: AgentConfig, at: number): boolean {
   const w = config.voiceSetup?.callingWindow;
@@ -238,6 +258,9 @@ export function policyGate(ctx: GateContext): GateResult {
     return { decision: "allowed" };
   }
 
+  // The administrator's controls (Agent Configuration Center). They can only tighten the checks below, never loosen them.
+  const center = getSalesRules();
+  if (!ctx.replay && center.paused) return { decision: "blocked", reason: "Paused by the platform administrator" };
   if (!ctx.replay && config.paused) return { decision: "blocked", reason: config.pauseReason || "Agent paused" };
   if (!ctx.replay && !config.enabled) return { decision: "blocked", reason: "Agent disabled on this pipeline" };
   if (lead.agentPaused && (!lead.pauseUntil || lead.pauseUntil > Date.now())) {
@@ -286,6 +309,16 @@ export function policyGate(ctx: GateContext): GateResult {
     return {
       decision: "blocked",
       reason: `Outside quiet hours — rescheduled for ${new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
+      rescheduleAt: at,
+    };
+  }
+
+  // The platform send window the administrator set applies to every pipeline, on top of the pipeline's own quiet hours.
+  if (!ctx.replay && !isWithinPlatformWindow(Date.now())) {
+    const at = nextPlatformWindowStart(new Date());
+    return {
+      decision: "blocked",
+      reason: `Outside the platform send window (${center.window.start}–${center.window.end}) — rescheduled for ${new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
       rescheduleAt: at,
     };
   }
@@ -356,11 +389,11 @@ export function policyGate(ctx: GateContext): GateResult {
 
   if (ctx.body) {
     const lower = ctx.body.toLowerCase();
-    const banned = [...BLOCKED_PHRASES, ...config.bannedClaims]
+    const banned = [...BLOCKED_PHRASES, ...config.bannedClaims, ...center.bannedTerms]
       .map((p) => p.trim().toLowerCase())
       .filter(Boolean);
     const hit = banned.find((p) => lower.includes(p));
-    if (hit) return { decision: "blocked", reason: `Content policy: banned claim “${hit}”` };
+    if (hit) return { decision: "blocked", reason: center.bannedTerms.some((t) => t.trim().toLowerCase() === hit) ? `Content policy (platform): banned term “${hit}”` : `Content policy: banned claim “${hit}”` };
   }
 
   if (ctx.offerName && config.allowedOffers.length > 0) {
@@ -376,6 +409,12 @@ export function policyGate(ctx: GateContext): GateResult {
   }
   if (ctx.amount !== undefined && config.handoffAboveAmount > 0 && ctx.amount > config.handoffAboveAmount) {
     return { decision: "needs_approval", reason: "Deal value above handoff threshold" };
+  }
+
+  // The tier the administrator set for "send a message to a lead" (Approval tiers tab).
+  if (channel && !ctx.replay) {
+    if (center.sendTier === "never_autonomous") return { decision: "blocked", reason: "Platform policy: the agent may draft but never send on its own" };
+    if (center.sendTier === "human_approval") return { decision: "needs_approval", reason: "Platform policy: every send needs a person's approval" };
   }
 
   if (channel) {
@@ -1413,6 +1452,8 @@ export function forceRunLead(leadId: string): { ok: boolean; error?: string; alr
 export function initAgentConfig(pipelineId: string, template: PlaybookTemplateKey = "verify_only"): AgentConfig {
   const existing = agentConfigOf(pipelineId);
   if (existing) return existing;
+  // The starting values come from the AI Sales Agent's published settings (Admin > AI agents); today's values until then.
+  const start = getSalesRules().defaults;
   const id = uid("agent");
   const config: AgentConfig = {
     id,
@@ -1422,7 +1463,7 @@ export function initAgentConfig(pipelineId: string, template: PlaybookTemplateKe
     testMode: false,
     goal: "book_meeting",
     autonomyLevel: 1,
-    approvalsRequiredUntil: 25,
+    approvalsRequiredUntil: start.approvalsRequiredUntil,
     approvalsUsed: 0,
     playbookTemplate: template,
     speed: "fast",
@@ -1440,16 +1481,16 @@ export function initAgentConfig(pipelineId: string, template: PlaybookTemplateKe
       voice: { enabled: false, number: "" },
       email: { enabled: false, from: "" },
     },
-    quietHours: { enabled: true, start: "09:00", end: "20:00" },
-    maxTouches: 8,
-    dailyCaps: { sms: 3, call: 2, email: 3 },
+    quietHours: { enabled: true, start: start.quietStart, end: start.quietEnd },
+    maxTouches: start.maxTouches,
+    dailyCaps: { ...start.dailyCaps },
     dayStamp: todayStamp(),
     dayCounts: { sms: 0, call: 0, email: 0 },
-    maxDiscountPct: 10,
+    maxDiscountPct: start.maxDiscountPct,
     priceFloor: 0,
     allowedOffers: [],
-    monthlyBudget: 2000,
-    handoffAboveAmount: 50000,
+    monthlyBudget: start.monthlyBudget,
+    handoffAboveAmount: start.handoffAboveAmount,
     stageMap: defaultStageMap(pipelineId),
     testSent: false,
     createdAt: Date.now(),
@@ -1564,9 +1605,12 @@ export function runAgentTick(): void {
 
 export function AgentTicker(): null {
   useEffect(() => {
+    // The administrator's rules (banned terms, send window, tier, kill switch) are fetched here and refreshed every few minutes.
+    void loadSalesRules(true);
+    const rules = setInterval(() => void loadSalesRules(), 60_000);
     runAgentTick();
     const id = setInterval(runAgentTick, 1500);
-    return () => clearInterval(id);
+    return () => { clearInterval(id); clearInterval(rules); };
   }, []);
   return null;
 }

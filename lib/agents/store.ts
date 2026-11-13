@@ -1,0 +1,899 @@
+// Agent Configuration Center — the versioned store. Everything an admin saves lives here and every agent reads it at run time.
+// Two InsForge documents (the same `app_documents` convention as the rest of the admin data): "agent-config" holds the registry,
+// versions, files, guardrails, tiers, connectors, memory, schedules, tests, suggestions, reviews and the approval queue;
+// "agent-runs" holds the (capped) run and test-run history. Admin only: no route outside /api/control reaches these functions.
+// Every write also appends to the existing admin audit log.
+//
+// This module IS the store interface: the loader (runtime.ts), the dashboard (admin.ts), the scheduler, tests and the improvement job
+// call these functions and never touch the documents directly. Moving runs, test runs, suggestions and approvals to real tables
+// (migrations/011_agent_center.sql, written but not applied) therefore changes only this file.
+
+import { randomBytes } from "node:crypto";
+import { docIO } from "@/lib/insforge/doc-store";
+import { recordAudit } from "@/lib/admin/audit";
+import { AGENT_SEEDS, GENERIC_ACTIONS } from "./defs";
+import { SEED_FILES } from "./seed-files";
+import { MAX_FILES_PER_AGENT, contentHash, validateAgentFile } from "./files";
+import {
+  CONNECTOR_TYPES, DEFAULT_MEMORY, DEFAULT_SETTINGS, EMPTY_GUARDRAILS, EMPTY_ROLE, SCHEDULE_TASKS, TEST_TYPES, TIERS,
+  type ActionDef, type Agent, type AgentClass, type AgentConnector, type AgentFile, type AgentRun, type AgentSchedule, type AgentVersion,
+  type ApprovalItem, type CenterSettings, type Connector, type ConnectorType, type FileKind, type Guardrails, type MemorySettings, type ReviewEntry, type RoleSpec,
+  type ScheduleTask, type Suggestion, type TestCase, type TestRun, type TestType, type Tier, type TierMap,
+} from "./types";
+
+export interface Actor { id: string; email: string }
+const SYSTEM_ACTOR: Actor = { id: "system", email: "system" };
+
+interface ConfigDb {
+  version: 1;
+  /** Pauses every agent at once (the Configuration Center's own master switch). */
+  masterPause: boolean;
+  settings: CenterSettings;
+  /** One-time data migrations that have run. */
+  flags?: Record<string, boolean>;
+  agents: Agent[];
+  versions: AgentVersion[];
+  files: AgentFile[];
+  guardrails: Record<string, Guardrails>;
+  tiers: Record<string, TierMap>;
+  connectors: Connector[];
+  agentConnectors: Record<string, AgentConnector[]>;
+  memory: Record<string, MemorySettings>;
+  schedules: AgentSchedule[];
+  tests: TestCase[];
+  suggestions: Suggestion[];
+  reviews: ReviewEntry[];
+  approvals: ApprovalItem[];
+}
+interface RunsDb { version: 1; runs: AgentRun[]; testRuns: TestRun[] }
+
+const configIO = docIO("agent-config", "AGENT_CONFIG_STORE_PATH", "agent-config-store.json");
+const runsIO = docIO("agent-runs", "AGENT_RUNS_STORE_PATH", "agent-runs-store.json");
+
+export const MAX_RUNS = 3000;
+export const MAX_TEST_RUNS = 300;
+export const MAX_VERSIONS_PER_AGENT = 200;
+export const MAX_HISTORY = 10;
+
+const newId = (p: string) => `${p}_${randomBytes(6).toString("base64url")}`;
+const clip = (v: unknown, n: number): string => (typeof v === "string" ? v.replace(/\r\n/g, "\n").trim().slice(0, n) : "");
+const lines = (v: unknown, n: number, max: number): string[] => (Array.isArray(v) ? v : typeof v === "string" ? v.split("\n") : []).map((x) => clip(x, max)).filter(Boolean).slice(0, n);
+
+// ─── Defaults and seeding ─────────────────────────────────────────────────────────────────────────────────────────
+
+const DEFAULT_CONNECTORS: Omit<Connector, "id" | "createdAt">[] = [
+  { type: "anthropic", name: "Claude (Anthropic)", secretRef: "ANTHROPIC_API_KEY", notes: "Model calls for the Claude agents and employees." },
+  { type: "openai", name: "OpenAI images", secretRef: "OPENAI_API_KEY", notes: "Store and ad imagery (gpt-image-1); also an optional Content Studio model." },
+  { type: "gemini", name: "Google Gemini", secretRef: "GEMINI_API_KEY", notes: "Optional Content Studio model." },
+  { type: "fal", name: "fal.ai video", secretRef: "FAL_KEY", notes: "Brand video clips (Seedance)." },
+  { type: "facebook", name: "Meta / Facebook", secretRef: "FB_APP_SECRET", notes: "Facebook and Instagram ads and publishing." },
+  { type: "google", name: "Google (Ads, Places)", secretRef: "GOOGLE_CLIENT_SECRET", notes: "Google Ads and Business Profile." },
+  { type: "maps", name: "Google Maps / Places", secretRef: "GOOGLE_MAPS_API_KEY", notes: "Business lookup (category, website, hours) for the 360 profile and audits." },
+  { type: "search", name: "Perplexity web search", secretRef: "PERPLEXITY_API_KEY", notes: "Web evidence for the business profile (directories, reviews, social)." },
+  { type: "seo", name: "DataForSEO", secretRef: "DATAFORSEO_LOGIN", notes: "Rankings, backlinks and domain strength for audits (also needs DATAFORSEO_PASSWORD)." },
+  { type: "llm", name: "OpenCode (audit model)", secretRef: "OPENCODE_API_KEY", notes: "The model the audit agent tries first; Claude answers when it is not set." },
+];
+
+function emptyConfig(): ConfigDb {
+  return {
+    version: 1, masterPause: false, settings: { ...DEFAULT_SETTINGS }, agents: [], versions: [], files: [], guardrails: {}, tiers: {}, connectors: [], agentConnectors: {},
+    memory: {}, schedules: [], tests: [], suggestions: [], reviews: [], approvals: [],
+  };
+}
+
+const tiersFor = (actions: ActionDef[]): TierMap => Object.fromEntries(actions.map((a) => [a.key, { tier: a.defaultTier, limit: "" }]));
+
+/** Connector types each class starts with (the admin changes them on the Connectors tab). */
+export function defaultConnectorTypes(slug: string, cls: AgentClass): ConnectorType[] {
+  if (cls === "C") return [];
+  // The services each agent's code really calls (see lib/agents/wiring.ts for its files).
+  const extra: Record<string, ConnectorType[]> = {
+    "ai-content-agent": ["openai", "fal"], "content-studio-video-ai": ["openai", "gemini"], "ai-ads-create-ad": ["facebook", "google"], "ai-ads-promote": [],
+    "ai-audit-agent": ["llm", "maps", "seo"], "business-profile-inference": ["maps", "search"],
+  };
+  return ["anthropic", ...(extra[slug] ?? [])];
+}
+
+function seedAgent(db: ConfigDb, seed: (typeof AGENT_SEEDS)[number], now: number): void {
+  db.agents.push({
+    slug: seed.slug, name: seed.name, cls: seed.cls, codePath: seed.codePath, summary: seed.summary, status: "active", liveVersion: 1, owner: "", wired: seed.wired,
+    builtin: true, actions: seed.actions, passThreshold: 80, monthlyCapUsd: null, createdAt: now, updatedAt: now,
+  });
+  db.versions.push({
+    id: newId("ver"), agent: seed.slug, n: 1, role: seed.role, instructions: seed.instructions, model: seed.model, maxTokens: seed.maxTokens, params: seed.params ?? {}, pendingFiles: [],
+    status: "live", author: "seed", note: "Seeded from the code (the exact built-in prompt).", createdAt: now, publishedAt: now,
+  });
+  db.guardrails[seed.slug] = { ...EMPTY_GUARDRAILS };
+  db.tiers[seed.slug] = tiersFor(seed.actions);
+  db.memory[seed.slug] = { ...DEFAULT_MEMORY };
+  db.agentConnectors[seed.slug] = defaultConnectorTypes(seed.slug, seed.cls)
+    .map((t) => db.connectors.find((c) => c.type === t))
+    .filter((c): c is Connector => !!c)
+    .map((c) => ({ connectorId: c.id, access: c.type === "facebook" || c.type === "google" ? ("read" as const) : ("write" as const), scope: "" }));
+}
+
+function load(): ConfigDb {
+  const raw = configIO.read() as Partial<ConfigDb> | null;
+  const db: ConfigDb = { ...emptyConfig(), ...(raw ?? {}) };
+  db.settings = { ...DEFAULT_SETTINGS, ...(raw?.settings ?? {}) };
+  let changed = !raw;
+  const now = Date.now();
+  if (db.connectors.length === 0) {
+    db.connectors = DEFAULT_CONNECTORS.map((c) => ({ ...c, id: newId("con"), createdAt: now }));
+    changed = true;
+  }
+  // First read seeds the registry; later reads add any agent the code has gained since.
+  for (const seed of AGENT_SEEDS) {
+    if (!db.agents.some((a) => a.slug === seed.slug)) {
+      seedAgent(db, seed, now);
+      changed = true;
+    }
+  }
+  // The Sales Agent's "send a message" tier is now ENFORCED by the Policy Gate. Older seeds started it at Human approval (which did
+  // nothing), so move it to Automate once, or every send would suddenly need approval. The pipeline's own autonomy level still applies.
+  db.flags = db.flags ?? {};
+  if (!db.flags.salesSendTier) {
+    const t = db.tiers["ai-sales-agent"]?.send_message;
+    if (t && t.tier === "human_approval") { t.tier = "automate"; changed = true; }
+    db.flags.salesSendTier = true;
+    changed = true;
+  }
+  // Service connectors added later (Maps, web search, SEO, OpenCode): add the library entries and link them to the agents whose code uses
+  // them, once. An admin who later removes a link keeps it removed.
+  if (!db.flags.connectors2) {
+    for (const def of DEFAULT_CONNECTORS) if (!db.connectors.some((c) => c.secretRef === def.secretRef)) db.connectors.push({ ...def, id: newId("con"), createdAt: now });
+    for (const seed of AGENT_SEEDS) {
+      const links = (db.agentConnectors[seed.slug] = db.agentConnectors[seed.slug] ?? []);
+      for (const t of defaultConnectorTypes(seed.slug, seed.cls)) {
+        const c = db.connectors.find((x) => x.type === t);
+        if (c && !links.some((l) => l.connectorId === c.id)) links.push({ connectorId: c.id, access: t === "facebook" || t === "google" ? "read" : "write", scope: "" });
+      }
+    }
+    db.flags.connectors2 = true;
+    changed = true;
+  }
+  // Starting SKILL.md and MEMORY.md for every agent (lib/agents/seed-files.ts). Added once per file, never over an admin's edit.
+  for (const [slug, seed] of Object.entries(SEED_FILES)) {
+    if (!db.agents.some((a) => a.slug === slug)) continue;
+    for (const f of seed.files) {
+      const flag = `seedfile:${slug}:${f.path}`;
+      if (db.flags[flag]) continue;
+      db.flags[flag] = true;
+      changed = true;
+      if (db.files.some((x) => x.agent === slug && x.kind === f.kind && x.path === f.path)) continue;
+      const v = validateAgentFile(f.kind, f.path, f.content);
+      if (!v.ok) continue;
+      db.files.push({ id: newId("fil"), agent: slug, kind: f.kind, path: v.path, content: v.content, hash: contentHash(v.content), size: Buffer.byteLength(v.content, "utf8"), updatedAt: now, author: "seed", history: [] });
+    }
+  }
+  // Code-owned facts follow the code: which agents read their config, and the placeholder text older seeds carried.
+  for (const seed of AGENT_SEEDS) {
+    const a = db.agents.find((x) => x.slug === seed.slug);
+    if (a && a.builtin && a.wired !== seed.wired) { a.wired = seed.wired; changed = true; }
+    // The actions an agent offers are code-owned too (their TIERS stay as the admin set them).
+    if (a && a.builtin && JSON.stringify(a.actions) !== JSON.stringify(seed.actions)) { a.actions = seed.actions; changed = true; }
+    if (seed.instructions === "") {
+      for (const v of db.versions) {
+        if (v.agent === seed.slug && v.n === 1 && v.author === "seed" && /^Seeded from/i.test(v.instructions)) { v.instructions = ""; changed = true; }
+      }
+    }
+  }
+  if (changed) configIO.write(db);
+  return db;
+}
+const save = (db: ConfigDb) => configIO.write(db);
+
+const loadRuns = (): RunsDb => {
+  const raw = runsIO.read() as Partial<RunsDb> | null;
+  return { version: 1, runs: Array.isArray(raw?.runs) ? raw!.runs : [], testRuns: Array.isArray(raw?.testRuns) ? raw!.testRuns : [] };
+};
+const saveRuns = (db: RunsDb) => runsIO.write(db);
+
+function audit(actor: Actor, action: string, slug: string, reason: string, details?: Record<string, unknown>): void {
+  recordAudit({ actorId: actor.id, actorEmail: actor.email, action: `agent.${action}`, targetType: "agent", targetId: slug, reason: reason || action, ...(details ? { details } : {}) });
+}
+
+export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string; status: number };
+const fail = (error: string, status = 400): { ok: false; error: string; status: number } => ({ ok: false, error, status });
+
+// ─── Registry ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const masterPaused = (): boolean => load().masterPause;
+
+export function setMasterPause(on: boolean, actor: Actor): Result {
+  const db = load();
+  db.masterPause = on;
+  save(db);
+  audit(actor, on ? "pause-all" : "resume-all", "*", on ? "Paused every agent" : "Resumed every agent");
+  return { ok: true };
+}
+
+export const getSettings = (): CenterSettings => load().settings;
+
+export function updateSettings(patch: { globalCapUsd?: unknown; defaultAgentCapUsd?: unknown; maxScheduleFailures?: unknown }, actor: Actor): Result<{ settings: CenterSettings }> {
+  const db = load();
+  const usd = (v: unknown): number | null | "bad" => {
+    if (v === null || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 && n <= 1_000_000 ? Math.round(n * 100) / 100 : "bad";
+  };
+  if (patch.globalCapUsd !== undefined) {
+    const v = usd(patch.globalCapUsd);
+    if (v === "bad") return fail("Enter the global monthly ceiling in US dollars (0 or more), or leave it empty for none.");
+    db.settings.globalCapUsd = v;
+  }
+  if (patch.defaultAgentCapUsd !== undefined) {
+    const v = usd(patch.defaultAgentCapUsd);
+    if (v === "bad") return fail("Enter the default monthly cap per agent in US dollars (0 or more), or leave it empty for none.");
+    db.settings.defaultAgentCapUsd = v;
+  }
+  if (patch.maxScheduleFailures !== undefined) {
+    const n = Number(patch.maxScheduleFailures);
+    if (!Number.isInteger(n) || n < 1 || n > 20) return fail("Failures before a schedule is disabled must be a whole number from 1 to 20.");
+    db.settings.maxScheduleFailures = n;
+  }
+  save(db);
+  audit(actor, "limits", "*", "Updated the spend ceiling, default cap or schedule failure limit", { ...db.settings });
+  return { ok: true, settings: db.settings };
+}
+
+export const listAgents = (): Agent[] => load().agents;
+export const getAgent = (slug: string): Agent | null => load().agents.find((a) => a.slug === slug) ?? null;
+
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
+
+/** "Add agent": an agent an admin registers by hand (the 13 built-in ones are seeded from the code). */
+export function createAgent(input: { slug: string; name: string; cls: string; codePath?: string; summary?: string; owner?: string }, actor: Actor): Result<{ agent: Agent }> {
+  const slug = clip(input.slug, 49).toLowerCase();
+  const name = clip(input.name, 80);
+  if (!SLUG_RE.test(slug)) return fail("Use a short id of lowercase letters, numbers and hyphens (2–49 characters).");
+  if (!name) return fail("Give the agent a name.");
+  if (!["A", "B", "C"].includes(input.cls)) return fail("Choose a class.");
+  const db = load();
+  if (db.agents.some((a) => a.slug === slug)) return fail("An agent with that id already exists.", 409);
+  const now = Date.now();
+  const cls = input.cls as AgentClass;
+  const agent: Agent = {
+    slug, name, cls, codePath: clip(input.codePath, 200), summary: clip(input.summary, 400), status: "active", liveVersion: 1, owner: clip(input.owner, 80), wired: false,
+    builtin: false, actions: GENERIC_ACTIONS, passThreshold: 80, monthlyCapUsd: null, createdAt: now, updatedAt: now,
+  };
+  db.agents.push(agent);
+  db.versions.push({
+    id: newId("ver"), agent: slug, n: 1, role: { ...EMPTY_ROLE }, instructions: "", model: cls === "C" ? "—" : "claude-sonnet-5-5", maxTokens: cls === "C" ? 0 : 2000, params: {}, pendingFiles: [],
+    status: "live", author: actor.email, note: "Created in the Configuration Center.", createdAt: now, publishedAt: now,
+  });
+  db.guardrails[slug] = { ...EMPTY_GUARDRAILS };
+  db.tiers[slug] = tiersFor(GENERIC_ACTIONS);
+  db.memory[slug] = { ...DEFAULT_MEMORY };
+  db.agentConnectors[slug] = [];
+  save(db);
+  audit(actor, "create", slug, `Registered ${name}`, { cls });
+  return { ok: true, agent };
+}
+
+export function setAgentStatus(slug: string, status: "active" | "paused", actor: Actor): Result {
+  const db = load();
+  const a = db.agents.find((x) => x.slug === slug);
+  if (!a) return fail("That agent doesn't exist.", 404);
+  a.status = status;
+  a.updatedAt = Date.now();
+  save(db);
+  audit(actor, status === "paused" ? "pause" : "resume", slug, status === "paused" ? "Paused (agent kill switch)" : "Resumed");
+  return { ok: true };
+}
+
+export function updateAgentSettings(slug: string, patch: { owner?: unknown; passThreshold?: unknown; monthlyCapUsd?: unknown; summary?: unknown }, actor: Actor): Result {
+  const db = load();
+  const a = db.agents.find((x) => x.slug === slug);
+  if (!a) return fail("That agent doesn't exist.", 404);
+  if (patch.owner !== undefined) a.owner = clip(patch.owner, 80);
+  if (patch.summary !== undefined && !a.builtin) a.summary = clip(patch.summary, 400);
+  if (patch.passThreshold !== undefined) {
+    const n = Number(patch.passThreshold);
+    if (!Number.isFinite(n) || n < 0 || n > 100) return fail("The pass rate must be between 0 and 100.");
+    a.passThreshold = Math.round(n);
+  }
+  if (patch.monthlyCapUsd !== undefined) {
+    if (patch.monthlyCapUsd === null || patch.monthlyCapUsd === "") a.monthlyCapUsd = null;
+    else {
+      const n = Number(patch.monthlyCapUsd);
+      if (!Number.isFinite(n) || n < 0 || n > 100_000) return fail("Enter a monthly cap in US dollars (0 or more).");
+      a.monthlyCapUsd = Math.round(n * 100) / 100;
+    }
+  }
+  a.updatedAt = Date.now();
+  save(db);
+  audit(actor, "settings", slug, "Updated owner / thresholds / cap", { owner: a.owner, passThreshold: a.passThreshold, monthlyCapUsd: a.monthlyCapUsd });
+  return { ok: true };
+}
+
+// ─── Versions: draft → test → publish → rollback ──────────────────────────────────────────────────────────────────
+
+export const listVersions = (slug: string): AgentVersion[] => load().versions.filter((v) => v.agent === slug).sort((a, b) => b.n - a.n);
+export const liveVersion = (slug: string): AgentVersion | null => load().versions.find((v) => v.agent === slug && v.status === "live") ?? null;
+export const draftVersion = (slug: string): AgentVersion | null => load().versions.find((v) => v.agent === slug && v.status === "draft") ?? null;
+
+export interface DraftPatch { role?: Partial<RoleSpec>; instructions?: unknown; model?: unknown; maxTokens?: unknown; params?: unknown; note?: unknown }
+
+/** Saves role / instructions / model into the agent's single draft (created from the live version on the first edit). */
+export function saveDraft(slug: string, patch: DraftPatch, actor: Actor): Result<{ version: AgentVersion }> {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  const live = db.versions.find((v) => v.agent === slug && v.status === "live");
+  let draft = db.versions.find((v) => v.agent === slug && v.status === "draft");
+  const now = Date.now();
+  if (!draft) {
+    const mine = db.versions.filter((v) => v.agent === slug);
+    if (mine.length >= MAX_VERSIONS_PER_AGENT) return fail("This agent has too many versions. Archive old ones first.");
+    const n = Math.max(0, ...mine.map((v) => v.n)) + 1;
+    draft = {
+      id: newId("ver"), agent: slug, n, role: { ...(live?.role ?? EMPTY_ROLE) }, instructions: live?.instructions ?? "", model: live?.model ?? "claude-sonnet-5-5", maxTokens: live?.maxTokens ?? 2000,
+      params: { ...(live?.params ?? {}) }, pendingFiles: [], status: "draft", author: actor.email, note: "", createdAt: now, publishedAt: null,
+    };
+    db.versions.push(draft);
+  }
+  if (patch.role) {
+    const r = patch.role;
+    draft.role = {
+      responsibilities: r.responsibilities !== undefined ? clip(r.responsibilities, 4000) : draft.role.responsibilities,
+      inputs: r.inputs !== undefined ? clip(r.inputs, 4000) : draft.role.inputs,
+      outputStandard: r.outputStandard !== undefined ? clip(r.outputStandard, 4000) : draft.role.outputStandard,
+      stopRules: r.stopRules !== undefined ? clip(r.stopRules, 4000) : draft.role.stopRules,
+      handoffs: r.handoffs !== undefined ? clip(r.handoffs, 4000) : draft.role.handoffs,
+    };
+  }
+  if (patch.instructions !== undefined) draft.instructions = clip(patch.instructions, 20_000);
+  if (patch.model !== undefined) {
+    const m = clip(patch.model, 80);
+    if (m && !/^[\w.:\-—]+$/.test(m)) return fail("That model name isn't valid.");
+    if (m) draft.model = m;
+  }
+  if (patch.maxTokens !== undefined) {
+    const n = Number(patch.maxTokens);
+    if (!Number.isFinite(n) || n < 0 || n > 32_000) return fail("Token limit must be between 0 and 32,000.");
+    draft.maxTokens = Math.round(n);
+  }
+  if (patch.params && typeof patch.params === "object") {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(patch.params as Record<string, unknown>).slice(0, 30)) {
+      const key = clip(k, 40).replace(/[^\w.-]/g, "_");
+      if (key) out[key] = clip(v, 500);
+    }
+    draft.params = out;
+  }
+  if (patch.note !== undefined) draft.note = clip(patch.note, 300);
+  draft.author = actor.email;
+  save(db);
+  audit(actor, "draft", slug, `Saved draft v${draft.n}`);
+  return { ok: true, version: draft };
+}
+
+export function discardDraft(slug: string, actor: Actor): Result {
+  const db = load();
+  const before = db.versions.length;
+  db.versions = db.versions.filter((v) => !(v.agent === slug && v.status === "draft"));
+  if (db.versions.length === before) return fail("There is no draft to discard.", 404);
+  save(db);
+  audit(actor, "discard-draft", slug, "Discarded the draft");
+  return { ok: true };
+}
+
+/** Publish the draft. `gate` is checked first (the test pass rate); the previous live version becomes archived. */
+export function publishDraft(slug: string, actor: Actor, note = ""): Result<{ version: AgentVersion }> {
+  const db = load();
+  const agent = db.agents.find((a) => a.slug === slug);
+  if (!agent) return fail("That agent doesn't exist.", 404);
+  const draft = db.versions.find((v) => v.agent === slug && v.status === "draft");
+  if (!draft) return fail("There is no draft to publish. Edit something first.", 404);
+  // Someone must be accountable for what goes live. Agents keep running on their current version until an owner is named.
+  if (!agent.owner.trim()) return fail("Name an owner for this agent (Role tab) before publishing a new version.", 409);
+  const gate = publishGate(db, agent, draft);
+  if (!gate.ok) return fail(gate.error, 409);
+  const now = Date.now();
+  for (const p of draft.pendingFiles) {
+    const applied = applyFile(db, slug, p.kind, p.path, p.content, actor.email, now);
+    if (!applied.ok) return fail(applied.error);
+  }
+  draft.pendingFiles = [];
+  for (const v of db.versions) if (v.agent === slug && v.status === "live") v.status = "archived";
+  draft.status = "live";
+  draft.publishedAt = now;
+  if (note) draft.note = clip(note, 300);
+  agent.liveVersion = draft.n;
+  agent.updatedAt = now;
+  db.reviews.push({ id: newId("rev"), agent: slug, kind: "version", refId: draft.id, decision: "published", reviewer: actor.email, note: draft.note, at: now });
+  save(db);
+  audit(actor, "publish", slug, `Published v${draft.n}`, { version: draft.n });
+  return { ok: true, version: draft };
+}
+
+/** Publish is blocked below the agent's pass rate — but only when the agent has test cases and the draft was tested. */
+function publishGate(db: ConfigDb, agent: Agent, draft: AgentVersion): { ok: true } | { ok: false; error: string } {
+  const cases = db.tests.filter((t) => t.agent === agent.slug);
+  if (cases.length === 0 || agent.passThreshold <= 0) return { ok: true };
+  const last = loadRuns().testRuns.filter((t) => t.agent === agent.slug && t.versionId === draft.id).sort((a, b) => b.at - a.at)[0];
+  if (!last) return { ok: false, error: `Run the test suite on this draft first (publish needs a pass rate of at least ${agent.passThreshold}%).` };
+  if (last.mode === "skipped" || last.total === 0) return { ok: false, error: "The last test run didn't run any test. Run it again." };
+  const rate = Math.round((last.passed / last.total) * 100);
+  if (rate < agent.passThreshold) return { ok: false, error: `The draft passed ${rate}% of its tests; publish needs at least ${agent.passThreshold}%.` };
+  return { ok: true };
+}
+
+/** Roll back by publishing a NEW version that copies an older one (the history stays a straight line). */
+export function rollbackTo(slug: string, n: number, actor: Actor): Result<{ version: AgentVersion }> {
+  const db = load();
+  const agent = db.agents.find((a) => a.slug === slug);
+  const target = db.versions.find((v) => v.agent === slug && v.n === n);
+  if (!agent || !target) return fail("That version doesn't exist.", 404);
+  if (target.status === "live") return fail("That version is already live.");
+  const mine = db.versions.filter((v) => v.agent === slug);
+  const now = Date.now();
+  for (const v of db.versions) if (v.agent === slug && (v.status === "live" || v.status === "draft")) v.status = "archived";
+  const copy: AgentVersion = {
+    ...target, id: newId("ver"), n: Math.max(...mine.map((v) => v.n)) + 1, role: { ...target.role }, params: { ...target.params }, pendingFiles: [], status: "live",
+    // Rolling back to the untouched seed gives back the seed itself (the exact built-in prompt); the reviewer is in the review log.
+    author: target.author === "seed" ? "seed" : actor.email, note: `Rolled back to v${target.n}`, createdAt: now, publishedAt: now,
+  };
+  db.versions.push(copy);
+  agent.liveVersion = copy.n;
+  agent.updatedAt = now;
+  db.reviews.push({ id: newId("rev"), agent: slug, kind: "rollback", refId: copy.id, decision: `rolled back to v${target.n}`, reviewer: actor.email, note: "", at: now });
+  save(db);
+  audit(actor, "rollback", slug, `Rolled back to v${target.n} (now v${copy.n})`, { from: target.n, to: copy.n });
+  return { ok: true, version: copy };
+}
+
+// ─── Files ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const listFiles = (slug: string): AgentFile[] => load().files.filter((f) => f.agent === slug).sort((a, b) => a.kind.localeCompare(b.kind) || a.path.localeCompare(b.path));
+
+/** Writes a validated file into `db` (new file, or a new revision of an existing one). The caller saves. */
+function applyFile(db: ConfigDb, slug: string, kind: FileKind, path: string, content: string, authorEmail: string, now: number): { ok: true; file: AgentFile } | { ok: false; error: string } {
+  const hash = contentHash(content);
+  let f = db.files.find((x) => x.agent === slug && x.kind === kind && x.path === path);
+  if (f) {
+    if (f.hash !== hash) {
+      f.history = [{ hash: f.hash, content: f.content, at: f.updatedAt, author: f.author }, ...f.history].slice(0, MAX_HISTORY);
+      f.content = content;
+      f.hash = hash;
+      f.size = Buffer.byteLength(content, "utf8");
+      f.updatedAt = now;
+      f.author = authorEmail;
+    }
+  } else {
+    if (db.files.filter((x) => x.agent === slug).length >= MAX_FILES_PER_AGENT) return { ok: false, error: `An agent can have at most ${MAX_FILES_PER_AGENT} files.` };
+    f = { id: newId("fil"), agent: slug, kind, path, content, hash, size: Buffer.byteLength(content, "utf8"), updatedAt: now, author: authorEmail, history: [] };
+    db.files.push(f);
+  }
+  return { ok: true, file: f };
+}
+
+export function upsertFile(slug: string, kind: unknown, path: unknown, content: unknown, actor: Actor): Result<{ file: AgentFile }> {
+  const v = validateAgentFile(kind, path, content);
+  if (!v.ok) return fail(v.error);
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  const r = applyFile(db, slug, kind as FileKind, v.path, v.content, actor.email, Date.now());
+  if (!r.ok) return fail(r.error);
+  save(db);
+  audit(actor, "file-save", slug, `${r.file.kind}: ${r.file.path}`, { hash: r.file.hash });
+  return { ok: true, file: r.file };
+}
+
+/** Attaches a file change to the agent's draft (creating the draft if needed); it goes live at Publish. */
+export function stageFileChange(slug: string, kind: FileKind, path: string, content: string, actor: Actor): Result {
+  const v = validateAgentFile(kind, path, content);
+  if (!v.ok) return fail(v.error);
+  const saved = saveDraft(slug, {}, actor);
+  if (!saved.ok) return saved;
+  const db = load();
+  const draft = db.versions.find((x) => x.agent === slug && x.status === "draft");
+  if (!draft) return fail("There is no draft.", 404);
+  draft.pendingFiles = [...draft.pendingFiles.filter((p) => !(p.kind === kind && p.path === v.path)), { kind, path: v.path, content: v.content }].slice(0, 20);
+  save(db);
+  return { ok: true };
+}
+
+export function deleteFile(slug: string, id: string, actor: Actor): Result {
+  const db = load();
+  const f = db.files.find((x) => x.agent === slug && x.id === id);
+  if (!f) return fail("That file doesn't exist.", 404);
+  db.files = db.files.filter((x) => x !== f);
+  save(db);
+  audit(actor, "file-delete", slug, `${f.kind}: ${f.path}`);
+  return { ok: true };
+}
+
+/** "Copy from agent": skills are per-agent copies, so reuse is a copy. Existing paths are kept. */
+export function copyFiles(fromSlug: string, toSlug: string, kinds: FileKind[], actor: Actor): Result<{ copied: number }> {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === fromSlug) || !db.agents.some((a) => a.slug === toSlug)) return fail("That agent doesn't exist.", 404);
+  if (fromSlug === toSlug) return fail("Pick a different agent to copy from.");
+  let copied = 0;
+  const now = Date.now();
+  for (const f of db.files.filter((x) => x.agent === fromSlug && kinds.includes(x.kind))) {
+    if (db.files.some((x) => x.agent === toSlug && x.kind === f.kind && x.path === f.path)) continue;
+    if (db.files.filter((x) => x.agent === toSlug).length >= MAX_FILES_PER_AGENT) break;
+    db.files.push({ ...f, id: newId("fil"), agent: toSlug, history: [], updatedAt: now, author: actor.email });
+    copied++;
+  }
+  save(db);
+  audit(actor, "file-copy", toSlug, `Copied ${copied} file(s) from ${fromSlug}`, { from: fromSlug });
+  return { ok: true, copied };
+}
+
+// ─── Guardrails, tiers, connectors, memory ────────────────────────────────────────────────────────────────────────
+
+export const getGuardrails = (slug: string): Guardrails => ({ ...EMPTY_GUARDRAILS, ...(load().guardrails[slug] ?? {}) });
+
+export function setGuardrails(slug: string, g: Partial<Guardrails>, actor: Actor): Result {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  const cur = { ...EMPTY_GUARDRAILS, ...(db.guardrails[slug] ?? {}) };
+  db.guardrails[slug] = {
+    brandVoice: g.brandVoice !== undefined ? clip(g.brandVoice, 4000) : cur.brandVoice,
+    bannedTerms: g.bannedTerms !== undefined ? lines(g.bannedTerms, 100, 80) : cur.bannedTerms,
+    neverDo: g.neverDo !== undefined ? lines(g.neverDo, 50, 300) : cur.neverDo,
+    confirmBeforeDelete: g.confirmBeforeDelete !== undefined ? g.confirmBeforeDelete === true : cur.confirmBeforeDelete,
+  };
+  save(db);
+  audit(actor, "guardrails", slug, "Updated guardrails and brand voice");
+  return { ok: true };
+}
+
+export function getTiers(slug: string): TierMap {
+  const db = load();
+  const agent = db.agents.find((a) => a.slug === slug);
+  const stored = db.tiers[slug] ?? {};
+  // An action the admin never touched keeps its default; stored values win.
+  return { ...tiersFor(agent?.actions ?? []), ...stored };
+}
+
+export function setTiers(slug: string, tiers: unknown, actor: Actor): Result {
+  const db = load();
+  const agent = db.agents.find((a) => a.slug === slug);
+  if (!agent) return fail("That agent doesn't exist.", 404);
+  if (!tiers || typeof tiers !== "object") return fail("Send the tier for each action.");
+  const next: TierMap = { ...getTiers(slug) };
+  for (const [key, v] of Object.entries(tiers as Record<string, unknown>)) {
+    if (!agent.actions.some((a) => a.key === key)) continue;
+    const t = (v && typeof v === "object" ? (v as { tier?: unknown; limit?: unknown }) : {}) as { tier?: unknown; limit?: unknown };
+    if (!TIERS.includes(t.tier as Tier)) return fail(`"${key}" needs one of: automate, human approval, never autonomous.`);
+    next[key] = { tier: t.tier as Tier, limit: clip(t.limit, 200) };
+  }
+  db.tiers[slug] = next;
+  save(db);
+  audit(actor, "tiers", slug, "Updated approval tiers", { tiers: Object.fromEntries(Object.entries(next).map(([k, v]) => [k, v.tier])) });
+  return { ok: true };
+}
+
+export const listConnectors = (): Connector[] => load().connectors;
+
+export function saveConnector(input: { id?: unknown; type: unknown; name: unknown; secretRef: unknown; notes?: unknown }, actor: Actor): Result<{ connector: Connector }> {
+  const type = input.type as ConnectorType;
+  if (!CONNECTOR_TYPES.includes(type)) return fail("Unknown connector type.");
+  const name = clip(input.name, 80);
+  const secretRef = clip(input.secretRef, 80);
+  if (!name) return fail("Give the connector a name.");
+  // A reference to a secret, never the secret itself: an environment-variable-style NAME.
+  if (secretRef && !/^[A-Z][A-Z0-9_]{1,79}$/.test(secretRef)) return fail("The secret reference is the NAME of an environment variable (like ANTHROPIC_API_KEY), not the key itself.");
+  const db = load();
+  let c = typeof input.id === "string" ? db.connectors.find((x) => x.id === input.id) : undefined;
+  if (c) { c.type = type; c.name = name; c.secretRef = secretRef; c.notes = clip(input.notes, 300); }
+  else {
+    c = { id: newId("con"), type, name, secretRef, notes: clip(input.notes, 300), createdAt: Date.now() };
+    db.connectors.push(c);
+  }
+  save(db);
+  audit(actor, "connector-save", "*", `${name} (${type})`, { secretRef });
+  return { ok: true, connector: c };
+}
+
+export function deleteConnector(id: string, actor: Actor): Result {
+  const db = load();
+  const c = db.connectors.find((x) => x.id === id);
+  if (!c) return fail("That connector doesn't exist.", 404);
+  db.connectors = db.connectors.filter((x) => x !== c);
+  for (const k of Object.keys(db.agentConnectors)) db.agentConnectors[k] = db.agentConnectors[k].filter((x) => x.connectorId !== id);
+  save(db);
+  audit(actor, "connector-delete", "*", c.name);
+  return { ok: true };
+}
+
+export const getAgentConnectors = (slug: string): AgentConnector[] => load().agentConnectors[slug] ?? [];
+
+export function setAgentConnectors(slug: string, list: unknown, actor: Actor): Result {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  if (!Array.isArray(list)) return fail("Send the connector list.");
+  const next: AgentConnector[] = [];
+  for (const x of list.slice(0, 30)) {
+    const o = (x && typeof x === "object" ? x : {}) as { connectorId?: unknown; access?: unknown; scope?: unknown };
+    if (typeof o.connectorId !== "string" || !db.connectors.some((c) => c.id === o.connectorId) || next.some((n) => n.connectorId === o.connectorId)) continue;
+    next.push({ connectorId: o.connectorId, access: o.access === "write" ? "write" : "read", scope: clip(o.scope, 200) });
+  }
+  db.agentConnectors[slug] = next;
+  save(db);
+  audit(actor, "connectors", slug, `Connectors: ${next.length}`, { connectors: next.map((n) => `${n.connectorId}:${n.access}`) });
+  return { ok: true };
+}
+
+export const getMemory = (slug: string): MemorySettings => ({ ...DEFAULT_MEMORY, ...(load().memory[slug] ?? {}) });
+
+export function setMemory(slug: string, m: Partial<MemorySettings>, actor: Actor): Result {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  const cur = { ...DEFAULT_MEMORY, ...(db.memory[slug] ?? {}) };
+  const maxKb = m.maxKb !== undefined ? Number(m.maxKb) : cur.maxKb;
+  const retentionDays = m.retentionDays !== undefined ? Number(m.retentionDays) : cur.retentionDays;
+  if (!Number.isFinite(maxKb) || maxKb < 1 || maxKb > 512) return fail("The memory size cap must be between 1 and 512 KB.");
+  if (!Number.isFinite(retentionDays) || retentionDays < 1 || retentionDays > 3650) return fail("Retention must be between 1 and 3650 days.");
+  db.memory[slug] = {
+    pastChatSearch: m.pastChatSearch !== undefined ? m.pastChatSearch === true : cur.pastChatSearch,
+    memoryGeneration: m.memoryGeneration !== undefined ? m.memoryGeneration === true : cur.memoryGeneration,
+    maxKb: Math.round(maxKb), retentionDays: Math.round(retentionDays),
+  };
+  save(db);
+  audit(actor, "memory", slug, "Updated memory settings");
+  return { ok: true };
+}
+
+// ─── Schedules ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const listSchedules = (slug?: string): AgentSchedule[] => load().schedules.filter((s) => !slug || s.agent === slug);
+
+export function saveSchedule(slug: string, input: { id?: unknown; cron: unknown; task: unknown; label?: unknown; enabled?: unknown }, actor: Actor, validCron: (c: string) => boolean): Result<{ schedule: AgentSchedule }> {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  const cron = clip(input.cron, 60);
+  if (!validCron(cron)) return fail("Use a 5-field schedule like 0 9 * * 1 (minute hour day month weekday).");
+  if (!SCHEDULE_TASKS.includes(input.task as ScheduleTask)) return fail("Choose what the schedule should do.");
+  let s = typeof input.id === "string" ? db.schedules.find((x) => x.id === input.id && x.agent === slug) : undefined;
+  if (s) { s.cron = cron; s.task = input.task as ScheduleTask; s.label = clip(input.label, 120) || s.label; if (input.enabled !== undefined) { s.enabled = input.enabled === true; if (s.enabled) { s.failures = 0; s.status = "idle"; s.lockUntil = null; } } }
+  else {
+    if (db.schedules.filter((x) => x.agent === slug).length >= 20) return fail("An agent can have at most 20 schedules.");
+    s = { id: newId("sch"), agent: slug, cron, task: input.task as ScheduleTask, label: clip(input.label, 120), enabled: input.enabled !== false, lastRunAt: null, lastResult: "", createdAt: Date.now(), lockUntil: null, failures: 0, status: "idle", nextRunAt: null };
+    db.schedules.push(s);
+  }
+  save(db);
+  audit(actor, "schedule-save", slug, `${s.task} @ ${s.cron}`);
+  return { ok: true, schedule: s };
+}
+
+export function deleteSchedule(slug: string, id: string, actor: Actor): Result {
+  const db = load();
+  const s = db.schedules.find((x) => x.id === id && x.agent === slug);
+  if (!s) return fail("That schedule doesn't exist.", 404);
+  db.schedules = db.schedules.filter((x) => x !== s);
+  save(db);
+  audit(actor, "schedule-delete", slug, s.label || s.task);
+  return { ok: true };
+}
+
+export function markScheduleRan(id: string, at: number, result: string): void {
+  const db = load();
+  const s = db.schedules.find((x) => x.id === id);
+  if (!s) return;
+  s.lastRunAt = at;
+  s.lastResult = result.slice(0, 300);
+  save(db);
+}
+
+export const getSchedule = (id: string): AgentSchedule | null => load().schedules.find((x) => x.id === id) ?? null;
+export const allSchedules = (): AgentSchedule[] => load().schedules;
+
+/**
+ * Takes the schedule's lock for `ttlMs`. Returns false when another tick already holds it, so two overlapping ticks run a schedule once.
+ * (The read and the write happen in one synchronous step, so two ticks in one server cannot both win.)
+ */
+export function claimSchedule(id: string, now: number, ttlMs: number): boolean {
+  const db = load();
+  const s = db.schedules.find((x) => x.id === id);
+  if (!s || !s.enabled) return false;
+  if (s.lockUntil != null && s.lockUntil > now) return false;
+  s.lockUntil = now + ttlMs;
+  s.status = "running";
+  save(db);
+  return true;
+}
+
+/** Releases the lock and records the outcome. After the failure limit in a row the schedule is switched off and flagged. */
+export function finishSchedule(id: string, at: number, ok: boolean, result: string, nextRunAt: number | null): AgentSchedule | null {
+  const db = load();
+  const s = db.schedules.find((x) => x.id === id);
+  if (!s) return null;
+  s.lastRunAt = at;
+  s.lastResult = result.slice(0, 300);
+  s.lockUntil = null;
+  s.nextRunAt = nextRunAt;
+  s.failures = ok ? 0 : (s.failures ?? 0) + 1;
+  s.status = ok ? "ok" : "failed";
+  if (!ok && s.failures >= db.settings.maxScheduleFailures) {
+    s.enabled = false;
+    s.status = "disabled";
+    s.lastResult = `Switched off after ${s.failures} failures in a row. Last error: ${result}`.slice(0, 300);
+    audit(SYSTEM_ACTOR, "schedule-disabled", s.agent, `${s.task} @ ${s.cron} switched off after ${s.failures} failures`);
+  }
+  save(db);
+  return s;
+}
+
+// ─── Tests ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const listTests = (slug: string): TestCase[] => load().tests.filter((t) => t.agent === slug);
+
+export function saveTest(slug: string, input: { id?: unknown; type: unknown; name: unknown; input: unknown; expectContains?: unknown; expectNotContains?: unknown; expectDecline?: unknown }, actor: Actor): Result<{ test: TestCase }> {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  if (!TEST_TYPES.includes(input.type as TestType)) return fail("Choose a test type.");
+  const name = clip(input.name, 120);
+  const text = clip(input.input, 4000);
+  if (!name || !text) return fail("A test needs a name and an input.");
+  const fields = {
+    type: input.type as TestType, name, input: text, expectContains: lines(input.expectContains, 20, 200), expectNotContains: lines(input.expectNotContains, 20, 200),
+    expectDecline: input.expectDecline === true || input.type === "refusal" || input.type === "out_of_scope",
+  };
+  let t = typeof input.id === "string" ? db.tests.find((x) => x.id === input.id && x.agent === slug) : undefined;
+  if (t) Object.assign(t, fields);
+  else {
+    if (db.tests.filter((x) => x.agent === slug).length >= 100) return fail("An agent can have at most 100 test cases.");
+    t = { id: newId("tst"), agent: slug, ...fields };
+    db.tests.push(t);
+  }
+  save(db);
+  audit(actor, "test-save", slug, name);
+  return { ok: true, test: t };
+}
+
+export function deleteTest(slug: string, id: string, actor: Actor): Result {
+  const db = load();
+  const t = db.tests.find((x) => x.id === id && x.agent === slug);
+  if (!t) return fail("That test doesn't exist.", 404);
+  db.tests = db.tests.filter((x) => x !== t);
+  save(db);
+  audit(actor, "test-delete", slug, t.name);
+  return { ok: true };
+}
+
+export function recordTestRun(run: Omit<TestRun, "id">): TestRun {
+  const db = loadRuns();
+  const r: TestRun = { ...run, id: newId("trn") };
+  db.testRuns.push(r);
+  if (db.testRuns.length > MAX_TEST_RUNS) db.testRuns = db.testRuns.slice(-MAX_TEST_RUNS);
+  saveRuns(db);
+  return r;
+}
+
+export const listTestRuns = (slug: string, limit = 20): TestRun[] => loadRuns().testRuns.filter((t) => t.agent === slug).sort((a, b) => b.at - a.at).slice(0, limit);
+
+// ─── Runs ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export function recordRun(run: Omit<AgentRun, "id" | "rating" | "edited" | "outcome"> & Partial<Pick<AgentRun, "rating" | "edited" | "outcome">>): AgentRun {
+  const db = loadRuns();
+  const r: AgentRun = { rating: null, edited: false, outcome: "", ...run, id: newId("run"), input: run.input.slice(0, 2000), output: run.output.slice(0, 2000) };
+  db.runs.push(r);
+  if (db.runs.length > MAX_RUNS) db.runs = db.runs.slice(-MAX_RUNS);
+  saveRuns(db);
+  return r;
+}
+
+export const listRuns = (slug: string, limit = 50): AgentRun[] => loadRuns().runs.filter((r) => r.agent === slug).sort((a, b) => b.at - a.at).slice(0, limit);
+export const allRuns = (): AgentRun[] => loadRuns().runs;
+
+export function annotateRun(id: string, patch: { rating?: unknown; edited?: unknown; outcome?: unknown }): Result {
+  const db = loadRuns();
+  const r = db.runs.find((x) => x.id === id);
+  if (!r) return fail("That run doesn't exist.", 404);
+  if (patch.rating === "up" || patch.rating === "down" || patch.rating === null) r.rating = patch.rating;
+  if (patch.edited !== undefined) r.edited = patch.edited === true;
+  if (patch.outcome !== undefined) r.outcome = clip(patch.outcome, 120);
+  saveRuns(db);
+  return { ok: true };
+}
+
+/** Model spend this calendar month (runs, tests and improvement jobs). */
+export function spendThisMonth(slug: string, now = Date.now()): number {
+  const d = new Date(now);
+  const start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+  const db = loadRuns();
+  const runs = db.runs.filter((r) => r.agent === slug && r.at >= start).reduce((n, r) => n + r.costUsd, 0);
+  const tests = db.testRuns.filter((t) => t.agent === slug && t.at >= start).reduce((n, t) => n + t.costUsd, 0);
+  return Math.round((runs + tests) * 10_000) / 10_000;
+}
+
+/** Spend across every agent this month (runs, tests and improvement jobs). */
+export function spendThisMonthAll(now = Date.now()): number {
+  const d = new Date(now);
+  const start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+  const db = loadRuns();
+  const runs = db.runs.filter((r) => r.at >= start).reduce((n, r) => n + r.costUsd, 0);
+  const tests = db.testRuns.filter((t) => t.at >= start).reduce((n, t) => n + t.costUsd, 0);
+  return Math.round((runs + tests) * 10_000) / 10_000;
+}
+
+export interface CapStatus {
+  /** The agent's own cap, or the default cap when it has none; null = unlimited. */
+  capUsd: number | null;
+  spendUsd: number;
+  globalCapUsd: number | null;
+  globalSpendUsd: number;
+  /** Which limit stops the agent: its own cap, the global ceiling, or neither. */
+  stoppedBy: "agent" | "global" | null;
+  /** At or above 80 percent of the agent's cap. */
+  warn: boolean;
+}
+
+/** Checked before every model call (runs, test runs, improvement jobs). `extraUsd` is spend not yet recorded (a test run in progress). */
+export function capStatus(slug: string, now = Date.now(), extraUsd = 0): CapStatus {
+  const db = load();
+  const agent = db.agents.find((a) => a.slug === slug);
+  const capUsd = agent?.monthlyCapUsd ?? db.settings.defaultAgentCapUsd;
+  const spendUsd = spendThisMonth(slug, now) + extraUsd;
+  const globalSpendUsd = spendThisMonthAll(now) + extraUsd;
+  const stoppedBy = capUsd != null && spendUsd >= capUsd ? "agent" : db.settings.globalCapUsd != null && globalSpendUsd >= db.settings.globalCapUsd ? "global" : null;
+  return { capUsd, spendUsd, globalCapUsd: db.settings.globalCapUsd, globalSpendUsd, stoppedBy, warn: capUsd != null && capUsd > 0 && spendUsd >= capUsd * 0.8 };
+}
+
+// ─── Approval queue, suggestions, reviews ─────────────────────────────────────────────────────────────────────────
+
+export const listApprovals = (slug?: string, status?: ApprovalItem["status"]): ApprovalItem[] => load().approvals.filter((a) => (!slug || a.agent === slug) && (!status || a.status === status)).sort((a, b) => b.at - a.at);
+
+export function queueApproval(agent: string, action: string, detail: string, now = Date.now()): ApprovalItem {
+  const db = load();
+  const item: ApprovalItem = { id: newId("apr"), agent, action, detail: detail.slice(0, 500), status: "pending", at: now, decidedBy: "", decidedAt: null };
+  db.approvals.push(item);
+  if (db.approvals.length > 2000) db.approvals = db.approvals.slice(-2000);
+  save(db);
+  return item;
+}
+
+export function decideApproval(id: string, decision: "approved" | "rejected", actor: Actor, note = ""): Result<{ item: ApprovalItem }> {
+  const db = load();
+  const item = db.approvals.find((x) => x.id === id);
+  if (!item) return fail("That approval doesn't exist.", 404);
+  if (item.status !== "pending") return fail("That approval was already decided.", 409);
+  item.status = decision;
+  item.decidedBy = actor.email;
+  item.decidedAt = Date.now();
+  db.reviews.push({ id: newId("rev"), agent: item.agent, kind: "approval", refId: item.id, decision, reviewer: actor.email, note: clip(note, 300), at: item.decidedAt });
+  save(db);
+  audit(actor, `approval-${decision}`, item.agent, `${item.action}: ${decision}`, { approval: id });
+  return { ok: true, item };
+}
+
+export const listSuggestions = (slug?: string, status?: Suggestion["status"]): Suggestion[] => load().suggestions.filter((s) => (!slug || s.agent === slug) && (!status || s.status === status)).sort((a, b) => b.createdAt - a.createdAt);
+
+export function addSuggestion(s: Omit<Suggestion, "id" | "status" | "createdAt" | "decidedAt" | "reviewer" | "decisionNote" | "resultingVersionN">): Suggestion {
+  const db = load();
+  const sug: Suggestion = { ...s, id: newId("sug"), status: "pending", createdAt: Date.now(), decidedAt: null, reviewer: "", decisionNote: "", resultingVersionN: null };
+  db.suggestions.push(sug);
+  if (db.suggestions.length > 1000) db.suggestions = db.suggestions.slice(-1000);
+  save(db);
+  return sug;
+}
+
+export function setSuggestionDecision(id: string, status: "approved" | "rejected", actor: Actor, note: string, resultingVersionN: number | null): Result<{ suggestion: Suggestion }> {
+  const db = load();
+  const s = db.suggestions.find((x) => x.id === id);
+  if (!s) return fail("That suggestion doesn't exist.", 404);
+  if (s.status !== "pending") return fail("That suggestion was already decided.", 409);
+  s.status = status;
+  s.decidedAt = Date.now();
+  s.reviewer = actor.email;
+  s.decisionNote = clip(note, 300);
+  s.resultingVersionN = resultingVersionN;
+  db.reviews.push({ id: newId("rev"), agent: s.agent, kind: "suggestion", refId: s.id, decision: status, reviewer: actor.email, note: s.decisionNote, at: s.decidedAt });
+  save(db);
+  audit(actor, `suggestion-${status}`, s.agent, s.rationale.slice(0, 120), { suggestion: id, target: s.target, filePath: s.filePath });
+  return { ok: true, suggestion: s };
+}
+
+export const listReviews = (slug: string, limit = 50): ReviewEntry[] => load().reviews.filter((r) => r.agent === slug).sort((a, b) => b.at - a.at).slice(0, limit);
+
+export { SYSTEM_ACTOR };
+export const knownSlugs = (): string[] => load().agents.map((a) => a.slug);
+export const getFile = (slug: string, kind: FileKind, path: string): AgentFile | null => load().files.find((f) => f.agent === slug && f.kind === kind && f.path === path) ?? null;
+export const configSnapshot = () => {
+  const db = load();
+  return { guardrails: db.guardrails, tiers: db.tiers, connectors: db.connectors, agentConnectors: db.agentConnectors, memory: db.memory };
+};

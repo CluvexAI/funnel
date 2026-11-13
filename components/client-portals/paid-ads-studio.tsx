@@ -10,6 +10,13 @@
 // stack the agency AI Ads console uses; we never render a password screen).
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { builtinCopies, builtinOffers, nicheProfile } from "@/lib/client-portals/ad-text";
+import type { AdAnalysis } from "@/lib/client-portals/ad-brief";
+import { fillAdVariables, type PlatformOutcome } from "@/lib/client-portals/ad-launch";
+import { insertVars, type AdInserts } from "@/lib/client-portals/ad-inserts";
+import { InsertsTab, useAdInserts } from "./ad-inserts-tab";
+import type { ImportableCampaign } from "@/lib/client-portals/ad-import";
+import { AdPortalAuthScreen, NicheSelect, useAdPortalAuth, type AdPortalAccount } from "./ad-portal-auth";
 import {
   uid,
   useAdsState,
@@ -18,7 +25,7 @@ import {
   assertBudgetWithinGuardrails,
   GuardrailError,
 } from "@/components/ai-ads/store";
-import type { Campaign, Goal } from "@/components/ai-ads/types";
+import type { Campaign, CampaignTemplate, Goal } from "@/components/ai-ads/types";
 import { isRealMetaCampaign, runMetaCampaignAction, syncMetaCampaigns } from "@/components/ai-ads/fb-sync";
 import { GoogleGLogo } from "@/components/ai-ads/google-connect-panel";
 import { formatCustomerId } from "@/lib/google/logic";
@@ -194,21 +201,6 @@ function money(n: number): string {
   return `₹${n.toFixed(2)}`;
 }
 
-const BUILDER_OFFERS = [
-  "10% Off Your First Order! 🥳",
-  "Buy One Get One Free! 🎉",
-  "Free Topping on Any Pizza! 😋",
-  "Family Meal Deal - 20% Off! 👨‍👩‍👧",
-  "Loyalty Card - Earn Free Pizzas! 📌",
-];
-
-const NICHE_GROUPS: { label: string; items: string[] }[] = [
-  { label: "Food & Dining", items: ["Pizzeria", "Family Restaurant", "Cafe & Bakery", "Chinese Restaurant", "North Indian Restaurant", "Sweet Shop", "Cloud Kitchen"] },
-  { label: "Beauty & Spas", items: ["Barbershops", "Body Sculpting", "Brows & Lashes", "Cosmetic Procedures", "Day Spa", "Fashion", "Massage", "Hair Salon"] },
-  { label: "Fitness & Wellness", items: ["Gym & Fitness", "Yoga Studio", "Zumba Classes", "Physiotherapy", "Meditation Center"] },
-  { label: "Local Services", items: ["Home Cleaning", "Pet Grooming", "Interior Studio", "Event Planner", "Tuition & Coaching", "Real Estate"] },
-];
-
 interface AdRow {
   key: string;
   name: string;
@@ -244,13 +236,6 @@ interface CampaignEditPatch {
   endAt?: number | null;
   creative?: { headline?: string; primaryText?: string; destinationUrl?: string };
 }
-
-// Seeded demo rows — shown until a real ad account is connected and campaigns sync in
-// (matches the portal sample data from the brand spec screenshots).
-const DEMO_ROWS: AdRow[] = [
-  { key: "demo-1", name: "Nextaas-1", num: "#9472", platform: "meta", status: "paused", attention: true, budget: 800, spent: 36000.05, impressions: 145352, ctr: 4.59, results: 0, cpr: 0, objective: "OUTCOME_TRAFFIC" },
-  { key: "demo-2", name: "New Demo - Leads", num: "#9472", platform: "meta", status: "paused", attention: true, budget: 800, spent: 33051.65, impressions: 115685, ctr: 4.71, results: 0, cpr: 0, objective: "OUTCOME_LEADS" },
-];
 
 type AppTab = "ads" | "leads" | "media" | "inserts" | "accounts";
 type SubTab = "launched" | "templates";
@@ -315,7 +300,7 @@ export function PaidAdsStudio({
       <div style={{ maxWidth: fullscreen ? 1180 : undefined, margin: "0 auto" }}>
         <AdsWindow workspace={workspace} />
         <div style={{ marginTop: "1.4rem", paddingBottom: "0.5rem", textAlign: "center", fontSize: "0.7rem", color: "#A8A29E" }}>
-          Powered by <strong style={{ color: "#64748B" }}>Adoll</strong> · Private portal — do not share this link
+          Powered by <strong style={{ color: "#64748B" }}>Cluvex</strong> · Private portal — do not share this link
         </div>
       </div>
       <ToastHost />
@@ -329,7 +314,22 @@ export function PaidAdsStudio({
 
 function AdsWindow({ workspace }: { workspace: Workspace }) {
   const [appTab, setAppTab] = useState<AppTab>("ads");
-  const displayName = workspace.portal.contact.ownerName || "Adoll";
+  const auth = useAdPortalAuth(workspace.portal.slug);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const displayName = auth.account?.firstName || workspace.portal.contact.ownerName || "Cluvex";
+  const insertsApi = useAdInserts(workspace.portal.slug, auth.ready, () => {
+    const biz = auth.account?.business;
+    return {
+      businessName: biz?.name ?? "",
+      ownerName: [auth.account?.firstName, auth.account?.lastName].filter(Boolean).join(" "),
+      website: workspace.portal.contact.website ?? "",
+      privacyUrl: "",
+      area: biz?.city ?? "",
+      phone: biz?.phone || auth.account?.phone || "",
+      address: biz ? [[biz.street, biz.suite].filter(Boolean).join(" "), biz.city, [biz.state, biz.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "",
+      custom: [],
+    };
+  });
 
   const APP_TABS: { id: AppTab; label: string; icon: React.ReactNode }[] = [
     { id: "ads", label: "Ads", icon: <MegaphoneIcon size={14} /> },
@@ -345,16 +345,29 @@ function AdsWindow({ workspace }: { workspace: Workspace }) {
         border: "3px solid #101828",
         borderRadius: 18,
         overflow: "hidden",
+        position: "relative",
         background: "#FFFFFF",
         boxShadow: "0 24px 50px -12px rgba(15, 23, 42, 0.25)",
       }}
     >
+      {!auth.ready ? <div style={{ minHeight: 520 }} /> : null}
+      {auth.ready && !auth.signedIn ? <AdPortalAuthScreen slug={workspace.portal.slug} auth={auth} /> : null}
+      {auth.ready && auth.signedIn && !auth.onboarded ? (
+        <AdsQuickStart
+          slug={workspace.portal.slug}
+          businessName={auth.account?.business?.name || workspace.portal.businessName}
+          account={auth.account}
+          onFinish={auth.finishOnboarding}
+        />
+      ) : null}
+      {auth.ready && auth.signedIn && auth.onboarded ? (
+      <>
       {/* Top chrome bar: logo · tabs · user */}
-      <div style={{ display: "flex", alignItems: "center", padding: "0.6rem 1rem", borderBottom: "1px solid #EEF2F7", background: "#FFFFFF", position: "relative" }}>
-        <div style={{ width: 26, height: 26, borderRadius: 8, background: "#EEF2FF", color: "#4F46E5", display: "grid", placeItems: "center", flexShrink: 0 }}>
-          <MegaphoneIcon size={13} />
-        </div>
-        <div style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", display: "flex", gap: 4 }}>
+      <div style={{ display: "flex", alignItems: "center", padding: "0.55rem 1.25rem", background: "#FFFFFF", position: "relative", minHeight: 64 }}>
+        <span style={{ color: "#C4C9D0", display: "grid", placeItems: "center", flexShrink: 0 }}>
+          <MegaphoneIcon size={26} />
+        </span>
+        <div style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", display: "flex", gap: 4, border: "1px solid #E3E9EF", borderRadius: 8, padding: 3, background: "#FFFFFF" }}>
           {APP_TABS.map((t) => (
             <button
               key={t.id}
@@ -363,15 +376,15 @@ function AdsWindow({ workspace }: { workspace: Workspace }) {
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: 7,
-                padding: "0.42rem 0.85rem",
-                borderRadius: 10,
+                gap: 8,
+                padding: "0.5rem 1.1rem",
+                borderRadius: 6,
                 border: "none",
                 cursor: "pointer",
-                fontSize: "0.78rem",
-                fontWeight: 600,
-                background: appTab === t.id ? "#EEF2FF" : "transparent",
-                color: appTab === t.id ? "#4F46E5" : "#334155",
+                fontSize: "0.85rem",
+                fontWeight: 400,
+                background: appTab === t.id ? "#E4ECFB" : "transparent",
+                color: appTab === t.id ? "#2E4FBF" : "#374151",
               }}
             >
               {t.icon}
@@ -379,19 +392,545 @@ function AdsWindow({ workspace }: { workspace: Workspace }) {
             </button>
           ))}
         </div>
-        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
-          <div style={{ width: 27, height: 27, borderRadius: 9999, background: "linear-gradient(135deg, #6366F1, #4F46E5)", color: "#FFFFFF", display: "grid", placeItems: "center" }}>
-            <UserGlyph />
-          </div>
-          <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#111827" }}>{displayName}</span>
+        <div style={{ marginLeft: "auto", position: "relative" }}>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((o) => !o)}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            style={{ display: "flex", alignItems: "center", gap: 8, background: "#FFFFFF", border: "1px solid #E3E9EF", borderRadius: 9999, padding: "0.3rem 1rem 0.3rem 0.4rem", cursor: "pointer", width: 124 }}
+          >
+            <span style={{ color: "#1F2937", display: "grid", placeItems: "center", flexShrink: 0 }}>
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" />
+                <circle cx="12" cy="10" r="3.2" />
+                <path d="M5.8 18.2c1.3-2.3 3.5-3.4 6.2-3.4s4.9 1.1 6.2 3.4" strokeLinecap="round" />
+              </svg>
+            </span>
+            <span style={{ fontSize: "0.82rem", color: "#374151", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{displayName}&apos;s Account</span>
+          </button>
+          {menuOpen ? (
+            <div role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 30, background: "#FFFFFF", border: "1px solid #E3E9EF", borderRadius: 8, boxShadow: "0 10px 24px rgba(15,23,42,0.14)", minWidth: 160, padding: 4 }}>
+              <div style={{ padding: "0.5rem 0.75rem", fontSize: "0.78rem", color: "#64748B", borderBottom: "1px solid #F1F5F9" }}>{auth.account?.email || displayName}</div>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  auth.logOut();
+                }}
+                style={{ display: "block", width: "100%", textAlign: "left", background: "none", border: "none", padding: "0.55rem 0.75rem", fontSize: "0.85rem", color: "#B91C1C", cursor: "pointer", borderRadius: 6 }}
+              >
+                Log out
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
 
-      {appTab === "ads" ? <AdsTab workspace={workspace} /> : null}
+      {appTab === "ads" ? <AdsTab workspace={workspace} defaultNiche={auth.account?.business?.niche ?? ""} adBusiness={auth.account?.business ? { name: auth.account.business.name, city: auth.account.business.city } : undefined} inserts={insertsApi.inserts} /> : null}
       {appTab === "accounts" ? <AdAccountsTab workspace={workspace} /> : null}
       {appTab === "leads" ? <SoonTab title="Leads" icon={<LeadsIcon size={22} />} copy="Lead forms and instant form responses collected by your ad campaigns will land here." /> : null}
       {appTab === "media" ? <SoonTab title="Media" icon={<MediaIcon size={22} />} copy="Your creative library — images, videos and templates reused across every campaign." /> : null}
-      {appTab === "inserts" ? <SoonTab title="Inserts" icon={<CodeIcon size={22} />} copy="Snippet inserts — offer codes, pixel events and tracking tags injected into your ads." /> : null}
+      {appTab === "inserts" ? <InsertsTab inserts={insertsApi.inserts} onChange={insertsApi.setInserts} /> : null}
+      </>
+      ) : null}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Ads QuickStart — connect an ad platform right after the Ad Portal sign-up
+// ─────────────────────────────────────────────────────────────────────────────
+
+function AdsQuickStart({
+  slug,
+  businessName,
+  account,
+  onFinish,
+}: {
+  slug: string;
+  businessName: string;
+  account: AdPortalAccount | null;
+  onFinish: () => void;
+}) {
+  const [fbOpen, setFbOpen] = useState(false);
+  const [fbOwner, setFbOwner] = useState<OwnerFacebookState | null>(null);
+  const [ggOpen, setGgOpen] = useState(false);
+  const [ggOwner, setGgOwner] = useState<OwnerGoogleState | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchOwnerFacebookState(slug).then((s) => {
+      if (!cancelled) setFbOwner(s);
+    });
+    fetchOwnerGoogleState(slug).then((s) => {
+      if (!cancelled) setGgOwner(s);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
+
+  const fbLinked = (fbOwner?.selectedAdAccountIds.length ?? 0) > 0;
+  const ggLinked = (ggOwner?.selectedCustomerIds.length ?? 0) > 0;
+  const canFinish = fbLinked || ggLinked;
+  const biz = account?.business;
+
+  const platforms: { key: string; name: string; logo: React.ReactNode; linked: boolean; open: () => void }[] = [
+    {
+      key: "facebook",
+      name: "Facebook",
+      logo: (
+        <span style={{ width: 30, height: 30, borderRadius: 9999, background: "#1D4FB8", display: "grid", placeItems: "center" }}>
+          <FacebookF size={16} />
+        </span>
+      ),
+      linked: fbLinked,
+      open: () => setFbOpen(true),
+    },
+    { key: "google", name: "Google", logo: <GoogleGLogo size={26} />, linked: ggLinked, open: () => setGgOpen(true) },
+  ];
+
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", height: 520, background: "#F4F7F9" }}>
+      {/* Left: intro / video area */}
+      <div style={{ background: "#666666" }} aria-hidden="true" />
+
+      {/* Right: steps */}
+      <div style={{ display: "flex", flexDirection: "column", minWidth: 0, position: "relative" }}>
+        <button
+          type="button"
+          onClick={onFinish}
+          aria-label="Close"
+          title="Close"
+          style={{ position: "absolute", top: 14, right: 16, zIndex: 2, width: 32, height: 32, borderRadius: 9999, border: "none", background: "#FFFFFF", color: "#475569", display: "grid", placeItems: "center", cursor: "pointer", boxShadow: "0 1px 4px rgba(15,23,42,0.15)" }}
+        >
+          <XIcon size={14} />
+        </button>
+        <div style={{ flex: 1, overflowY: "auto", padding: "3.5rem 3rem 1rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#2E4FBF", fontSize: "1.15rem" }}>
+            <TimerIcon size={20} color="#2E4FBF" />
+            Ads QuickStart
+          </div>
+          <p style={{ margin: "0.6rem 0 1.6rem", color: "#7B8794", fontSize: "1rem" }}>Connect your account and launch ad in minutes!</p>
+
+          <div style={{ background: "#FFFFFF", borderRadius: 14, padding: "1.1rem 1rem 1.2rem" }}>
+            <div style={{ fontSize: "1.05rem", color: "#2E4FBF" }}>Connect Your Ad Platform(s)</div>
+            <div style={{ fontSize: "0.95rem", color: "#7B8794", margin: "2px 0 1.1rem" }}>You can also update this later as needed</div>
+            <div style={{ display: "grid", gap: 16 }}>
+              {platforms.map((p) => (
+                <div key={p.key} style={{ display: "flex", alignItems: "center", gap: 16, border: "1px solid #E3E9EF", borderRadius: 10, padding: "0.9rem 1.5rem" }}>
+                  <span style={{ width: 42, height: 42, borderRadius: 10, background: "#F1F5F9", display: "grid", placeItems: "center", flexShrink: 0 }}>{p.logo}</span>
+                  <span style={{ flex: 1, fontSize: "1rem", color: "#1F2937" }}>{p.name}</span>
+                  {p.linked ? (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, background: "#DCFCE7", color: "#047857", borderRadius: 4, padding: "0.25rem 0.6rem", fontSize: "0.75rem", fontWeight: 600 }}>
+                      <CheckIcon size={12} /> Linked
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={p.open}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#E4ECFB", color: "#2E4FBF", border: "none", borderRadius: 4, padding: "0.3rem 0.7rem", fontSize: "0.75rem", cursor: "pointer" }}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1" />
+                        <path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" />
+                      </svg>
+                      Link Account
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ background: "#FFFFFF", borderRadius: 14, padding: "1.1rem 1rem", marginTop: 14 }}>
+            <div style={{ fontSize: "1.05rem", color: "#2E4FBF" }}>Your Business</div>
+            <div style={{ fontSize: "0.95rem", color: "#4B5563", marginTop: 6 }}>
+              {biz?.name || businessName}
+              {biz?.niche ? ` · ${biz.niche}` : ""}
+              {biz?.country ? ` · ${biz.country}` : ""}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ background: "#FFFFFF", borderTop: "1px solid #E3E9EF", padding: "1rem 1.5rem", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+          <button type="button" onClick={onFinish} style={{ background: "none", border: "none", color: "#64748B", fontSize: "0.85rem", cursor: "pointer" }}>
+            Skip for now
+          </button>
+          <button
+            type="button"
+            disabled={!canFinish}
+            onClick={onFinish}
+            style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 10, minWidth: 186, background: "#506BFF", color: "#FFFFFF", border: "none", borderRadius: 6, padding: "0.95rem 1.4rem", fontSize: "1rem", cursor: canFinish ? "pointer" : "default", opacity: canFinish ? 1 : 0.5 }}
+          >
+            Finish
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M8 12h8m-3-3 3 3-3 3" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      {fbOpen ? (
+        <FacebookAccountDialog
+          slug={slug}
+          businessName={businessName}
+          state={fbOwner}
+          onClose={() => setFbOpen(false)}
+          onChanged={() => fetchOwnerFacebookState(slug).then(setFbOwner)}
+        />
+      ) : null}
+      {ggOpen ? (
+        <GoogleAccountDialog
+          slug={slug}
+          businessName={businessName}
+          state={ggOwner}
+          onClose={() => setGgOpen(false)}
+          onChanged={() => fetchOwnerGoogleState(slug).then(setGgOwner)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function EyeIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+function TemplateIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M8 3v18M8 9h13M13 14h8M13 18h8" />
+    </svg>
+  );
+}
+
+function ImportIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3v12m0 0-4-4m4 4 4-4" />
+      <path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+    </svg>
+  );
+}
+
+/** "Select Existing Template": a searchable list of the saved ad templates; picking one starts the builder from it. */
+function TemplatePicker({ templates, onBack, onPick }: { templates: CampaignTemplate[]; onBack: () => void; onPick: (t: CampaignTemplate) => void }) {
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const list = templates.filter((t) => !q || t.name.toLowerCase().includes(q) || t.objective.toLowerCase().includes(q) || (t.platform === "meta" ? "facebook" : "google").includes(q));
+
+  return (
+    <div style={{ position: "absolute", inset: 0, zIndex: 40, display: "flex", justifyContent: "flex-end" }}>
+      <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "rgba(40, 44, 52, 0.55)" }} />
+      <div role="dialog" aria-label="Select an ad template" style={{ position: "relative", width: "86%", minWidth: 340, maxWidth: "100%", height: "100%", background: "#FFFFFF", display: "flex", flexDirection: "column" }}>
+        <div style={{ height: 66, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "0 1.2rem 0 1rem", borderBottom: "1px solid #E3E9EF" }}>
+          <div>
+            <div style={{ fontSize: "0.75rem", color: "#2A4DA8" }}>Launch Ad</div>
+            <div style={{ fontSize: "1.15rem", color: "#1F2937" }}>Select An Ad Template</div>
+          </div>
+          <button type="button" onClick={onBack} aria-label="Close" style={{ width: 26, height: 26, borderRadius: 9999, border: "none", background: "#2A4DA8", color: "#FFFFFF", display: "grid", placeItems: "center", cursor: "pointer" }}>
+            <XIcon size={12} />
+          </button>
+        </div>
+
+        <div style={{ flex: 1, minHeight: 0, overflowY: "scroll", scrollbarWidth: "thin", scrollbarColor: "#9AA7BF #E8EDF3", padding: "1.6rem 2rem" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 14, marginBottom: "1.4rem" }}>
+            <span style={{ color: "#8A94A6", display: "grid", placeItems: "center" }}><SearchIcon size={16} /></span>
+            <input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search your folders"
+              aria-label="Search your folders"
+              style={{ width: 270, maxWidth: "100%", border: "1px solid #E3E9EF", borderRadius: 4, outline: "none", fontSize: "0.88rem", color: "#1F2937", background: "#FFFFFF", padding: "0.65rem 0.8rem" }}
+            />
+          </div>
+
+          {templates.length === 0 ? (
+            <div style={{ textAlign: "center", color: "#7B8794", fontSize: "0.88rem", padding: "2rem 1rem" }}>
+              No templates yet — templates created by your agency appear here.
+            </div>
+          ) : list.length === 0 ? (
+            <div style={{ textAlign: "center", color: "#7B8794", fontSize: "0.88rem", padding: "2rem 1rem" }}>No templates match &ldquo;{query}&rdquo;.</div>
+          ) : (
+            <div style={{ display: "grid", gap: 10, maxWidth: 640, margin: "0 auto" }}>
+              {list.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => onPick(tpl)}
+                  style={{ display: "flex", alignItems: "center", gap: 14, width: "100%", textAlign: "left", background: "#FFFFFF", border: "1px solid #E3E9EF", borderRadius: 8, padding: "0.8rem 1rem", cursor: "pointer" }}
+                >
+                  <span style={{ width: 36, height: 36, borderRadius: 9, background: tpl.platform === "meta" ? "#EFF6FF" : "#F0FDF4", display: "grid", placeItems: "center", flexShrink: 0 }}>
+                    {tpl.platform === "meta" ? <FacebookF size={16} color="#1877F2" /> : <GoogleGLogo size={16} />}
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: "block", fontSize: "0.92rem", color: "#1F2937", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tpl.name}</span>
+                    <span style={{ display: "block", fontSize: "0.76rem", color: "#7B8794", marginTop: 2 }}>
+                      {tpl.objective.toUpperCase()} · ₹{tpl.dailyBudget.toLocaleString("en-IN")}/day{tpl.createdAt ? ` · ${new Date(tpl.createdAt).toLocaleDateString("en-IN")}` : ""}
+                    </span>
+                  </span>
+                  <span style={{ color: "#2A4DA8", fontSize: "0.82rem", whiteSpace: "nowrap" }}>Use template →</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div style={{ flexShrink: 0, display: "flex", justifyContent: "center", padding: "1rem 1.5rem", borderTop: "1px solid #E3E9EF", background: "#FFFFFF" }}>
+          <button type="button" onClick={onBack} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 10, minWidth: 224, background: "#EAF1FB", color: "#2A4DA8", border: "none", borderRadius: 4, padding: "0.95rem 1.4rem", fontSize: "1rem", cursor: "pointer" }}>
+            <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" /><path d="M16 12H8m3-3-3 3 3 3" fill="none" stroke="#EAF1FB" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            Back
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** "Import Campaign": pick one of the linked ad accounts, then the existing campaigns to bring into Launched Ads. */
+function ImportCampaigns({
+  slug,
+  imported,
+  onClose,
+  onImport,
+}: {
+  slug: string;
+  imported: Set<string>;
+  onClose: () => void;
+  onImport: (picked: ImportableCampaign[], platform: "facebook" | "google") => void;
+}) {
+  type Acct = { platform: "facebook" | "google"; id: string; name: string; shownId: string };
+  const [accounts, setAccounts] = useState<Acct[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [acct, setAcct] = useState<Acct | null>(null);
+  const [campaigns, setCampaigns] = useState<ImportableCampaign[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([fetchOwnerFacebookState(slug), fetchOwnerGoogleState(slug)]).then(([fb, gg]) => {
+      if (cancelled) return;
+      const list: Acct[] = [
+        ...fb.adAccounts.filter((a) => fb.selectedAdAccountIds.includes(a.id)).map((a): Acct => ({ platform: "facebook", id: a.id, name: a.name || a.accountId, shownId: a.accountId })),
+        ...gg.customers.filter((c) => gg.selectedCustomerIds.includes(c.customerId)).map((c): Acct => ({ platform: "google", id: c.customerId, name: c.descriptiveName || formatCustomerId(c.customerId), shownId: formatCustomerId(c.customerId) })),
+      ];
+      setAccounts(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  async function choose(a: Acct) {
+    setAcct(a);
+    setOpen(false);
+    setQuery("");
+    setCampaigns(null);
+    setSel(new Set());
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/p/${encodeURIComponent(slug)}/ad-import?platform=${a.platform}&account=${encodeURIComponent(a.id)}`);
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; campaigns?: ImportableCampaign[]; error?: string; code?: string };
+      if (!res.ok || !data.ok) {
+        setError(data.code === "owner_session_required" ? "Your session has expired — reload this page and enter your access code again." : data.error || "Couldn't read that account's campaigns.");
+      } else {
+        setCampaigns(data.campaigns ?? []);
+      }
+    } catch {
+      setError("Network error. Check your connection and try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const q = query.trim().toLowerCase();
+  const shownAccounts = (accounts ?? []).filter((a) => !q || a.name.toLowerCase().includes(q) || a.shownId.toLowerCase().includes(q) || a.id.toLowerCase().includes(q));
+  const fresh = (campaigns ?? []).filter((c) => !imported.has(c.id));
+  const doImport = (all: boolean) => {
+    if (!acct || !campaigns) return;
+    const picked = campaigns.filter((c) => !imported.has(c.id) && (all || sel.has(c.id)));
+    if (!picked.length) return;
+    onImport(picked, acct.platform);
+    toast(`Imported ${picked.length} campaign${picked.length > 1 ? "s" : ""} from ${acct.name}.`, "success");
+    onClose();
+  };
+  const canAll = !!acct && fresh.length > 0;
+  const statusChip = (s: ImportableCampaign["status"]) =>
+    s === "active" ? { bg: "#DCFCE7", fg: "#047857", label: "Active" } : s === "paused" ? { bg: "#FEF3C7", fg: "#92400E", label: "Paused" } : { bg: "#E5E7EB", fg: "#4B5563", label: "Other" };
+
+  return (
+    <div style={{ position: "absolute", inset: 0, zIndex: 40, display: "flex", justifyContent: "flex-end" }}>
+      <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "rgba(40, 44, 52, 0.55)" }} />
+      <div role="dialog" aria-label="Import existing ads" style={{ position: "relative", width: "58%", minWidth: 340, maxWidth: "100%", height: "100%", background: "#F4F7F9", display: "flex", flexDirection: "column" }}>
+        <button type="button" onClick={onClose} aria-label="Close" style={{ position: "absolute", top: 24, right: 28, zIndex: 3, width: 26, height: 26, borderRadius: 9999, border: "none", background: "#2A4DA8", color: "#FFFFFF", display: "grid", placeItems: "center", cursor: "pointer" }}>
+          <XIcon size={12} />
+        </button>
+
+        <div style={{ flex: 1, minHeight: 0, overflowY: "scroll", scrollbarWidth: "thin", scrollbarColor: "#9AA7BF #E8EDF3", padding: "2.6rem 3.4rem 1.2rem" }}>
+          <div style={{ fontSize: "0.75rem", color: "#2A4DA8" }}>Ad Import</div>
+          <div style={{ fontSize: "1.35rem", color: "#1F2937", margin: "2px 0 2.4rem" }}>Import Existing Ads</div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#2A4DA8", fontSize: "1.12rem", marginBottom: 14 }}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4h6v3H9zM9 12h.01M9 16h.01M12.5 12H16M12.5 16H16" /></svg>
+            Select Ad Campaign
+          </div>
+
+          <div ref={rootRef} style={{ position: "relative" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, background: "#FFFFFF", border: "1px solid #E3E9EF", borderRadius: 6, padding: "0.55rem 0.9rem" }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: "0.72rem", color: "#3F4DA8" }}>Ad Account</div>
+                <div style={{ fontSize: "0.9rem", color: acct ? "#1F2937" : "#9CA3AF", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {acct ? `${acct.name} · ${acct.shownId}` : accounts === null ? "Loading your ad accounts…" : "Select your ad account"}
+                </div>
+              </div>
+              <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open} style={{ background: "#E4ECFB", color: "#2E4FBF", border: "none", borderRadius: 4, padding: "0.4rem 1rem", fontSize: "0.82rem", cursor: "pointer" }}>
+                {acct ? "change" : "select"}
+              </button>
+            </div>
+
+            {open ? (
+              <div style={{ position: "absolute", left: 0, right: 0, top: "calc(100% + 4px)", zIndex: 20, background: "#FFFFFF", borderRadius: 8, boxShadow: "0 12px 32px rgba(15,23,42,0.16)", display: "flex", flexDirection: "column", maxHeight: 280, overflow: "hidden" }}>
+                <div style={{ padding: "0.8rem 0.8rem 0.5rem", flexShrink: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, border: "1px solid #CBD5E1", borderRadius: 6, padding: "0.5rem 0.7rem" }}>
+                    <span style={{ color: "#6B7280", display: "grid", placeItems: "center" }}><SearchIcon size={15} /></span>
+                    <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search ad accounts by name or account id" aria-label="Search ad accounts" style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: "0.85rem", color: "#1F2937", padding: 0 }} />
+                  </div>
+                </div>
+                <div role="listbox" style={{ overflowY: "scroll", scrollbarWidth: "thin", scrollbarColor: "#9AA7BF #E8EDF3", padding: "0 0.6rem 0.6rem", minHeight: 0 }}>
+                  {accounts === null ? <div style={{ padding: "0.8rem", fontSize: "0.85rem", color: "#6B7280" }}>Loading…</div> : null}
+                  {accounts !== null && accounts.length === 0 ? (
+                    <div style={{ padding: "0.8rem", fontSize: "0.85rem", color: "#6B7280", lineHeight: 1.55 }}>No ad accounts linked yet. Link Facebook or Google in the Ad Accounts tab, then come back.</div>
+                  ) : null}
+                  {accounts !== null && accounts.length > 0 && shownAccounts.length === 0 ? <div style={{ padding: "0.8rem", fontSize: "0.85rem", color: "#6B7280" }}>No ad accounts match &ldquo;{query}&rdquo;.</div> : null}
+                  {(["facebook", "google"] as const).map((p) => {
+                    const group = shownAccounts.filter((a) => a.platform === p);
+                    if (!group.length) return null;
+                    return (
+                      <div key={p}>
+                        <div style={{ padding: "0.5rem 0.4rem 0.3rem", fontSize: "0.88rem", color: "#3F4DA8" }}>{p === "facebook" ? "Facebook ad accounts" : "Google Ads accounts"}</div>
+                        {group.map((a) => (
+                          <button key={`${a.platform}-${a.id}`} type="button" role="option" aria-selected={acct?.id === a.id && acct.platform === a.platform} onClick={() => void choose(a)} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", background: "none", border: "none", cursor: "pointer", padding: "0.5rem 0.4rem" }}>
+                            <span style={{ width: 20, height: 20, borderRadius: 9999, border: `1.5px solid ${acct?.id === a.id && acct.platform === a.platform ? "#2A4DA8" : "#9CA3AF"}`, display: "grid", placeItems: "center", flexShrink: 0 }}>
+                              {acct?.id === a.id && acct.platform === a.platform ? <span style={{ width: 10, height: 10, borderRadius: 9999, background: "#2A4DA8" }} /> : null}
+                            </span>
+                            <span style={{ flex: 1, minWidth: 0 }}>
+                              <span style={{ display: "block", fontSize: "0.88rem", color: "#374151", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.name}</span>
+                              <span style={{ display: "block", fontSize: "0.82rem", color: "#7B8794" }}>Ad Account ID:{a.shownId}</span>
+                            </span>
+                            <span style={{ background: "#E4ECFB", color: "#2E4FBF", borderRadius: 4, padding: "0.15rem 0.6rem", fontSize: "0.72rem" }}>{a.platform === "facebook" ? "Facebook" : "Google"}</span>
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {error ? <div role="alert" style={{ marginTop: 14, background: "#FEF2F2", border: "1px solid #FECACA", color: "#991B1B", borderRadius: 8, padding: "0.6rem 0.8rem", fontSize: "0.82rem", lineHeight: 1.5 }}>{error}</div> : null}
+          {loading ? <div style={{ marginTop: 18, fontSize: "0.88rem", color: "#7B8794" }}>Reading campaigns from {acct?.platform === "google" ? "Google Ads" : "Facebook"}…</div> : null}
+
+          {campaigns && !loading ? (
+            <div style={{ marginTop: 18 }}>
+              {campaigns.length === 0 ? (
+                <div style={{ fontSize: "0.88rem", color: "#7B8794" }}>This account has no campaigns to import.</div>
+              ) : (
+                <>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                    <span style={{ fontSize: "0.88rem", color: "#2A4DA8" }}>{campaigns.length} campaign{campaigns.length > 1 ? "s" : ""}{imported.size && fresh.length < campaigns.length ? ` · ${campaigns.length - fresh.length} already imported` : ""}</span>
+                    {fresh.length > 1 ? (
+                      <button type="button" onClick={() => setSel(sel.size === fresh.length ? new Set() : new Set(fresh.map((c) => c.id)))} style={{ background: "none", border: "none", color: "#2E4FBF", fontSize: "0.82rem", cursor: "pointer", padding: 0 }}>
+                        {sel.size === fresh.length ? "Clear selection" : "Select all"}
+                      </button>
+                    ) : null}
+                  </div>
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {campaigns.map((c) => {
+                      const done = imported.has(c.id);
+                      const on = sel.has(c.id);
+                      const chip = statusChip(c.status);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          disabled={done}
+                          role="checkbox"
+                          aria-checked={on || done}
+                          onClick={() => setSel((cur) => { const n = new Set(cur); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })}
+                          style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", background: "#FFFFFF", border: `1px solid ${on ? "#2A4DA8" : "#E3E9EF"}`, borderRadius: 8, padding: "0.65rem 0.9rem", cursor: done ? "default" : "pointer", opacity: done ? 0.55 : 1 }}
+                        >
+                          <span style={{ width: 17, height: 17, borderRadius: 3, border: `1.5px solid ${on || done ? "#2A4DA8" : "#6B7280"}`, background: on || done ? "#2A4DA8" : "#FFFFFF", display: "grid", placeItems: "center", flexShrink: 0 }}>
+                            {on || done ? <CheckIcon size={11} color="#FFFFFF" /> : null}
+                          </span>
+                          <span style={{ flex: 1, minWidth: 0 }}>
+                            <span style={{ display: "block", fontSize: "0.88rem", color: "#1F2937", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span>
+                            <span style={{ display: "block", fontSize: "0.76rem", color: "#7B8794" }}>{c.objective.replace(/^OUTCOME_/, "")}{c.dailyBudget != null ? ` · ${c.dailyBudget.toLocaleString("en-IN")}/day` : ""}{done ? " · already imported" : ""}</span>
+                          </span>
+                          <span style={{ background: chip.bg, color: chip.fg, borderRadius: 4, padding: "0.15rem 0.6rem", fontSize: "0.72rem" }}>{chip.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          ) : null}
+        </div>
+
+        <div style={{ flexShrink: 0, display: "flex", justifyContent: "center", gap: 14, padding: "1rem 1.5rem", background: "#FFFFFF", borderTop: "1px solid #E3E9EF" }}>
+          <button type="button" disabled={sel.size === 0} onClick={() => doImport(false)} style={{ minWidth: 220, background: "#EAF1FB", color: "#2A4DA8", border: "none", borderRadius: 4, padding: "0.95rem 1.2rem", fontSize: "1rem", cursor: sel.size ? "pointer" : "default", opacity: sel.size ? 1 : 0.55 }}>
+            Import Selected ({sel.size})
+          </button>
+          <button type="button" disabled={!canAll} onClick={() => doImport(true)} style={{ minWidth: 220, background: "#2A4DA8", color: "#FFFFFF", border: "none", borderRadius: 4, padding: "0.95rem 1.2rem", fontSize: "1rem", cursor: canAll ? "pointer" : "default", opacity: canAll ? 1 : 0.5 }}>
+            Import All Campaigns
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EmptyAds() {
+  return (
+    <div style={{ display: "grid", placeItems: "center", padding: "3.2rem 1rem 3.6rem" }}>
+      <svg width="240" height="170" viewBox="0 0 240 170" fill="none" aria-hidden="true">
+        <ellipse cx="62" cy="108" rx="34" ry="30" fill="#E9ECEF" />
+        <ellipse cx="190" cy="98" rx="38" ry="34" fill="#E9ECEF" />
+        <rect x="26" y="40" width="190" height="44" rx="22" fill="#EEF0F2" />
+        <rect x="40" y="132" width="160" height="34" rx="17" fill="#EEF0F2" />
+        <rect x="52" y="14" width="124" height="148" rx="14" fill="#FFFFFF" stroke="#9CA3AF" strokeWidth="2" strokeDasharray="7 5" transform="rotate(-4 114 88)" />
+        <rect x="72" y="8" width="124" height="150" rx="14" fill="#FFFFFF" stroke="#9CA3AF" strokeWidth="2" strokeDasharray="7 5" />
+        <circle cx="134" cy="84" r="34" fill="#E5E7EB" />
+        <path d="M134 66v36M116 84h36" stroke="#6B7280" strokeWidth="8" strokeLinecap="round" />
+        <circle cx="58" cy="100" r="3" stroke="#9CA3AF" strokeWidth="1.5" />
+        <path d="M206 98v10M201 103h10" stroke="#D1D5DB" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
     </div>
   );
 }
@@ -409,7 +948,7 @@ function UserGlyph() {
 // ADS tab — Launched Ads / Ad Templates + campaigns table + Instant Ad Builder
 // ─────────────────────────────────────────────────────────────────────────────
 
-function AdsTab({ workspace }: { workspace: Workspace }) {
+function AdsTab({ workspace, defaultNiche, adBusiness, inserts }: { workspace: Workspace; defaultNiche: string; adBusiness?: { name: string; city: string }; inserts: AdInserts }) {
   const [subTab, setSubTab] = useState<SubTab>("launched");
   const [archivedOnly, setArchivedOnly] = useState(false);
   const [search, setSearch] = useState("");
@@ -417,9 +956,53 @@ function AdsTab({ workspace }: { workspace: Workspace }) {
   const [sortAsc, setSortAsc] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [builderOpen, setBuilderOpen] = useState(false);
+  const [launchMenuOpen, setLaunchMenuOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [pickedTemplate, setPickedTemplate] = useState<CampaignTemplate | null>(null);
+  const launchMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!launchMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (launchMenuRef.current && !launchMenuRef.current.contains(e.target as Node)) setLaunchMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLaunchMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [launchMenuOpen]);
 
   // Local rows launched from the Instant Ad Builder in this session.
   const [launchedRows, setLaunchedRows] = useState<AdRow[]>([]);
+  const [rowsLoaded, setRowsLoaded] = useState(false);
+  const rowsKey = `adoll:ad-portal:${workspace.portal.slug}:ads`;
+  // Launched and imported campaigns survive a reload (browser-only; read after mount so the first render matches the server).
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(rowsKey);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) {
+        setLaunchedRows(parsed.filter((r): r is AdRow => !!r && typeof r.key === "string" && typeof r.name === "string" && (r.platform === "meta" || r.platform === "google")));
+      }
+    } catch {
+      /* no saved rows */
+    }
+    setRowsLoaded(true);
+  }, [rowsKey]);
+  useEffect(() => {
+    if (!rowsLoaded) return;
+    try {
+      window.localStorage.setItem(rowsKey, JSON.stringify(launchedRows.slice(0, 500)));
+    } catch {
+      /* storage unavailable — rows last until reload */
+    }
+  }, [launchedRows, rowsLoaded, rowsKey]);
 
   // Campaign Edit / Delete state.
   const [editRow, setEditRow] = useState<AdRow | null>(null);
@@ -505,14 +1088,8 @@ function AdsTab({ workspace }: { workspace: Workspace }) {
         destinationUrl: firstAd?.destinationUrl,
       };
     });
-    const all = [...launchedRows, ...storeRows];
-    if (all.length) return all;
-    const demo = DEMO_ROWS.filter((r) => !demoDeleted.includes(r.key)).map((r) => ({
-      ...r,
-      ...(demoEdits[r.key] ?? {}),
-    }));
-    return demo;
-  }, [adsState, launchedRows, demoEdits, demoDeleted]);
+    return [...launchedRows, ...storeRows];
+  }, [adsState, launchedRows]);
 
   // Where does this row live? store-backed campaign / session-launched row / demo sample.
   const isStoreRow = (key: string) => adsState.campaigns.some((c) => c.id === key);
@@ -700,15 +1277,15 @@ function AdsTab({ workspace }: { workspace: Workspace }) {
   return (
     <div>
       {/* Sub-tab bar */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0.55rem 1.35rem 0", background: "#F8FAFC", borderBottom: "1px solid #E2E8F0" }}>
-        <div style={{ display: "flex", gap: "1.75rem" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 1.25rem 0", background: "#EEF4FD", borderTop: "1px solid #E3E9EF" }}>
+        <div style={{ display: "flex", gap: "0.6rem" }}>
           <button
             type="button"
             onClick={() => setSubTab("launched")}
             style={{
-              display: "flex", alignItems: "center", gap: 7, padding: "0.65rem 0.2rem", border: "none", cursor: "pointer", background: "transparent",
-              fontSize: "0.82rem", fontWeight: 700, color: subTab === "launched" ? "#4F46E5" : "#64748B",
-              borderBottom: subTab === "launched" ? "3px solid #4F46E5" : "3px solid transparent",
+              display: "flex", alignItems: "center", gap: 9, padding: "1rem 0.9rem", border: "none", cursor: "pointer", background: "transparent",
+              fontSize: "0.85rem", fontWeight: 400, color: subTab === "launched" ? "#2E4FBF" : "#4B5563",
+              borderBottom: subTab === "launched" ? "2px solid #2E4FBF" : "2px solid transparent",
             }}
           >
             <MegaphoneIcon size={13} /> Launched Ads
@@ -717,25 +1294,56 @@ function AdsTab({ workspace }: { workspace: Workspace }) {
             type="button"
             onClick={() => setSubTab("templates")}
             style={{
-              display: "flex", alignItems: "center", gap: 7, padding: "0.65rem 0.2rem", border: "none", cursor: "pointer", background: "transparent",
-              fontSize: "0.82rem", fontWeight: 600, color: subTab === "templates" ? "#4F46E5" : "#64748B",
-              borderBottom: subTab === "templates" ? "3px solid #4F46E5" : "3px solid transparent",
+              display: "flex", alignItems: "center", gap: 9, padding: "1rem 0.9rem", border: "none", cursor: "pointer", background: "transparent",
+              fontSize: "0.85rem", fontWeight: 400, color: subTab === "templates" ? "#2E4FBF" : "#4B5563",
+              borderBottom: subTab === "templates" ? "2px solid #2E4FBF" : "2px solid transparent",
             }}
           >
             <MediaIcon size={13} /> Ad Templates{templates.length ? ` (${templates.length})` : ""}
           </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setBuilderOpen(true)}
-          style={{
-            display: "flex", alignItems: "center", gap: 7, marginBottom: "0.55rem",
-            background: "#FFFFFF", border: "1px solid #CBD5E1", borderRadius: 10, padding: "0.5rem 1rem",
-            fontSize: "0.78rem", fontWeight: 700, color: "#0F172A", cursor: "pointer", boxShadow: "0 1px 3px rgba(15,23,42,0.08)",
-          }}
-        >
-          <RocketIcon size={13} /> Launch Ad
-        </button>
+        <div ref={launchMenuRef} style={{ position: "relative" }}>
+          <button
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={launchMenuOpen}
+            onClick={() => setLaunchMenuOpen((o) => !o)}
+            style={{
+              display: "flex", alignItems: "center", gap: 9, margin: "0.65rem 0",
+              background: "#FFFFFF", border: "1px solid #D5DCE6", borderRadius: 8, padding: "0.7rem 1.4rem",
+              fontSize: "0.88rem", fontWeight: 400, color: "#2E4FBF", cursor: "pointer", boxShadow: "0 2px 6px rgba(46,79,191,0.12)",
+            }}
+          >
+            <RocketIcon size={13} /> Launch Ad
+          </button>
+          {launchMenuOpen ? (
+            <div
+              role="menu"
+              style={{ position: "absolute", right: 0, top: "calc(100% - 4px)", zIndex: 30, width: 220, background: "#FFFFFF", borderRadius: 8, boxShadow: "0 10px 28px rgba(15,23,42,0.18)", padding: "0.6rem 0.4rem 0.5rem" }}
+            >
+              <div style={{ padding: "0.15rem 0.85rem 0.55rem", fontSize: "0.88rem", color: "#2E4FBF" }}>Launch Ad</div>
+              {[
+                { label: "Create New Ad", icon: <EyeIcon />, run: () => { setPickedTemplate(null); setBuilderOpen(true); } },
+                { label: "Select Existing Template", icon: <TemplateIcon />, run: () => setPickerOpen(true) },
+                { label: "Import Campaign", icon: <ImportIcon />, run: () => setImportOpen(true) },
+              ].map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setLaunchMenuOpen(false);
+                    o.run();
+                  }}
+                  style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", background: "none", border: "none", cursor: "pointer", padding: "0.55rem 0.85rem", fontSize: "0.88rem", color: "#374151", textAlign: "left", borderRadius: 6 }}
+                >
+                  <span style={{ color: "#2E4FBF", display: "grid", placeItems: "center", flexShrink: 0 }}>{o.icon}</span>
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {subTab === "launched" ? (
@@ -743,30 +1351,32 @@ function AdsTab({ workspace }: { workspace: Workspace }) {
           {/* Toolbar */}
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 14, padding: "1.6rem 1.35rem 1.3rem", flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-              <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#344054" }}>Archived Ads</span>
+              <span style={{ fontSize: "0.82rem", color: "#2E4FBF" }}>Archived Ads</span>
               <Switch checked={archivedOnly} onChange={setArchivedOnly} />
             </div>
             <span style={{ width: 1, height: 22, background: "#E4E7EC" }} />
             <button
               type="button"
-              style={{ display: "flex", alignItems: "center", gap: 7, background: "#FFFFFF", border: "1px solid #D0D5DD", borderRadius: 9, padding: "0.45rem 0.85rem", fontSize: "0.78rem", fontWeight: 600, color: "#344054", cursor: "pointer" }}
+              style={{ display: "flex", alignItems: "center", gap: 7, background: "#E4ECFB", border: "none", borderRadius: 4, padding: "0.35rem 0.6rem", fontSize: "0.78rem", color: "#2E4FBF", cursor: "pointer" }}
             >
               <FilterIcon size={13} /> Filter
             </button>
             <span style={{ width: 1, height: 22, background: "#E4E7EC" }} />
-            <div style={{ display: "flex", alignItems: "center", gap: 8, background: "#FFFFFF", border: "1px solid #D0D5DD", borderRadius: 9, padding: "0.45rem 0.9rem", width: 260 }}>
-              <span style={{ color: "#667085", display: "grid", placeItems: "center" }}><SearchIcon size={14} /></span>
+            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+              <span style={{ color: "#667085", display: "grid", placeItems: "center" }}><SearchIcon size={15} /></span>
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search ad campaigns"
-                style={{ border: "none", outline: "none", fontSize: "0.78rem", color: "#101828", width: "100%", background: "transparent" }}
+                style={{ border: "1px solid #E3E9EF", borderRadius: 4, outline: "none", fontSize: "0.85rem", color: "#101828", width: 270, background: "#FFFFFF", padding: "0.6rem 0.8rem" }}
               />
             </div>
           </div>
 
+          {rows.length === 0 ? <EmptyAds /> : null}
+
           {/* Table */}
-          <div style={{ overflowX: "auto", borderTop: "1px solid #F1F5F9" }}>
+          <div style={{ overflowX: "auto", borderTop: "1px solid #F1F5F9", display: rows.length === 0 ? "none" : undefined }}>
             <div style={{ minWidth: 1020 }}>
               {/* header */}
               <div style={{ display: "grid", gridTemplateColumns: TABLE_GRID, gap: 8, padding: "0.55rem 1.35rem", borderBottom: "1px solid #EEF2F7" }}>
@@ -946,7 +1556,7 @@ function AdsTab({ workspace }: { workspace: Workspace }) {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setBuilderOpen(true)}
+                    onClick={() => { setPickedTemplate(t); setBuilderOpen(true); }}
                     style={{ background: "#2563EB", color: "#FFFFFF", border: "none", borderRadius: 9, padding: "0.45rem 0.95rem", fontSize: "0.74rem", fontWeight: 700, cursor: "pointer" }}
                   >
                     Use template
@@ -958,28 +1568,76 @@ function AdsTab({ workspace }: { workspace: Workspace }) {
         </div>
       )}
 
+      {importOpen ? (
+        <ImportCampaigns
+          slug={workspace.portal.slug}
+          imported={new Set(launchedRows.map((r) => r.externalId).filter((x): x is string => !!x))}
+          onClose={() => setImportOpen(false)}
+          onImport={(picked, platform) => {
+            setLaunchedRows((prev) => [
+              ...picked.map((c): AdRow => ({
+                key: uid("import"),
+                name: c.name,
+                num: `#${(hashNum(c.id) % 9000) + 1000}`,
+                platform: platform === "google" ? "google" : "meta",
+                status: c.status === "active" ? "active" : "paused",
+                attention: false,
+                budget: c.dailyBudget ?? 0,
+                spent: 0,
+                impressions: 0,
+                ctr: 0,
+                results: 0,
+                cpr: 0,
+                objective: c.objective,
+                externalId: c.id,
+                delivery: c.status === "active" ? "active" : "paused",
+              })),
+              ...prev,
+            ]);
+          }}
+        />
+      ) : null}
+
+      {pickerOpen ? (
+        <TemplatePicker
+          templates={templates}
+          onBack={() => setPickerOpen(false)}
+          onPick={(tpl) => {
+            setPickerOpen(false);
+            setPickedTemplate(tpl);
+            setBuilderOpen(true);
+          }}
+        />
+      ) : null}
+
       {builderOpen ? (
         <InstantAdBuilder
           workspace={workspace}
-          onClose={() => setBuilderOpen(false)}
-          onLaunched={(name, budget) => {
+          defaultNiche={defaultNiche}
+          adBusiness={adBusiness}
+          inserts={inserts}
+          fromTemplate={pickedTemplate}
+          onClose={() => { setBuilderOpen(false); setPickedTemplate(null); }}
+          onLaunched={(name, budget, created) => {
             setLaunchedRows((prev) => [
-              {
+              ...created.map((c): AdRow => ({
                 key: uid("launch"),
                 name,
-                num: `#${(hashNum(name + Date.now()) % 9000) + 1000}`,
-                platform: "meta",
-                status: "active",
-                attention: true,
+                num: `#${(hashNum(name + c.platform + Date.now()) % 9000) + 1000}`,
+                platform: c.platform === "google" ? "google" : "meta",
+                // Created PAUSED in the platform's own manager — delivery is switched on there.
+                status: "paused",
+                attention: false,
                 budget,
                 spent: 0,
                 impressions: 0,
                 ctr: 0,
                 results: 0,
                 cpr: 0,
-                objective: "OUTCOME_LEADS",
-                delivery: "pending_review",
-              },
+                objective: "OUTCOME_TRAFFIC",
+                externalId: c.ids?.campaignId ?? c.ids?.campaign,
+                delivery: "paused",
+              })),
               ...prev,
             ]);
           }}
@@ -1469,451 +2127,944 @@ function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean
 // Instant Ad Builder (offer → niche → discount → ad copy preview → launch)
 // ─────────────────────────────────────────────────────────────────────────────
 
+const BUILDER_STAGES = ["Niche", "Offer", "Platform", "Create"];
+
+type AdPlatformId = "facebook" | "google";
+
 function InstantAdBuilder({
   workspace,
+  defaultNiche,
+  adBusiness,
+  inserts,
+  fromTemplate,
   onClose,
   onLaunched,
 }: {
   workspace: Workspace;
+  defaultNiche: string;
+  adBusiness?: { name: string; city: string };
+  /** Paid Ads → Inserts: the owner's saved business defaults — used for every ad made here. */
+  inserts: AdInserts;
+  /** An existing ad template: its platform and daily budget are the starting point. */
+  fromTemplate?: CampaignTemplate | null;
   onClose: () => void;
-  onLaunched: (name: string, dailyBudget: number) => void;
+  onLaunched: (name: string, dailyBudget: number, created: PlatformOutcome[]) => void;
 }) {
-  const businessName = workspace.portal.businessName || "YOUR BUSINESS";
-  const [step, setStep] = useState(0); // 0 offers · 1 niche · 2 preview
-  const [offers, setOffers] = useState<string[]>(BUILDER_OFFERS);
+  // The ad is for the business entered in the Ad Portal profile (falls back to the portal's own business).
+  const bizName = inserts.businessName.trim() || adBusiness?.name?.trim() || workspace.portal.businessName || "";
+  const businessName = bizName || "YOUR BUSINESS";
+  const businessBody = bizName ? { name: bizName, city: adBusiness?.city ?? "" } : undefined;
+  const [step, setStep] = useState(0); // 0 niche · 1 offer · 2 ad copy + preview · 3 budget + launch
+  const [niche, setNiche] = useState(defaultNiche);
+  const [discount, setDiscount] = useState("");
+  const [platforms, setPlatforms] = useState<AdPlatformId[]>(() => (fromTemplate ? [fromTemplate.platform === "google" ? "google" : "facebook"] : []));
+  const [offers, setOffers] = useState<string[]>(() => builtinOffers({ niche: defaultNiche, discount: false }));
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [editingValue, setEditingValue] = useState("");
-  const [selectedOffer, setSelectedOffer] = useState<number | null>(0);
-  const [aiPrompt, setAiPrompt] = useState("");
-  const [niche, setNiche] = useState<string | null>(null);
-  const [nicheQuery, setNicheQuery] = useState("");
-  const [discount, setDiscount] = useState("Yes");
-  const [budget, setBudget] = useState(500);
-  const [targetArea, setTargetArea] = useState("");
-  const [editorPane, setEditorPane] = useState<"editor" | "settings">("editor");
-  const [copyOpen, setCopyOpen] = useState(true);
-  const [copy, setCopy] = useState("");
+  const [selectedOffer, setSelectedOffer] = useState<number | null>(null);
+  const [offerMode, setOfferMode] = useState<"ai" | "own">("ai");
+  const [ownOffer, setOwnOffer] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
+  const [aiPrompt, setAiPrompt] = useState(
+    "Provide me with the top 5 high converting ad offers to generate new business for the {{Category Niche}} business niche.",
+  );
+  const [budget, setBudget] = useState(() => Math.max(120, Math.round(fromTemplate?.dailyBudget ?? 500)));
+  const [targetArea, setTargetArea] = useState(inserts.area);
+  const [createMode, setCreateMode] = useState<"ai" | "blank">("ai");
+  const [copies, setCopies] = useState<string[]>([]);
+  const [copying, setCopying] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [launching, setLaunching] = useState(false);
+  const [launchError, setLaunchError] = useState<string | null>(null);
+  const [destinationUrl, setDestinationUrl] = useState(inserts.website || workspace.portal.contact.website || workspace.links.shopUrl || "");
+  const [analysis, setAnalysis] = useState<AdAnalysis | null>(null);
+  const [adImage, setAdImage] = useState<string | null>(null);
+  const [imageBusy, setImageBusy] = useState(false);
+  const imageSeq = useRef(0);
 
-  const offer = selectedOffer != null ? offers[selectedOffer] : null;
+  const offer = offerMode === "own" ? ownOffer.trim() || null : selectedOffer != null ? offers[selectedOffer] ?? null : null;
   const business = businessName.toUpperCase();
+  const headline = offer ?? "Your offer headline";
 
-  const headline = offer ? offer.replace(/!+$/, "") + "! 🎉" : "Your offer headline";
-  const niches = NICHE_GROUPS.flatMap((g) => g.items).filter((n) => !nicheQuery.trim() || n.toLowerCase().includes(nicheQuery.trim().toLowerCase()));
+  /** Ask the server for three ad-copy drafts (shows the "generating" screen meanwhile). Never blocks the flow:
+   *  when the server can't help (expired session, rate limit, offline) the standard copy is used instead. */
+  async function generateCopies() {
+    if (!offer) return;
+    setCopyError(null);
+    setCopying(true);
+    const minDelay = new Promise((r) => window.setTimeout(r, 1400)); // avoid a flash on fast responses
+    let drafts: string[] | null = null;
+    let why: string | null = null;
+    try {
+      const [res] = await Promise.all([
+        fetch(`/api/p/${encodeURIComponent(workspace.portal.slug)}/ad-copy`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ niche, offer, discount: discount === "Yes", business: businessBody, inserts }),
+        }),
+        minDelay,
+      ]);
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; copies?: string[]; error?: string; code?: string; analysis?: AdAnalysis };
+      if (res.ok && data.ok && data.copies?.length) {
+        drafts = data.copies;
+        setAnalysis(data.analysis ?? null);
+      } else why = data.code === "owner_session_required" ? "your session has expired — reload and sign in again to use AI" : data.error || "AI is unavailable right now";
+    } catch {
+      why = "you appear to be offline";
+    }
+    if (!drafts) {
+      drafts = builtinCopies({ niche, businessName: bizName, offer: offer ?? "", discount: discount === "Yes", phone: inserts.phone });
+      toast(`Using standard ad copy — ${why}. You can edit it freely.`, "info");
+    }
+    setCopies(drafts);
+    setCopying(false);
+    void generateImage();
+  }
 
-  async function launch() {
-    const name = headline;
-    toast(`🚀 Facebook Ad queued for launch — your agency reviews pacing shortly`, "success");
-    onLaunched(name, budget);
-    onClose();
+  /** The ad picture — made from the same business analysis. Failure just keeps the designed placeholder. */
+  async function generateImage() {
+    if (!offer || !niche) return;
+    const seq = ++imageSeq.current;
+    setImageBusy(true);
+    try {
+      const res = await fetch(`/api/p/${encodeURIComponent(workspace.portal.slug)}/ad-image`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ niche, offer, business: businessBody, inserts }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; url?: string };
+      if (seq === imageSeq.current && res.ok && data.ok && data.url) setAdImage(data.url);
+    } catch {
+      /* keep the placeholder */
+    } finally {
+      if (seq === imageSeq.current) setImageBusy(false);
+    }
+  }
+
+  /** "Create Ad": AI drafts three ads from the earlier answers; Blank opens the editor empty. */
+  function createAd() {
+    setCopyError(null);
+    setAdImage(null);
+    setAnalysis(null);
+    if (createMode === "blank") {
+      setCopies([""]);
+      setStep(4);
+      void generateImage();
+      return;
+    }
+    setCopies([]);
+    setStep(4);
+    void generateCopies();
+  }
+
+  /** "Generate": ask the server for fresh offer ideas for the chosen niche. */
+  async function generateOffers() {
+    if (generating) return;
+    setGenError(null);
+    setGenerating(true);
+    try {
+      const res = await fetch(`/api/p/${encodeURIComponent(workspace.portal.slug)}/ad-offers`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          niche,
+          discount: discount === "Yes",
+          prompt: aiPrompt.replace(/\{\{\s*Category Niche\s*\}\}/gi, niche),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; offers?: string[]; error?: string; code?: string };
+      if (!res.ok || !data.ok || !data.offers?.length) {
+        setGenError(
+          data.code === "owner_session_required"
+            ? "Your session has expired — reload this page and enter your access code again."
+            : data.error || "Couldn't generate offers. Try again.",
+        );
+      } else {
+        setOffers(data.offers);
+        setSelectedOffer(null);
+        setEditingIdx(null);
+      }
+    } catch {
+      setGenError("Network error. Check your connection and try again.");
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  const platformLabel = platforms.length === 2 ? "Facebook & Google" : platforms[0] === "google" ? "Google" : "Facebook";
+
+  /** Create the campaign on the linked Facebook / Google Ads account(s) — for real, paused until switched on there. */
+  async function launch(copyIdx: number) {
+    if (!platforms.length || launching) return;
+    const primaryText = (copies[copyIdx] ?? "").trim();
+    if (!primaryText) return;
+    setLaunching(true);
+    setLaunchError(null);
+    try {
+      const res = await fetch(`/api/p/${encodeURIComponent(workspace.portal.slug)}/ad-launch`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          platforms,
+          name: headline.replace(/[^\p{L}\p{N}\s&'.,-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 100) || `${businessName} ad`,
+          niche,
+          headline,
+          primaryText,
+          dailyBudget: budget,
+          targetArea,
+          destinationUrl,
+          image: adImage,
+          business: businessBody,
+          inserts,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; results?: PlatformOutcome[]; error?: string; code?: string };
+      const results = data.results ?? [];
+      if (!results.length) {
+        setLaunchError(
+          data.code === "owner_session_required"
+            ? "Your session has expired — reload this page and enter your access code again."
+            : data.error || "Couldn't reach the ad platforms. Try again.",
+        );
+        return;
+      }
+      const label = (p: string) => (p === "google" ? "Google" : "Facebook");
+      const ok = results.filter((r) => r.ok);
+      const bad = results.filter((r) => !r.ok);
+      if (ok.length) {
+        onLaunched(headline, budget, ok);
+        toast(`✅ ${ok.map((r) => label(r.platform)).join(" & ")} ad created — it's paused in ${ok.length > 1 ? "their" : "its"} Ads Manager until you switch it on.`, "success");
+      }
+      if (bad.length) {
+        setLaunchError(bad.map((r) => `${label(r.platform)}: ${r.error ?? "failed"}`).join("  ·  "));
+        // A retry only targets what didn't go through.
+        setPlatforms((cur) => cur.filter((p) => bad.some((r) => r.platform === p)));
+      } else {
+        onClose();
+      }
+    } catch {
+      setLaunchError("Network error. Check your connection and try again.");
+    } finally {
+      setLaunching(false);
+    }
+  }
+
+  const togglePlatform = (id: AdPlatformId) => setPlatforms((cur) => (cur.includes(id) ? cur.filter((p) => p !== id) : [...cur, id]));
+
+  const canNext = step === 0 ? !!niche && !!discount : step === 1 ? !!offer : step === 2 ? platforms.length > 0 : true;
+
+  function next() {
+    if (!canNext) return;
+    if (step === 0) {
+      // Suggestions follow the chosen niche — never offers the business doesn't make.
+      setOffers(builtinOffers({ niche, discount: discount === "Yes" }));
+      setSelectedOffer(null);
+      setEditingIdx(null);
+    }
+    setStep((s) => Math.min(3, s + 1));
+  }
+
+  const editorReady = step === 4 && !copying && copies.length > 0;
+
+  if (editorReady) {
+    return (
+      <AdCopyEditor
+        businessName={bizName || "Your Business"}
+        niche={niche}
+        headline={headline}
+        discount={discount}
+        copies={copies}
+        onCopiesChange={setCopies}
+        platforms={platforms}
+        platformLabel={platformLabel}
+        budget={budget}
+        onBudget={setBudget}
+        targetArea={targetArea}
+        onTargetArea={setTargetArea}
+        variables={insertVars(inserts)}
+        onClose={onClose}
+        onLaunch={(i) => void launch(i)}
+        launching={launching}
+        launchError={launchError}
+        destinationUrl={destinationUrl}
+        onDestination={setDestinationUrl}
+        image={adImage}
+        imageBusy={imageBusy}
+        onNewImage={() => void generateImage()}
+        analysis={analysis}
+      />
+    );
   }
 
   return (
-    <div
-      style={{
-        position: "fixed", inset: 0, zIndex: 300, background: "rgba(15, 23, 42, 0.55)",
-        backdropFilter: "blur(2px)", display: "grid", placeItems: step === 2 ? "stretch center" : "center", padding: "3.5rem 1rem 1rem",
-      }}
-    >
+    <div style={{ position: "absolute", inset: 0, zIndex: 40, display: "flex", justifyContent: "flex-end" }}>
+      {/* dimmed dashboard behind the drawer */}
+      <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "rgba(40, 44, 52, 0.55)" }} />
+
       <div
+        role="dialog"
+        aria-label="Instant Ad Builder"
         style={{
-          background: step === 2 ? "#EAECF5" : "#FFFFFF",
-          borderRadius: 16,
-          width: step === 2 ? "min(980px, 100%)" : 480,
-          maxWidth: "100%",
-          maxHeight: "calc(100vh - 5rem)",
-          overflow: "hidden",
-          display: "flex",
-          flexDirection: "column",
-          boxShadow: "0 30px 80px rgba(15,23,42,0.45)",
+          position: "relative", width: "50%", minWidth: 340, maxWidth: "100%", height: "min(100%, 520px, calc(100vh - 150px))", minHeight: 360,
+          background: "#F4F7F9", display: "flex", flexDirection: "column", boxShadow: "-12px 0 30px rgba(15,23,42,0.18)",
         }}
       >
-        {step === 0 ? (
-          <>
-            <BuilderHeader onClose={onClose} />
-            <div style={{ overflowY: "auto", padding: "1rem 1.4rem", flex: 1 }}>
-              <div style={{ fontSize: "1.08rem", fontWeight: 800, color: "#2563EB", display: "flex", alignItems: "center", gap: 8 }}>
-                <TimerIcon size={16} /> Instant Ad Builder
-              </div>
-              <div style={{ fontSize: "0.8rem", color: "#64748B", margin: "0.35rem 0 1rem" }}>Create a great ad campaign in minutes!</div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          style={{ position: "absolute", top: 24, right: 28, zIndex: 3, width: 26, height: 26, borderRadius: 9999, border: "none", background: "#2A4DA8", color: "#FFFFFF", display: "grid", placeItems: "center", cursor: "pointer" }}
+        >
+          <XIcon size={12} />
+        </button>
 
-              <div style={{ display: "grid", gap: "0.55rem" }}>
-                {offers.map((o, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      display: "flex", alignItems: "center", gap: 10, border: "1px solid #E4E7EC", borderRadius: 10,
-                      padding: "0.7rem 0.9rem", background: selectedOffer === i ? "#F5F8FF" : "#FFFFFF", cursor: "pointer",
-                    }}
-                    onClick={() => setSelectedOffer(i)}
-                  >
-                    <span style={{ width: 15, height: 15, borderRadius: 9999, border: "2px solid", borderColor: selectedOffer === i ? "#4F46E5" : "#CBD5E1", background: selectedOffer === i ? "#4F46E5" : "#FFFFFF", flexShrink: 0 }} />
-                    {editingIdx === i ? (
-                      <input
-                        autoFocus
-                        value={editingValue}
-                        onChange={(e) => setEditingValue(e.target.value)}
-                        onBlur={() => { setOffers((prev) => prev.map((x, ix) => (ix === i ? editingValue || x : x))); setEditingIdx(null); }}
-                        style={{ flex: 1, border: "1px solid #CBD5E1", borderRadius: 7, padding: "0.25rem 0.5rem", fontSize: "0.82rem", outline: "none" }}
-                      />
-                    ) : (
-                      <span style={{ flex: 1, fontSize: "0.85rem", fontWeight: 600, color: "#101828" }}>{o}</span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); setEditingIdx(i); setEditingValue(o); }}
-                      style={{ border: "none", background: "transparent", color: "#6B7280", cursor: "pointer", display: "grid", placeItems: "center" }}
-                    >
-                      <PencilIcon size={14} />
-                    </button>
-                  </div>
-                ))}
-              </div>
+        <div style={{ flex: 1, overflowY: "scroll", scrollbarWidth: "thin", scrollbarColor: "#9AA7BF #E8EDF3", padding: "2.6rem 2.4rem 1.2rem", minHeight: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#2A4DA8", fontSize: "1.15rem" }}>
+            <TimerIcon size={20} color="#2A4DA8" />
+            Instant Ad Builder
+          </div>
+          <p style={{ margin: "0.55rem 0 1.4rem", color: "#7B8794", fontSize: "0.95rem" }}>Create a great ad campaign in minutes!</p>
 
-              {/* custom AI prompt — gradient border box */}
-              <div
-                style={{
-                  marginTop: "1rem", borderRadius: 12, padding: 2,
-                  background: "linear-gradient(90deg, #22C55E 0%, #06B6D4 50%, #3B82F6 100%)",
-                }}
-              >
-                <textarea
-                  value={aiPrompt}
-                  onChange={(e) => setAiPrompt(e.target.value)}
-                  placeholder={`Provide me with the top 5 high converting ad offers for ${business}...`}
-                  rows={3}
-                  style={{ width: "100%", border: "none", outline: "none", borderRadius: 10, padding: "0.7rem 0.85rem", fontSize: "0.82rem", color: "#101828", resize: "none", background: "#FFFFFF", boxSizing: "border-box" }}
+          {/* stage tracker */}
+          <div style={{ display: "flex", alignItems: "center", marginBottom: "1.7rem" }} aria-label={`Step ${step + 1} of ${BUILDER_STAGES.length}: ${BUILDER_STAGES[step]}`}>
+            {BUILDER_STAGES.map((label, i) => (
+              <div key={label} style={{ display: "flex", alignItems: "center", flex: i < BUILDER_STAGES.length - 1 ? 1 : "0 0 auto", maxWidth: i < BUILDER_STAGES.length - 1 ? 112 : undefined }}>
+                <span
+                  title={label}
+                  style={{
+                    width: 17, height: 17, borderRadius: 9999, flexShrink: 0,
+                    border: `1.5px solid ${i < step ? "#4C8FD8" : i === step ? "#6D5BD0" : "#9CA3AF"}`,
+                    background: i < step ? "linear-gradient(135deg, #2A8CD8, #8B5CF6)" : "#FFFFFF",
+                    boxShadow: i === step ? "0 0 0 3px rgba(109,91,208,0.15)" : "none",
+                  }}
                 />
+                {i < BUILDER_STAGES.length - 1 ? (
+                  <span style={{ flex: 1, height: 0, margin: "0 1px", borderTop: i < step ? "1.5px solid #6D8FE0" : "1.5px dashed #9CA3AF" }} />
+                ) : null}
               </div>
-            </div>
-            <BuilderFooter
-              onBack={() => {}}
-              onNext={async () => {
-                setStep(1);
-              }}
-              backDisabled
-            />
-          </>
-        ) : null}
+            ))}
+          </div>
 
-        {step === 1 ? (
-          <>
-            <BuilderHeader onClose={onClose} />
-            <div style={{ overflowY: "auto", padding: "1rem 1.4rem", flex: 1 }}>
-              {!niche ? (
-                <>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: "0.8rem" }}>
-                    <div style={{ position: "relative", flex: 1 }}>
-                      <span style={{ position: "absolute", left: 10, top: 9, color: "#98A2B3" }}>
-                        <SearchIcon size={14} />
-                      </span>
-                      <input
-                        value={nicheQuery}
-                        onChange={(e) => setNicheQuery(e.target.value)}
-                        placeholder="Select Category Niche — search industry"
-                        style={{ width: "100%", border: "1px solid #E4E7EC", borderRadius: 10, padding: "0.55rem 0.8rem 0.55rem 2rem", fontSize: "0.82rem", outline: "none", boxSizing: "border-box" }}
-                      />
-                    </div>
-                  </div>
-                  <div style={{ fontSize: "0.68rem", fontWeight: 800, color: "#98A2B3", letterSpacing: "0.08em", margin: "0.4rem 0 0.5rem" }}>TOP LEVEL · INDUSTRY</div>
-                  {NICHE_GROUPS.filter((g) => niches.some((n) => g.items.includes(n))).map((g) => (
-                    <div key={g.label} style={{ marginBottom: "0.7rem" }}>
-                      <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#2563EB", margin: "0.35rem 0" }}>{g.label}</div>
-                      {g.items
-                        .filter((n) => niches.includes(n))
-                        .map((n) => (
-                          <div
-                            key={n}
-                            onClick={() => setNiche(n)}
-                            style={{
-                              display: "flex", alignItems: "center", gap: 10, padding: "0.5rem 0.6rem", borderRadius: 8, cursor: "pointer",
-                              fontSize: "0.84rem", color: "#101828",
-                            }}
-                          >
-                            <span style={{ width: 15, height: 15, borderRadius: 9999, border: "2px solid #CBD5E1", flexShrink: 0 }} />
-                            {n}
-                          </div>
-                        ))}
-                    </div>
-                  ))}
-                </>
-              ) : (
-                <>
-                  <div style={{ fontSize: "1.08rem", fontWeight: 800, color: "#2563EB", marginBottom: 4 }}>Select Your Target Niche</div>
-                  <div style={{ fontSize: "0.8rem", color: "#64748B", marginBottom: "1.1rem" }}>Select your industry to create a targeted ad.</div>
-
-                  <div style={{ border: "1px solid #E4E7EC", borderRadius: 12, padding: "0.75rem 0.95rem", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: "0.75rem" }}>
-                    <div>
-                      <div style={{ fontSize: "0.7rem", fontWeight: 700, color: "#64748B" }}>Select Category Niche</div>
-                      <div style={{ fontSize: "0.88rem", fontWeight: 700, color: "#101828", marginTop: 2 }}>{niche}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setNiche(null)}
-                      style={{ width: 24, height: 24, borderRadius: 9999, background: "#1F2937", color: "#FFFFFF", border: "none", cursor: "pointer", display: "grid", placeItems: "center" }}
-                    >
-                      <XIcon size={12} />
-                    </button>
-                  </div>
-
+          {/* ── Stage 1: target niche + discount ── */}
+          {step === 0 ? (
+            <div style={{ background: "#FFFFFF", borderRadius: 14, padding: "1.15rem 1rem 1.3rem" }}>
+              <div style={{ fontSize: "1.08rem", color: "#2A4DA8" }}>Select Your Target Niche</div>
+              <div style={{ fontSize: "0.92rem", color: "#7B8794", margin: "4px 0 1.3rem" }}>Select your industry to create a targeted ad.</div>
+              <div style={{ display: "grid", gap: 14 }}>
+                <NicheSelect value={niche} onChange={setNiche} label="Select Category Niche" placeholder="Select category niche" clearable inline />
+                <label style={{ display: "block", position: "relative", background: "#FFFFFF", border: "1px solid #E3E9EF", borderRadius: 8, padding: "0.6rem 2.4rem 0.55rem 0.95rem", cursor: "pointer" }}>
+                  <span style={{ display: "block", fontSize: "0.72rem", color: "#3F4DA8", marginBottom: 2 }}>Include a discount offer?</span>
                   <select
                     value={discount}
                     onChange={(e) => setDiscount(e.target.value)}
-                    style={{ width: "100%", border: "1px solid #E4E7EC", borderRadius: 12, padding: "0.7rem 0.9rem", fontSize: "0.84rem", color: "#101828", background: "#FFFFFF", outline: "none" }}
+                    style={{ width: "100%", border: "none", outline: "none", background: "transparent", fontSize: "0.9rem", color: discount ? "#1F2937" : "#9CA3AF", padding: 0, appearance: "none", cursor: "pointer" }}
                   >
-                    <option value="Yes">Include a discount offer? — Yes</option>
-                    <option value="No">Include a discount offer? — No</option>
+                    <option value="">Select discount offer</option>
+                    <option value="Yes">Yes, include a discount</option>
+                    <option value="No">No discount</option>
                   </select>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3F4DA8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ position: "absolute", right: 14, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}>
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </label>
+              </div>
+            </div>
+          ) : null}
+
+          {/* ── Stage 2: what will this ad promote ── */}
+          {step === 1 ? (
+            <div style={{ background: "#FFFFFF", borderRadius: 14, padding: "1.15rem 1rem 1.3rem" }}>
+              <div style={{ fontSize: "1.08rem", color: "#2A4DA8" }}>What Will This Ad Promote?</div>
+              <div style={{ fontSize: "0.92rem", color: "#7B8794", margin: "4px 0 1.1rem" }}>📝 This could be a special offer or a key service.</div>
+
+              <div role="radiogroup" aria-label="Offer source" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: "1.1rem" }}>
+                {([
+                  { id: "ai", label: "AI Suggestion", icon: <RobotIcon /> },
+                  { id: "own", label: "Write Your Own", icon: <PencilIcon size={16} /> },
+                ] as const).map((m) => {
+                  const on = offerMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => setOfferMode(m.id)}
+                      style={{
+                        display: "flex", alignItems: "center", gap: 12, padding: "0.9rem 1rem", borderRadius: 8, cursor: "pointer", textAlign: "left",
+                        border: on ? "2px solid transparent" : "1px solid #E3E9EF",
+                        background: on ? "linear-gradient(#EAF1FF, #EAF1FF) padding-box, linear-gradient(90deg, #2A8CD8, #8B5CF6) border-box" : "#FFFFFF",
+                        color: on ? "#2A4DA8" : "#6B7280", fontSize: "0.95rem",
+                      }}
+                    >
+                      <span style={{ width: 18, height: 18, borderRadius: 9999, border: `2px solid ${on ? "#2A4DA8" : "#9CA3AF"}`, display: "grid", placeItems: "center", flexShrink: 0 }}>
+                        {on ? <span style={{ width: 8, height: 8, borderRadius: 9999, background: "#2A4DA8" }} /> : null}
+                      </span>
+                      <span style={{ display: "grid", placeItems: "center", color: on ? "#4F6BD8" : "#9CA3AF" }}>{m.icon}</span>
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {offerMode === "ai" ? (
+                <>
+                  <div style={{ fontSize: "0.78rem", color: "#2A4DA8", marginBottom: 10 }}>Select from AI suggestions based on top performing ads:</div>
+                  <div style={{ display: "grid", gap: "0.55rem" }}>
+                    {offers.map((o, i) => (
+                      <div
+                        key={`${i}-${o}`}
+                        onClick={() => setSelectedOffer(i)}
+                        style={{ display: "flex", alignItems: "center", gap: 10, border: "1px solid #E3E9EF", borderRadius: 8, padding: "0.7rem 0.9rem", background: selectedOffer === i ? "#F1F5FF" : "#FFFFFF", cursor: "pointer" }}
+                      >
+                        <span style={{ width: 16, height: 16, borderRadius: 9999, border: "1.5px solid", borderColor: selectedOffer === i ? "#2A4DA8" : "#9CA3AF", display: "grid", placeItems: "center", flexShrink: 0 }}>
+                          {selectedOffer === i ? <span style={{ width: 8, height: 8, borderRadius: 9999, background: "#2A4DA8" }} /> : null}
+                        </span>
+                        {editingIdx === i ? (
+                          <input
+                            autoFocus
+                            value={editingValue}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => setEditingValue(e.target.value)}
+                            onBlur={() => { setOffers((prev) => prev.map((x, ix) => (ix === i ? editingValue.trim() || x : x))); setEditingIdx(null); }}
+                            onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                            style={{ flex: 1, border: "1px solid #CBD5E1", borderRadius: 6, padding: "0.25rem 0.5rem", fontSize: "0.85rem", outline: "none" }}
+                          />
+                        ) : (
+                          <span style={{ flex: 1, fontSize: "0.88rem", color: "#1F2937" }}>{o}</span>
+                        )}
+                        <button
+                          type="button"
+                          aria-label="Edit offer"
+                          onClick={(e) => { e.stopPropagation(); setEditingIdx(i); setEditingValue(o); }}
+                          style={{ border: "none", background: "transparent", color: "#2A4DA8", cursor: "pointer", display: "grid", placeItems: "center" }}
+                        >
+                          <PencilIcon size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* prompt box — gradient border, Generate below */}
+                  <div style={{ marginTop: "1.2rem", borderRadius: 10, padding: 3, background: "linear-gradient(90deg, #8B4FC9 0%, #4C8FD8 55%, #2DE3C4 100%)" }}>
+                    <textarea
+                      value={aiPrompt}
+                      onChange={(e) => setAiPrompt(e.target.value)}
+                      aria-label="AI prompt"
+                      rows={4}
+                      style={{ width: "100%", border: "none", outline: "none", borderRadius: 8, padding: "0.8rem 0.9rem", fontSize: "0.85rem", lineHeight: 1.55, color: "#1F2937", resize: "none", background: "#FFFFFF", boxSizing: "border-box" }}
+                    />
+                  </div>
+                  {genError ? <div style={{ marginTop: 8, fontSize: "0.8rem", color: "#B91C1C" }}>{genError}</div> : null}
+                  <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
+                    <button
+                      type="button"
+                      onClick={() => void generateOffers()}
+                      disabled={generating || !niche}
+                      title={niche ? undefined : "Pick a niche first"}
+                      style={{
+                        display: "inline-flex", alignItems: "center", gap: 8, padding: "0.5rem 1.1rem", borderRadius: 9999, cursor: generating || !niche ? "default" : "pointer",
+                        border: "2px solid transparent", fontSize: "0.88rem", color: "#2A4DA8", opacity: generating || !niche ? 0.6 : 1,
+                        background: "linear-gradient(#FFFFFF, #FFFFFF) padding-box, linear-gradient(90deg, #2A8CD8, #8B5CF6) border-box",
+                      }}
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={generating ? { animation: "adb-spin 0.9s linear infinite" } : undefined}>
+                        <path d="M20 12a8 8 0 1 1-2.6-5.9" />
+                        <path d="M20 4v5h-5" />
+                      </svg>
+                      {generating ? "Generating…" : "Generate"}
+                    </button>
+                  </div>
+                  <style>{"@keyframes adb-spin { to { transform: rotate(360deg); } }"}</style>
+                </>
+              ) : (
+                <>
+                  <div style={{ fontSize: "0.78rem", color: "#2A4DA8", marginBottom: 10 }}>Describe the offer or service this ad should promote:</div>
+                  <textarea
+                    value={ownOffer}
+                    onChange={(e) => setOwnOffer(e.target.value.slice(0, 70))}
+                    aria-label="Your offer"
+                    placeholder="e.g. Free SEO audit for local businesses 🔍"
+                    rows={4}
+                    style={{ width: "100%", border: "1px solid #E3E9EF", borderRadius: 8, padding: "0.8rem 0.9rem", fontSize: "0.88rem", lineHeight: 1.55, color: "#1F2937", outline: "none", resize: "none", boxSizing: "border-box", background: "#FFFFFF" }}
+                  />
+                  <div style={{ textAlign: "right", fontSize: "0.72rem", color: "#98A2B3", marginTop: 4 }}>{ownOffer.length}/70</div>
                 </>
               )}
             </div>
-            <BuilderFooter
-              onBack={() => (niche ? setNiche(null) : setStep(0))}
-              onNext={() => {
-                if (!offer || !niche) return;
-                setCopy(
-                  `🔥 Calling all ${niche.toLowerCase()} lovers in {{Target Area Name}}!! Get ready to enjoy ${offer} only at {{Business Name}}!\n\nSavor it today — visit your nearest ${businessName} or order online. ${discount === "Yes" ? "Limited-period offer — grab it before it's gone!" : "Walk in today and treat yourself!"}\n\nHurry! This offer is just for first-time customers in your area. Don't miss out! 🎉`,
-                );
-                setStep(2);
-              }}
-              nextDisabled={!niche}
-            />
-          </>
-        ) : null}
+          ) : null}
 
-        {step === 2 ? (
-          <>
-            {/* campaign preview top bar */}
-            <div style={{ display: "flex", alignItems: "center", gap: 12, background: "#FFFFFF", borderBottom: "1px solid #E4E7EC", padding: "0.7rem 1rem" }}>
-              <div style={{ width: 26, height: 26, borderRadius: 8, background: "#EEF2FF", color: "#4F46E5", display: "grid", placeItems: "center" }}>
-                <MegaphoneIcon size={13} />
+          {/* ── Stage 3: target ad platform(s) ── */}
+          {step === 2 ? (
+            <div style={{ background: "#FFFFFF", borderRadius: 14, padding: "1.15rem 1rem 1.5rem" }}>
+              <div style={{ fontSize: "1.08rem", color: "#2A4DA8" }}>Confirm Your Target Ad Platform(s)</div>
+              <div style={{ fontSize: "0.92rem", color: "#7B8794", margin: "4px 0 1.3rem" }}>Select platforms to attract different audiences.</div>
+              <div role="group" aria-label="Ad platforms" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+                {([
+                  { id: "facebook", name: "Facebook", logo: <span style={{ width: 26, height: 26, borderRadius: 9999, background: "#1877F2", display: "grid", placeItems: "center" }}><FacebookF size={15} /></span> },
+                  { id: "google", name: "Google", logo: <GoogleGLogo size={26} /> },
+                ] as const).map((p) => {
+                  const on = platforms.includes(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="checkbox"
+                      aria-checked={on}
+                      onClick={() => togglePlatform(p.id)}
+                      style={{
+                        display: "flex", alignItems: "center", gap: 14, padding: "0.85rem 0.9rem", borderRadius: 8, cursor: "pointer", textAlign: "left",
+                        border: `1px solid ${on ? "#2A4DA8" : "#E3E9EF"}`, background: on ? "#F1F5FF" : "#FFFFFF", color: on ? "#1F2937" : "#7B8794", fontSize: "0.9rem",
+                      }}
+                    >
+                      <span style={{ width: 17, height: 17, borderRadius: 3, border: `1.5px solid ${on ? "#2A4DA8" : "#6B7280"}`, background: on ? "#2A4DA8" : "#FFFFFF", display: "grid", placeItems: "center", flexShrink: 0 }}>
+                        {on ? <CheckIcon size={11} color="#FFFFFF" /> : null}
+                      </span>
+                      <span style={{ display: "flex", alignItems: "center", gap: 12, margin: "0 auto 0 12px" }}>
+                        {p.logo}
+                        {p.name}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-              <div>
-                <div style={{ fontSize: "0.66rem", fontWeight: 700, color: "#98A2B3", letterSpacing: "0.06em" }}>CAMPAIGN</div>
-                <div style={{ fontSize: "0.92rem", fontWeight: 800, color: "#101828" }}>{headline}</div>
+            </div>
+          ) : null}
+
+          {/* ── Stage 4: bring your ad to life (AI or blank) ── */}
+          {step === 3 ? (
+            <div style={{ background: "#FFFFFF", borderRadius: 14, padding: "1.15rem 1rem 1.5rem" }}>
+              <div style={{ fontSize: "1.08rem", color: "#2A4DA8" }}>Bring Your Ad to Life</div>
+              <div style={{ fontSize: "0.92rem", color: "#7B8794", margin: "4px 0 1.3rem" }}>Let our AI work its magic or take creative control—your ad, your choice!</div>
+              <div role="radiogroup" aria-label="How to create the ad" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+                {([
+                  { id: "ai", label: "Generate With AI", icon: <RobotIcon /> },
+                  { id: "blank", label: "Start With Blank", icon: null },
+                ] as const).map((m) => {
+                  const on = createMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => setCreateMode(m.id)}
+                      style={{
+                        display: "flex", alignItems: "center", gap: 10, padding: "0.9rem 1rem", borderRadius: 8, cursor: "pointer", textAlign: "left",
+                        border: on ? "2px solid transparent" : "1px solid #E3E9EF",
+                        background: on ? "linear-gradient(#EAF1FF, #EAF1FF) padding-box, linear-gradient(90deg, #2A8CD8, #8B5CF6) border-box" : "#FFFFFF",
+                        boxShadow: on ? "none" : "0 1px 3px rgba(15,23,42,0.08)",
+                        color: on ? "#2A4DA8" : "#7B8794", fontSize: "0.92rem",
+                      }}
+                    >
+                      <span style={{ width: 18, height: 18, borderRadius: 9999, border: `2px solid ${on ? "#2A4DA8" : "#9CA3AF"}`, display: "grid", placeItems: "center", flexShrink: 0 }}>
+                        {on ? <span style={{ width: 8, height: 8, borderRadius: 9999, background: "#2A4DA8" }} /> : null}
+                      </span>
+                      {m.icon ? <span style={{ display: "grid", placeItems: "center", color: "#4F6BD8" }}>{m.icon}</span> : <span style={{ width: 4 }} />}
+                      {m.label}
+                    </button>
+                  );
+                })}
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                style={{ marginLeft: "auto", width: 30, height: 30, borderRadius: 9999, background: "#1F2937", color: "#FFFFFF", border: "none", cursor: "pointer", display: "grid", placeItems: "center" }}
-              >
-                <XIcon size={13} />
-              </button>
+              <p style={{ margin: "1rem 0 0", fontSize: "0.8rem", color: "#7B8794", lineHeight: 1.55 }}>
+                {createMode === "ai"
+                  ? `AI uses your niche (${niche || "—"}), offer and platform choice to draft three ads for ${platformLabel}.`
+                  : "You'll start with an empty ad and write the copy yourself."}
+              </p>
+            </div>
+          ) : null}
+
+          {/* ── Generating ad copy ── */}
+          {step === 4 ? (
+            <div style={{ background: "#FAFBFC", borderRadius: 14, minHeight: 230, display: "grid", placeItems: "center", padding: "1.5rem 1rem", textAlign: "center" }}>
+              {copyError ? (
+                <div role="alert" style={{ color: "#B91C1C", fontSize: "0.95rem" }}>{copyError}</div>
+              ) : (
+                <div role="status" aria-live="polite">
+                  <div style={{ fontSize: "1.02rem", color: "#1F2937" }}>Generating high-converting ads for you, just a moment...</div>
+                  <div style={{ fontSize: "0.8rem", color: "#7B8794", marginTop: 6 }}>First analysing your business, niche and offer so the ad only promotes what you really do.</div>
+                  <div style={{ display: "flex", justifyContent: "center", gap: 8, marginTop: 18 }} aria-hidden="true">
+                    <span style={{ width: 12, height: 12, borderRadius: 9999, background: "#2A4DA8", animation: "adb-bounce 0.9s ease-in-out infinite" }} />
+                    <span style={{ width: 12, height: 12, borderRadius: 9999, background: "#06B6D4", animation: "adb-bounce 0.9s ease-in-out 0.45s infinite" }} />
+                  </div>
+                  <style>{"@keyframes adb-bounce { 0%, 100% { transform: translateY(0); opacity: .6; } 50% { transform: translateY(-7px); opacity: 1; } }"}</style>
+                </div>
+              )}
+            </div>
+          ) : null}
+        </div>
+
+        {/* footer */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: step > 0 ? "space-between" : "flex-end", gap: 12, padding: "1rem 1.5rem", background: "#FFFFFF", borderTop: "1px solid #E3E9EF" }}>
+          {step > 0 ? (
+            <button
+              type="button"
+              disabled={copying}
+              onClick={() => { setCopyError(null); setStep((s) => Math.max(0, s - 1)); }}
+              style={{ background: step >= 3 ? "#EAF1FB" : "none", border: "none", borderRadius: 6, color: "#2A4DA8", fontSize: "0.95rem", cursor: copying ? "default" : "pointer", padding: step >= 3 ? "0.95rem 1.4rem" : "0.6rem 0.4rem", opacity: copying ? 0.55 : 1 }}
+            >
+              ← Back
+            </button>
+          ) : null}
+          {step === 4 ? (
+            <button
+              type="button"
+              disabled={copying}
+              onClick={() => void generateCopies()}
+              aria-label={copying ? "Generating" : "Try again"}
+              style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 10, minWidth: 154, background: "#2A4DA8", color: "#FFFFFF", border: "none", borderRadius: 6, padding: "0.95rem 1.4rem", fontSize: "1rem", cursor: copying ? "default" : "pointer" }}
+            >
+              {copying ? (
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true" style={{ animation: "adb-spin 0.9s linear infinite" }}>
+                  <path d="M12 3a9 9 0 1 0 9 9" />
+                </svg>
+              ) : (
+                "Try again"
+              )}
+              <style>{"@keyframes adb-spin { to { transform: rotate(360deg); } }"}</style>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!canNext}
+              onClick={step === 3 ? createAd : next}
+              style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 10, minWidth: 154, background: "#2A4DA8", color: "#FFFFFF", border: "none", borderRadius: 6, padding: "0.95rem 1.4rem", fontSize: "1rem", cursor: canNext ? "pointer" : "default", opacity: canNext ? 1 : 0.5 }}
+            >
+              {step === 3 ? "Create Ad" : "Next"}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none" /><path d="M8 12h8m-3-3 3 3-3 3" stroke="#2A4DA8" /></svg>
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Full-window ad editor shown once the three ad copies are ready: live preview on the left, editor + settings on the right. */
+function AdCopyEditor({
+  businessName,
+  niche,
+  headline,
+  discount,
+  copies,
+  onCopiesChange,
+  platforms,
+  platformLabel,
+  budget,
+  onBudget,
+  targetArea,
+  onTargetArea,
+  onClose,
+  variables,
+  onLaunch,
+  launching,
+  launchError,
+  destinationUrl,
+  onDestination,
+  image,
+  imageBusy,
+  onNewImage,
+  analysis,
+}: {
+  image: string | null;
+  imageBusy: boolean;
+  onNewImage: () => void;
+  analysis: AdAnalysis | null;
+  businessName: string;
+  niche: string;
+  headline: string;
+  discount: string;
+  copies: string[];
+  onCopiesChange: (next: string[]) => void;
+  platforms: AdPlatformId[];
+  platformLabel: string;
+  budget: number;
+  onBudget: (n: number) => void;
+  targetArea: string;
+  onTargetArea: (v: string) => void;
+  onClose: () => void;
+  /** Extra {{variables}} from the Inserts tab, filled in the preview exactly as they will be posted. */
+  variables: Record<string, string>;
+  onLaunch: (copyIdx: number) => void;
+  launching: boolean;
+  launchError: string | null;
+  destinationUrl: string;
+  onDestination: (v: string) => void;
+}) {
+  const [idx, setIdx] = useState(0);
+  const [pane, setPane] = useState<"editor" | "settings">("editor");
+  const [copyOpen, setCopyOpen] = useState(true);
+  const [seeMore, setSeeMore] = useState(false);
+  const [previewOn, setPreviewOn] = useState<AdPlatformId>(platforms[0] ?? "facebook");
+
+  const text = copies[idx] ?? "";
+  const shown = fillAdVariables(text, { business: businessName, area: targetArea, extra: variables });
+  const short = shown.length > 150 ? shown.slice(0, 150).trimEnd() + "..." : shown;
+
+  const setText = (v: string) => onCopiesChange(copies.map((c, i) => (i === idx ? v : c)));
+
+  const railBtn = (id: AdPlatformId) => {
+    const on = previewOn === id;
+    return (
+      <button
+        key={id}
+        type="button"
+        onClick={() => setPreviewOn(id)}
+        aria-label={`${id === "facebook" ? "Facebook" : "Google"} preview`}
+        aria-pressed={on}
+        style={{ width: "100%", height: 56, border: "none", cursor: "pointer", background: on ? "#4A6CB8" : "transparent", display: "grid", placeItems: "center" }}
+      >
+        {id === "facebook" ? (
+          <span style={{ width: 30, height: 30, borderRadius: 9999, background: "#1877F2", border: on ? "2px solid #FFC107" : "2px solid transparent", display: "grid", placeItems: "center" }}>
+            <FacebookF size={16} />
+          </span>
+        ) : (
+          <span style={{ width: 30, height: 30, borderRadius: 9999, background: "#FFFFFF", border: on ? "2px solid #FFC107" : "2px solid transparent", display: "grid", placeItems: "center" }}>
+            <GoogleGLogo size={18} />
+          </span>
+        )}
+      </button>
+    );
+  };
+
+  return (
+    <div style={{ position: "absolute", inset: 0, zIndex: 40, display: "flex", background: "#FFFFFF" }}>
+      {/* platform rail */}
+      <div style={{ width: 64, flexShrink: 0, background: "#3F5A98", display: "flex", flexDirection: "column" }}>
+        <div style={{ height: 66, background: "#34497F", display: "grid", placeItems: "center", color: "#FFFFFF" }}>
+          <MegaphoneIcon size={26} />
+        </div>
+        <div style={{ marginTop: 6 }}>{platforms.map((p) => railBtn(p))}</div>
+      </div>
+
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+        {/* campaign bar */}
+        <div style={{ height: 66, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "0 1.2rem 0 1rem", borderBottom: "1px solid #E3E9EF", background: "#FFFFFF" }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: "0.75rem", color: "#2A4DA8" }}>Campaign</div>
+            <div style={{ fontSize: "1.15rem", color: "#1F2937", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{headline}</div>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" style={{ width: 26, height: 26, borderRadius: 9999, border: "none", background: "#2A4DA8", color: "#FFFFFF", display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0 }}>
+            <XIcon size={12} />
+          </button>
+        </div>
+
+        <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
+          {/* preview */}
+          <div style={{ flex: "0 0 44%", minWidth: 0, background: "#4A6CB8", overflowY: "auto", scrollbarWidth: "thin", padding: "1.5rem 2rem 2rem" }}>
+            <div style={{ height: 40, borderRadius: 9999, background: "#2E56AE", color: "#FFFFFF", display: "flex", alignItems: "center", justifyContent: "center", gap: 10, fontSize: "1.05rem" }}>
+              {previewOn === "facebook" ? <FacebookF size={16} /> : <GoogleGLogo size={16} />}
+              Ad Preview
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
             </div>
 
-            <div style={{ overflowY: "auto", padding: "1rem 1.2rem 1.2rem", display: "grid", gridTemplateColumns: "minmax(0, 302px) minmax(0, 1fr)", gap: "1.1rem", flex: 1 }}>
-              {/* Facebook post preview */}
-              <div style={{ position: "relative" }}>
-                <div style={{ position: "absolute", left: -14, top: 14, zIndex: 2, width: 34, height: 34, borderRadius: 10, background: "#1877F2", display: "grid", placeItems: "center", boxShadow: "0 4px 10px rgba(24,119,242,0.4)" }}>
-                  <FacebookF size={19} />
-                </div>
-                <div style={{ background: "#3D5A98", borderRadius: 4, padding: "10px 4px 0", height: "100%" }}>
-                  <div style={{ background: "#FFFFFF", borderRadius: 3, overflow: "hidden" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0.55rem 0.7rem" }}>
-                      <div style={{ width: 28, height: 28, borderRadius: 9999, background: "linear-gradient(135deg, #6366F1, #4F46E5)", color: "#FFFFFF", display: "grid", placeItems: "center", fontSize: "0.7rem", fontWeight: 800 }}>
-                        {businessName.charAt(0).toUpperCase()}
-                      </div>
-                      <div style={{ flex: 1, lineHeight: 1.3 }}>
-                        <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#101828" }}>{businessName}</div>
-                        <div style={{ fontSize: "0.6rem", color: "#667085" }}>🌍 Sponsored</div>
-                      </div>
-                    </div>
-                    <div
-                      style={{
-                        height: 270, display: "grid", placeItems: "center", position: "relative",
-                        background: "radial-gradient(circle at 50% 42%, rgba(254,215,120,0.75) 0%, rgba(249,115,22,0.4) 34%, #1E1B4B 78%)",
-                      }}
-                    >
-                      <span style={{ fontSize: "4.2rem", filter: "drop-shadow(0 10px 18px rgba(0,0,0,0.45))" }}>{niche === "Pizzeria" || hashNum(businessName) % 2 === 0 ? "🍕" : NICHE_EMOJI(niche)}</span>
-                      <div style={{ position: "absolute", bottom: 10, left: 10, right: 10, background: "rgba(15,23,42,0.72)", backdropFilter: "blur(4px)", borderRadius: 10, padding: "0.6rem 0.75rem" }}>
-                        <div style={{ color: "#FFFFFF", fontSize: "0.8rem", fontWeight: 800, lineHeight: 1.35 }}>{headline}</div>
-                        <button type="button" style={{ marginTop: 6, background: "#FFFFFF", color: "#101828", border: "none", borderRadius: 7, padding: "0.3rem 0.85rem", fontSize: "0.7rem", fontWeight: 800, cursor: "pointer" }}>
-                          Get Offer
-                        </button>
-                      </div>
-                    </div>
-                    <div style={{ padding: "0.5rem 0.7rem", display: "flex", justifyContent: "space-between", fontSize: "0.62rem", color: "#667085" }}>
-                      <span>👍❤️ {String(120 + (hashNum(headline) % 200))}</span>
-                      <span>{String(8 + (hashNum(businessName) % 20))} Comments · {String(2 + (hashNum(offer || "") % 10))} Shares</span>
-                    </div>
+            {previewOn === "facebook" ? (
+              <div style={{ background: "#FFFFFF", borderRadius: 8, marginTop: 28, overflow: "hidden" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "1rem 1rem 0.6rem" }}>
+                  <span style={{ width: 38, height: 38, borderRadius: 9999, background: "#BDBDBD", flexShrink: 0 }} />
+                  <div style={{ flex: 1, minWidth: 0, lineHeight: 1.35 }}>
+                    <div style={{ fontSize: "0.92rem", fontWeight: 700, color: "#111827", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{businessName}</div>
+                    <div style={{ fontSize: "0.75rem", color: "#6B7280" }}>Sponsored · 🌐</div>
                   </div>
+                  <span style={{ color: "#6B7280" }}>···</span>
                 </div>
-              </div>
-
-              {/* Right: ad editor / settings */}
-              <div style={{ padding: "0.9rem 0.1rem", display: "flex", flexDirection: "column", gap: "0.75rem", minWidth: 0 }}>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", background: "#F1F5F9", borderRadius: 9999, padding: 3 }}>
-                  {(["editor", "settings"] as const).map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setEditorPane(p)}
-                      style={{
-                        border: "none", cursor: "pointer", borderRadius: 9999, padding: "0.42rem 0.6rem",
-                        fontSize: "0.76rem", fontWeight: 700,
-                        background: editorPane === p ? "#FFFFFF" : "transparent",
-                        color: editorPane === p ? "#1E293B" : "#64748B",
-                        boxShadow: editorPane === p ? "0 1px 3px rgba(15,23,42,0.15)" : "none",
-                      }}
-                    >
-                      {p === "editor" ? "Ad Editor" : "Ad Settings"}
+                <div style={{ padding: "0.4rem 1rem 0.8rem", fontSize: "0.88rem", lineHeight: 1.6, color: "#1F2937", whiteSpace: "pre-wrap" }}>
+                  {seeMore ? shown : short}
+                  {shown.length > 150 ? (
+                    <button type="button" onClick={() => setSeeMore((s) => !s)} style={{ display: "block", marginLeft: "auto", background: "none", border: "none", color: "#2A4DA8", fontSize: "0.78rem", cursor: "pointer", padding: 0 }}>
+                      {seeMore ? "see less" : "...see more"}
                     </button>
-                  ))}
+                  ) : null}
                 </div>
-
-                {editorPane === "editor" ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setCopyOpen(!copyOpen)}
-                      style={{ display: "flex", alignItems: "center", gap: 8, background: "none", border: "none", padding: 0, cursor: "pointer" }}
-                    >
-                      <span style={{ width: 18, height: 18, borderRadius: 9999, background: "#D1FAE5", display: "grid", placeItems: "center" }}>
-                        <CheckIcon size={10} />
-                      </span>
-                      <span style={{ fontSize: "0.84rem", fontWeight: 800, color: "#101828" }}>Ad Copy 1/3</span>
-                      <span style={{ color: "#98A2B3", display: "grid", placeItems: "center", marginLeft: "auto" }}>
-                        <ChevronDownIcon size={12} />
-                      </span>
-                    </button>
-                    {copyOpen ? (
-                      <>
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                          <span style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748B" }}>Ad Copy 1</span>
-                          <span style={{ fontSize: "0.68rem", color: "#98A2B3" }}>{copy.length}</span>
-                        </div>
-                        <textarea
-                          value={copy}
-                          onChange={(e) => setCopy(e.target.value)}
-                          rows={7}
-                          style={{ width: "100%", border: "1px solid #E4E7EC", borderRadius: 10, padding: "0.6rem 0.75rem", fontSize: "0.78rem", lineHeight: 1.6, color: "#101828", outline: "none", resize: "vertical", boxSizing: "border-box" }}
-                        />
-                        <textarea
-                          value={`Savor the ${niche?.toLowerCase() ?? "experience"} everyone in {{Target Area Name}} is talking about — come see why locals rate ${businessName} five stars.`}
-                          onChange={() => {}}
-                          rows={2}
-                          style={{ width: "100%", border: "1px solid #F1F5F9", borderRadius: 10, padding: "0.55rem 0.7rem", fontSize: "0.74rem", lineHeight: 1.6, color: "#344054", background: "#F8FAFC", outline: "none", resize: "none", boxSizing: "border-box" }}
-                        />
-                      </>
-                    ) : null}
-                  </>
-                ) : (
-                  <>
-                    <label style={{ display: "block" }}>
-                      <span style={{ display: "block", fontSize: "0.72rem", fontWeight: 700, color: "#64748B", marginBottom: 5 }}>Daily budget (₹)</span>
-                      <input
-                        type="number"
-                        min={120}
-                        value={budget}
-                        onChange={(e) => setBudget(Math.max(120, Number(e.target.value) || 120))}
-                        style={{ width: "100%", border: "1px solid #E4E7EC", borderRadius: 10, padding: "0.55rem 0.75rem", fontSize: "0.84rem", outline: "none", boxSizing: "border-box" }}
-                      />
-                    </label>
-                    <label style={{ display: "block" }}>
-                      <span style={{ display: "block", fontSize: "0.72rem", fontWeight: 700, color: "#64748B", marginBottom: 5 }}>Target area</span>
-                      <input
-                        value={targetArea}
-                        onChange={(e) => setTargetArea(e.target.value)}
-                        placeholder={`e.g. 5 km around ${businessName}`}
-                        style={{ width: "100%", border: "1px solid #E4E7EC", borderRadius: 10, padding: "0.55rem 0.75rem", fontSize: "0.84rem", outline: "none", boxSizing: "border-box" }}
-                      />
-                    </label>
-                    <div style={{ fontSize: "0.72rem", color: "#64748B", lineHeight: 1.6 }}>
-                      Niche: <strong style={{ color: "#101828" }}>{niche}</strong> · Discount offer: <strong style={{ color: "#101828" }}>{discount}</strong> · Platform: <strong style={{ color: "#101828" }}>Facebook</strong>
-                    </div>
-                  </>
-                )}
-
-                <div style={{ marginTop: "auto", display: "flex", justifyContent: "flex-end" }}>
+                <div style={{ position: "relative", height: 250, display: "grid", placeItems: "center", background: "radial-gradient(circle at 50% 42%, rgba(254,215,120,0.7) 0%, rgba(249,115,22,0.35) 34%, #1E1B4B 80%)", overflow: "hidden" }}>
+                  {image ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- generated image (data URI / uploads path), size unknown
+                    <img src={image} alt={`Ad image for ${headline}`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+                  ) : (
+                    <AdPoster niche={niche} headline={headline} businessName={businessName} />
+                  )}
+                  {imageBusy ? (
+                    <span style={{ position: "absolute", left: 10, top: 10, background: "rgba(15,23,42,0.7)", color: "#FFFFFF", fontSize: "0.72rem", borderRadius: 9999, padding: "0.25rem 0.7rem" }}>Creating your ad image…</span>
+                  ) : null}
                   <button
                     type="button"
-                    onClick={() => void launch()}
-                    style={{
-                      background: "linear-gradient(135deg, #FCD34D, #F59E0B)", color: "#78350F", border: "none",
-                      borderRadius: 10, padding: "0.7rem 1.4rem", fontSize: "0.84rem", fontWeight: 800, cursor: "pointer",
-                      boxShadow: "0 8px 20px rgba(245, 158, 11, 0.35)", display: "flex", alignItems: "center", gap: 8,
-                    }}
+                    onClick={onNewImage}
+                    disabled={imageBusy}
+                    style={{ position: "absolute", right: 10, bottom: 10, background: "rgba(255,255,255,0.92)", color: "#2A4DA8", border: "none", borderRadius: 9999, padding: "0.35rem 0.85rem", fontSize: "0.75rem", cursor: imageBusy ? "default" : "pointer", opacity: imageBusy ? 0.6 : 1 }}
                   >
-                    <span style={{ width: 15, height: 15, borderRadius: 9999, background: "#FFFFFF33", display: "grid", placeItems: "center" }}>
-                      <FacebookF size={10} color="#78350F" />
-                    </span>
-                    Launch Facebook Ad
+                    ↻ New image
                   </button>
                 </div>
+                {/* Facebook link bar under the picture */}
+                <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0.65rem 1rem", background: "#F0F2F5" }}>
+                  <div style={{ flex: 1, minWidth: 0, lineHeight: 1.35 }}>
+                    <div style={{ fontSize: "0.68rem", color: "#65676B", textTransform: "uppercase", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{businessName}</div>
+                    <div style={{ fontSize: "0.9rem", fontWeight: 600, color: "#050505", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{headline}</div>
+                  </div>
+                  <span style={{ background: "#E4E6EB", color: "#050505", borderRadius: 6, padding: "0.45rem 0.8rem", fontSize: "0.8rem", fontWeight: 600, whiteSpace: "nowrap" }}>Learn more</span>
+                </div>
+              </div>
+            ) : (
+              <div style={{ background: "#FFFFFF", borderRadius: 8, marginTop: 28, padding: "1rem 1.1rem 1.2rem" }}>
+                <div style={{ fontSize: "0.78rem", color: "#202124" }}><strong>Sponsored</strong> · {businessName}</div>
+                <div style={{ fontSize: "1.2rem", color: "#1A0DAB", margin: "6px 0 4px", lineHeight: 1.3 }}>{headline}</div>
+                <div style={{ fontSize: "0.88rem", color: "#4D5156", lineHeight: 1.55, whiteSpace: "pre-wrap" }}>{short}</div>
+              </div>
+            )}
+          </div>
+
+          {/* editor / settings */}
+          <div style={{ flex: 1, minWidth: 0, background: "#F4F7F9", display: "flex", flexDirection: "column" }}>
+            <div style={{ padding: "1.2rem 1.4rem 0.4rem", flexShrink: 0 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", background: "#E9EEF4", borderRadius: 9999, padding: 4 }}>
+                {(["editor", "settings"] as const).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setPane(p)}
+                    style={{ border: "none", cursor: "pointer", borderRadius: 9999, padding: "0.65rem 0.6rem", fontSize: "0.9rem", background: pane === p ? "#FFFFFF" : "transparent", color: pane === p ? "#1F2937" : "#9AA7BF", boxShadow: pane === p ? "0 1px 4px rgba(15,23,42,0.18)" : "none" }}
+                  >
+                    {p === "editor" ? "Ad Editor" : "Ad Settings"}
+                  </button>
+                ))}
               </div>
             </div>
-          </>
-        ) : null}
+
+            <div style={{ flex: 1, minHeight: 0, overflowY: "scroll", scrollbarWidth: "thin", scrollbarColor: "#9AA7BF #E8EDF3", padding: "0.8rem 2rem 1rem" }}>
+              {pane === "editor" ? (
+                <>
+                  {analysis && (analysis.offerings.length > 0 || analysis.gmbCategory) ? (
+                    <div style={{ background: "#EEF4FD", border: "1px solid #D5E2F7", borderRadius: 8, padding: "0.65rem 0.85rem", marginBottom: 10, fontSize: "0.78rem", color: "#3B4A63", lineHeight: 1.55 }}>
+                      <strong style={{ color: "#2A4DA8" }}>🔎 Business analysed</strong>
+                      {analysis.gmbCategory ? <> · Google category: {analysis.gmbCategory}</> : null}
+                      {analysis.offerings.length ? <div>Ad built around: {analysis.offerings.slice(0, 4).join(", ")}</div> : null}
+                      {analysis.notOffered.length ? <div>Never mentioned: {analysis.notOffered.slice(0, 4).join(", ")}</div> : null}
+                    </div>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setCopyOpen((o) => !o)}
+                    aria-expanded={copyOpen}
+                    style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", background: "none", border: "none", borderBottom: "1px solid #DDE3EA", padding: "0.7rem 0", cursor: "pointer", color: "#2A4DA8", fontSize: "1.02rem", textAlign: "left" }}
+                  >
+                    <span style={{ width: 22, height: 22, borderRadius: 9999, background: "#43A047", display: "grid", placeItems: "center", flexShrink: 0 }}>
+                      <CheckIcon size={12} color="#FFFFFF" />
+                    </span>
+                    <span style={{ flex: 1 }}>Ad Copy {idx + 1}/{copies.length}</span>
+                    <span style={{ display: "grid", placeItems: "center", transform: copyOpen ? "rotate(180deg)" : "none" }}><ChevronDownIcon size={14} /></span>
+                  </button>
+                  {copyOpen ? (
+                    <div style={{ marginTop: 12 }}>
+                      <div style={{ background: "#FFFFFF", border: "1px solid #E3E9EF", borderRadius: 6, padding: "0.6rem 0.2rem 0.4rem 0.8rem" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.78rem", color: "#2A4DA8", paddingRight: 12 }}>
+                          <span>Ad Copy {idx + 1}</span>
+                          <span>{text.length}</span>
+                        </div>
+                        <textarea
+                          value={text}
+                          onChange={(e) => setText(e.target.value)}
+                          aria-label={`Ad copy ${idx + 1}`}
+                          rows={9}
+                          style={{ width: "100%", border: "none", outline: "none", resize: "none", background: "transparent", fontSize: "0.92rem", lineHeight: 1.6, color: "#1F2937", padding: "6px 6px 6px 0", boxSizing: "border-box" }}
+                        />
+                      </div>
+                      <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+                        {copies.map((_, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => { setIdx(i); setSeeMore(false); }}
+                            aria-label={`Ad copy ${i + 1}`}
+                            aria-pressed={i === idx}
+                            style={{ minWidth: 34, height: 30, borderRadius: 6, border: `1px solid ${i === idx ? "#2A4DA8" : "#D5DCE6"}`, background: i === idx ? "#2A4DA8" : "#FFFFFF", color: i === idx ? "#FFFFFF" : "#4B5563", cursor: "pointer", fontSize: "0.85rem" }}
+                          >
+                            {i + 1}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <div style={{ display: "grid", gap: 14, paddingTop: 6 }}>
+                  <label style={{ display: "block", background: "#FFFFFF", border: "1px solid #E3E9EF", borderRadius: 6, padding: "0.6rem 0.95rem 0.55rem" }}>
+                    <span style={{ display: "block", fontSize: "0.72rem", color: "#3F4DA8", marginBottom: 2 }}>Daily budget (₹)</span>
+                    <input type="number" min={120} value={budget} onChange={(e) => onBudget(Math.max(120, Number(e.target.value) || 120))} style={{ width: "100%", border: "none", outline: "none", background: "transparent", fontSize: "0.9rem", color: "#1F2937", padding: 0 }} />
+                  </label>
+                  <label style={{ display: "block", background: "#FFFFFF", border: "1px solid #E3E9EF", borderRadius: 6, padding: "0.6rem 0.95rem 0.55rem" }}>
+                    <span style={{ display: "block", fontSize: "0.72rem", color: "#3F4DA8", marginBottom: 2 }}>Target area</span>
+                    <input value={targetArea} onChange={(e) => onTargetArea(e.target.value)} placeholder={`e.g. 5 km around ${businessName}`} style={{ width: "100%", border: "none", outline: "none", background: "transparent", fontSize: "0.9rem", color: "#1F2937", padding: 0 }} />
+                  </label>
+                  <label style={{ display: "block", background: "#FFFFFF", border: "1px solid #E3E9EF", borderRadius: 6, padding: "0.6rem 0.95rem 0.55rem" }}>
+                    <span style={{ display: "block", fontSize: "0.72rem", color: "#3F4DA8", marginBottom: 2 }}>Website link (where the ad sends people)</span>
+                    <input value={destinationUrl} onChange={(e) => onDestination(e.target.value)} placeholder="https://yourbusiness.com" inputMode="url" style={{ width: "100%", border: "none", outline: "none", background: "transparent", fontSize: "0.9rem", color: "#1F2937", padding: 0 }} />
+                  </label>
+                  <div style={{ fontSize: "0.82rem", color: "#4B5563", lineHeight: 1.7 }}>
+                    Niche: <strong style={{ color: "#101828" }}>{niche}</strong> · Discount offer: <strong style={{ color: "#101828" }}>{discount}</strong> · Platform: <strong style={{ color: "#101828" }}>{platformLabel}</strong>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div style={{ padding: "0.9rem 2rem 1rem", background: "#FFFFFF", borderTop: "1px solid #E3E9EF", flexShrink: 0 }}>
+              {launchError ? (
+                <div role="alert" style={{ marginBottom: 10, background: "#FEF2F2", border: "1px solid #FECACA", color: "#991B1B", borderRadius: 8, padding: "0.6rem 0.8rem", fontSize: "0.8rem", lineHeight: 1.5 }}>
+                  {launchError}
+                </div>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => onLaunch(idx)}
+                disabled={launching || !copies.some((c) => c.trim())}
+                title={copies.some((c) => c.trim()) ? undefined : "Write your ad copy first"}
+                style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 10, background: "#FFAB00", color: "#2A4DA8", border: "none", borderRadius: 8, padding: "0.95rem 1rem", fontSize: "1.05rem", cursor: launching || !copies.some((c) => c.trim()) ? "default" : "pointer", opacity: launching || !copies.some((c) => c.trim()) ? 0.6 : 1 }}
+              >
+                <RocketIcon size={15} />
+                {launching ? `Posting to ${platformLabel}…` : platforms.length > 1 ? "Launch Ads" : `Launch ${platformLabel} Ad`}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
+    </div>
+  );
+}
+
+function RobotIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4" y="8" width="16" height="11" rx="3" />
+      <path d="M12 8V4.5M10.5 4.5h3" />
+      <circle cx="9" cy="13" r="1.3" />
+      <circle cx="15" cy="13" r="1.3" />
+      <path d="M9.5 16.5h5M2 12.5v3M22 12.5v3" />
+    </svg>
+  );
+}
+
+/** Designed ad creative used until (or instead of) a generated photo: niche colours, a big icon and the headline. */
+function AdPoster({ niche, headline, businessName }: { niche: string; headline: string; businessName: string }) {
+  const p = nicheProfile(niche);
+  return (
+    <div style={{ position: "absolute", inset: 0, background: `linear-gradient(135deg, ${p.palette[0]}, ${p.palette[1]})`, overflow: "hidden", color: "#FFFFFF" }}>
+      <span aria-hidden="true" style={{ position: "absolute", right: -50, top: -60, width: 220, height: 220, borderRadius: 9999, background: "rgba(255,255,255,0.14)" }} />
+      <span aria-hidden="true" style={{ position: "absolute", left: -40, bottom: -70, width: 190, height: 190, borderRadius: 9999, background: "rgba(255,255,255,0.1)" }} />
+      <span aria-hidden="true" style={{ position: "absolute", right: 26, top: 22, fontSize: "4.6rem", lineHeight: 1, filter: "drop-shadow(0 8px 14px rgba(0,0,0,0.3))" }}>{p.emoji}</span>
+      <span style={{ position: "absolute", left: 18, top: 18, background: "rgba(255,255,255,0.22)", borderRadius: 9999, padding: "0.25rem 0.75rem", fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.04em", maxWidth: "55%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{businessName}</span>
+      <div style={{ position: "absolute", left: 18, right: 18, bottom: 22, fontSize: "1.55rem", fontWeight: 800, lineHeight: 1.18, textShadow: "0 2px 10px rgba(0,0,0,0.28)", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{headline}</div>
     </div>
   );
 }
 
 function NICHE_EMOJI(niche: string | null): string {
   const table: Record<string, string> = {
-    "Gym & Fitness": "🏋️", "Yoga Studio": "🧘", Barbershops: "💈", "Hair Salon": "💇", "Day Spa": "🧖",
+    Gyms: "🏋️", "Fitness Classes": "🏋️", Yoga: "🧘", Barbershops: "💈", Salons: "💇", "Day Spa": "🧖",
     Pizzeria: "🍕", "Family Restaurant": "🍽️", "Cafe & Bakery": "☕", "Sweet Shop": "🍮",
-    "Home Cleaning": "🧹", "Pet Grooming": "🐕", Massage: "💆", Fashion: "👗", "Dental Clinic": "🦷",
+    "House Cleaning": "🧹", "Pet Services": "🐕", Massage: "💆", Fashion: "👗", "Auto Dealers": "🚗",
+    "Digital Marketing Agency": "📈", "Marketing Agency": "📈", Photography: "📸", "Real Estate Agents": "🏠",
   };
   return table[niche ?? ""] ?? "🛍️";
-}
-
-function BuilderHeader({ onClose }: { onClose: () => void }) {
-  return (
-    <div style={{ display: "flex", justifyContent: "flex-end", padding: "0.9rem 0.9rem 0" }}>
-      <button
-        type="button"
-        onClick={onClose}
-        style={{ width: 30, height: 30, borderRadius: 9999, background: "#1F2937", color: "#FFFFFF", border: "none", cursor: "pointer", display: "grid", placeItems: "center" }}
-      >
-        <XIcon size={13} />
-      </button>
-    </div>
-  );
-}
-
-function BuilderFooter({
-  onBack,
-  onNext,
-  backDisabled,
-  nextDisabled,
-  backLabel = "Back",
-  nextLabel = "Next",
-}: {
-  onBack: () => void;
-  onNext: () => void;
-  backDisabled?: boolean;
-  nextDisabled?: boolean;
-  backLabel?: string;
-  nextLabel?: string;
-}) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.65rem", padding: "0.85rem 1.2rem", borderTop: "1px solid #EEF2F7", background: "#FFFFFF" }}>
-      <button
-        type="button"
-        disabled={backDisabled}
-        onClick={onBack}
-        style={{
-          display: "flex", alignItems: "center", gap: 6, background: "#2563EB", color: "#FFFFFF",
-          border: "none", borderRadius: 10, padding: "0.55rem 1.15rem", fontSize: "0.8rem", fontWeight: 700,
-          cursor: backDisabled ? "default" : "pointer", opacity: backDisabled ? 0.55 : 1,
-        }}
-      >
-        ⬦ {backLabel}
-      </button>
-      <button
-        type="button"
-        disabled={nextDisabled}
-        onClick={onNext}
-        style={{
-          background: "#1D4ED8", color: "#FFFFFF", border: "none", borderRadius: 10, padding: "0.55rem 1.5rem",
-          fontSize: "0.8rem", fontWeight: 800, cursor: nextDisabled ? "default" : "pointer", opacity: nextDisabled ? 0.5 : 1,
-          boxShadow: "0 4px 12px rgba(37, 99, 235, 0.35)",
-        }}
-      >
-        {nextLabel} ▾
-      </button>
-    </div>
-  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2564,7 +3715,7 @@ function AdAccountsTab({ workspace }: { workspace: Workspace }) {
           🔒
         </span>
         <div style={{ fontSize: "0.78rem", color: "#1E40AF", lineHeight: 1.55 }}>
-          <strong>Managed by your agency (Adoll).</strong> Agency-run accounts (including client ad accounts) are set up only by your agency — <strong>nothing connects to your dashboard automatically</strong>. The only accounts you can connect yourself are your own Facebook and Google Ads accounts below. Need an agency account added?{" "}
+          <strong>Managed by your agency (Cluvex).</strong> Agency-run accounts (including client ad accounts) are set up only by your agency — <strong>nothing connects to your dashboard automatically</strong>. The only accounts you can connect yourself are your own Facebook and Google Ads accounts below. Need an agency account added?{" "}
           <a
             href={`tel:${workspace.portal.contact.phone}`}
             style={{ color: "#2563EB", fontWeight: 700, textDecoration: "none" }}

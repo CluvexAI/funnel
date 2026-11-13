@@ -100,6 +100,25 @@ const DARK_VARIANTS: {
     make: (f) =>
       `radial-gradient(ellipse at top, ${f.dark[1]} 0%, transparent 55%), linear-gradient(180deg, ${f.dark[2]} 0%, #0A0A0F 100%)`,
   },
+  {
+    suffix: "grid",
+    noun: "Grid",
+    make: (f) =>
+      [
+        `repeating-linear-gradient(0deg, ${hexToRgba(f.accent, 0.12)} 0 1px, transparent 1px 22px)`,
+        `repeating-linear-gradient(90deg, ${hexToRgba(f.accent, 0.12)} 0 1px, transparent 1px 22px)`,
+        `linear-gradient(180deg, ${f.dark[1]} 0%, ${f.dark[2]} 100%)`,
+      ].join(", "),
+  },
+  {
+    suffix: "beams",
+    noun: "Beams",
+    make: (f) =>
+      [
+        `repeating-linear-gradient(115deg, ${hexToRgba(f.accent, 0.1)} 0 2px, transparent 2px 38px)`,
+        `linear-gradient(150deg, ${f.dark[0]} 0%, ${f.dark[2]} 100%)`,
+      ].join(", "),
+  },
 ];
 
 /** Light canvas variants — two flat pastel recipes plus a plaid texture. */
@@ -128,6 +147,15 @@ const LIGHT_VARIANTS: {
     noun: "Halo",
     make: (f) =>
       `radial-gradient(circle at 50% 0%, #FFFFFF 0%, ${f.light[0]} 45%, ${f.light[1]} 100%)`,
+  },
+  {
+    suffix: "dots",
+    noun: "Dots",
+    make: (f) =>
+      [
+        `radial-gradient(${hexToRgba(f.accent, 0.22)} 1.2px, transparent 1.7px) 0 0/16px 16px`,
+        `linear-gradient(165deg, ${f.light[0]} 0%, ${f.light[1]} 100%)`,
+      ].join(", "),
   },
 ];
 

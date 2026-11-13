@@ -5,16 +5,15 @@ import {
   classifyIndustry,
   describeProduct,
   generateCatalogFromPrompt,
-  generateWithClaude,
   imageForProduct,
   inferProductType,
   MAX_DESCRIPTION_CHARS,
   MAX_ITEMS_PER_RUN,
-  parseClaudeCatalog,
   PRICE_MAX,
   PRICE_MIN,
   validateGeneratedProducts,
 } from "@/lib/client-portals/ai-products";
+import { generateWithClaude, parseClaudeCatalog } from "@/lib/client-portals/ai-products-server";
 
 function baseInput(overrides: Partial<Parameters<typeof generateCatalogFromPrompt>[0]> = {}) {
   return {

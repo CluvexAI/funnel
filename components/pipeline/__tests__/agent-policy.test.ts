@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createManualLead, createPipeline, agentConfigOf, connectVoiceProvider, recordVoiceCall, upsertAgentConfig } from "../store";
 import { initAgentConfig, leadReachable, policyGate } from "../agent";
+import { applySalesRules } from "../center-rules";
 import type { AgentConfig, CrmDb, CrmLead, VoiceCallSession } from "../types";
 
 /** A live, L2, always-in-window configuration with every channel connected. */
@@ -268,5 +269,76 @@ describe("reachability (AC7 backfill preview)", () => {
       },
     };
     expect(leadReachable(off, lead, db)).toBe(false);
+  });
+});
+
+// The Agent Configuration Center's controls for the AI Sales Agent: they can only tighten the gate, never loosen it.
+describe("Policy Gate: administrator controls (Agent Configuration Center)", () => {
+  const withRules = <T,>(raw: unknown, run: () => T): T => {
+    applySalesRules(raw);
+    try { return run(); } finally { applySalesRules(undefined); }
+  };
+
+  it("changes nothing until the administrator sets something", () => {
+    const { config, lead } = scene();
+    applySalesRules(undefined);
+    expect(sms(config, lead, { simConsent: "granted" })).toEqual({ decision: "allowed" });
+  });
+
+  it("platform banned terms are added to every message check", () => {
+    const { config, lead } = scene();
+    withRules({ bannedTerms: ["zorbo elixir"] }, () => {
+      const res = policyGate({ config, lead, channel: "sms", body: "Try our zorbo elixir today. Reply STOP to opt out.", simConsent: "granted" });
+      expect(res.decision).toBe("blocked");
+      expect(res.reason).toMatch(/platform.*zorbo elixir/i);
+    });
+  });
+
+  it("the kill switch stops every send", () => {
+    const { config, lead } = scene();
+    withRules({ paused: true }, () => {
+      const res = sms(config, lead, { simConsent: "granted" });
+      expect(res.decision).toBe("blocked");
+      expect(res.reason).toMatch(/platform administrator/i);
+    });
+  });
+
+  it("the send tier can require approval or forbid autonomous sending", () => {
+    const { config, lead } = scene();
+    withRules({ sendTier: "human_approval" }, () => expect(sms(config, lead, { simConsent: "granted" }).decision).toBe("needs_approval"));
+    withRules({ sendTier: "never_autonomous" }, () => expect(sms(config, lead, { simConsent: "granted" }).decision).toBe("blocked"));
+  });
+
+  it("the platform window blocks sends outside it and reschedules", () => {
+    const { config, lead } = scene();
+    const nowHour = new Date().getHours();
+    const window = nowHour < 12 ? { start: "23:00", end: "23:30" } : { start: "00:10", end: "00:40" };
+    withRules({ window }, () => {
+      const res = sms(config, lead, { simConsent: "granted" });
+      expect(res.decision).toBe("blocked");
+      expect(res.reason).toMatch(/platform send window/i);
+      expect(res.rescheduleAt).toBeGreaterThan(Date.now());
+    });
+  });
+
+  it("it cannot loosen the existing checks: no consent is still blocked", () => {
+    const { config, lead } = scene();
+    withRules({ sendTier: "automate", window: { start: "00:00", end: "23:59" }, bannedTerms: [] }, () => {
+      expect(sms(config, lead, { simConsent: "withdrawn" }).decision).toBe("blocked");
+    });
+  });
+
+  it("a new pipeline's agent starts from the administrator's defaults", () => {
+    withRules({ defaults: { quietStart: "10:00", quietEnd: "18:00", maxTouches: 5, dailyCaps: { sms: 1, call: 1, email: 2 }, maxDiscountPct: 5, monthlyBudget: 900, handoffAboveAmount: 20000, approvalsRequiredUntil: 10 } }, () => {
+      const p = createPipeline(`Defaults ${Math.random().toString(36).slice(2)}`);
+      const c = initAgentConfig(p.id);
+      expect(c.quietHours).toMatchObject({ start: "10:00", end: "18:00" });
+      expect(c.maxTouches).toBe(5);
+      expect(c.dailyCaps).toEqual({ sms: 1, call: 1, email: 2 });
+      expect(c.maxDiscountPct).toBe(5);
+      expect(c.monthlyBudget).toBe(900);
+      expect(c.handoffAboveAmount).toBe(20000);
+      expect(c.approvalsRequiredUntil).toBe(10);
+    });
   });
 });

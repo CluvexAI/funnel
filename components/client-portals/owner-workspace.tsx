@@ -1850,7 +1850,7 @@ function CustomersTabContent({
           paddingBottom: "1.5rem",
         }}
       >
-        Powered by Adoll · Private portal — do not share this link
+        Powered by Cluvex · Private portal — do not share this link
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import { inquiryFormFor } from "./inquiries";
 import { lookFor, type ShopLook } from "./shop-look";
 import { findPortalByPreviousSlug, findPortalBySlug, findSettings, getPortalsDb } from "./store";
 import { resolveStoreBackground } from "./backgrounds";
+import { defaultCoverUrl } from "./default-cover";
 import { shopInstallInfo, type ShopInstallInfo } from "./mobile-app";
 import { writeReviewUrl } from "./google-reviews";
 
@@ -65,6 +66,8 @@ export interface ShopCatalog {
     story: string;
     highlights: string[];
     coverImageUrl: string;
+    /** A photo that fits the business type, shown when the owner has no cover of their own. */
+    coverFallbackUrl: string;
     videoUrl: string;
   };
   categories: { id: string; name: string }[];
@@ -162,6 +165,7 @@ export function shopCatalogFor(
       story: settings?.content?.story ?? "",
       highlights: settings?.content?.highlights ?? [],
       coverImageUrl: settings?.content?.coverImageUrl ?? "",
+      coverFallbackUrl: defaultCoverUrl({ category: portal.category, niche: portal.niche }),
       videoUrl: settings?.content?.videoUrl ?? "",
     },
     categories: db.categories

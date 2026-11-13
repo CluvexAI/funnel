@@ -10,6 +10,8 @@
 // so a Chinese restaurant is never stocked with dishes (or photos) it doesn't serve.
 // Every source is optional and time-boxed; nothing here ever throws.
 
+import { connectorAllowed } from "@/lib/agents/runtime";
+import { openAgentCall } from "@/lib/agents/use";
 import { classifyCategory, type CategoryDef, type CategoryId } from "./categories";
 import { searchPlacesFree } from "./places";
 
@@ -103,6 +105,7 @@ export interface GmbResult {
 }
 
 export async function fetchGmbDetailed(query: string, key = process.env.GOOGLE_MAPS_API_KEY ?? ""): Promise<GmbResult> {
+  if (!connectorAllowed("business-profile-inference", "maps")) return { data: null, error: "Google Maps is switched off for the business profile agent (Admin > AI agents > Connectors)." };
   if (!key) return { data: null, error: "GOOGLE_MAPS_API_KEY is not set on the server (restart `npm run dev` after editing .env.local)." };
   if (!query.trim()) return { data: null };
   try {
@@ -201,7 +204,7 @@ export async function fetchWebsiteText(url: string): Promise<string> {
 }
 
 export async function fetchWebEvidence(i: ResearchInput, key = process.env.PERPLEXITY_API_KEY ?? ""): Promise<WebEvidence | null> {
-  if (!key.trim()) return null;
+  if (!key.trim() || !connectorAllowed("business-profile-inference", "search")) return null;
   try {
     const res = await fetch("https://api.perplexity.ai/chat/completions", {
       method: "POST",
@@ -229,32 +232,45 @@ export async function fetchWebEvidence(i: ResearchInput, key = process.env.PERPL
   }
 }
 
+const PROFILE_AGENT = "business-profile-inference";
+export const PROFILE_SYSTEM =
+  'Return ONLY JSON {"offerings": string[] (max 15, specific), "notOffered": string[] (max 10), "summary": string (max 200 chars)}. offerings = only what the evidence shows this business provides. notOffered = things a typical business of the same broad category provides that this one clearly does not (e.g. a Chinese-only restaurant does not serve North Indian curries). Never guess beyond the evidence.';
+
 /** Claude reads the raw evidence (GMB + site text) and states what the business really offers. */
 export async function synthesize(i: ResearchInput, gmb: GmbEvidence | null, siteText: string): Promise<WebEvidence | null> {
   const key = process.env.ANTHROPIC_API_KEY?.trim();
   if (!key || (!gmb && !siteText)) return null;
+  // Prompt additions, model and limit come from the agent's published config (Admin > AI agents); until one is published, today's values.
+  const call = openAgentCall(PROFILE_AGENT, { model: process.env.CLAUDE_MODEL || "claude-sonnet-4-5", maxTokens: 700 }, { task: i.businessName, action: "infer_profile" });
+  if (call.stopped) return null;
+  const started = Date.now();
   try {
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({
-        model: process.env.CLAUDE_MODEL || "claude-sonnet-4-5",
-        max_tokens: 700,
-        system: 'Return ONLY JSON {"offerings": string[] (max 15, specific), "notOffered": string[] (max 10), "summary": string (max 200 chars)}. offerings = only what the evidence shows this business provides. notOffered = things a typical business of the same broad category provides that this one clearly does not (e.g. a Chinese-only restaurant does not serve North Indian curries). Never guess beyond the evidence.',
+        model: call.model,
+        max_tokens: call.maxTokens,
+        system: call.system(PROFILE_SYSTEM),
         messages: [{ role: "user", content: `Business: ${i.businessName} (${i.city})\nOwner prompt: ${i.prompt}\nGoogle category: ${gmb?.primaryTypeDisplay || "unknown"}; types: ${(gmb?.types ?? []).join(", ")}\nGoogle summary: ${gmb?.summary ?? ""}\nWebsite text: ${siteText}` }],
       }),
       signal: signal(9_000),
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { content?: { type: string; text?: string }[] };
+    const input = `${i.businessName} (${i.city})`;
+    if (!res.ok) { call.log({ input, output: `HTTP ${res.status}`, ok: false, engine: "fallback", fallback: true }); return null; }
+    const data = (await res.json()) as { content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
     const text = (data.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
+    const usage = { tokensIn: Number(data.usage?.input_tokens) || 0, tokensOut: Number(data.usage?.output_tokens) || 0, latencyMs: Date.now() - started };
     const s = text.indexOf("{");
     const e = text.lastIndexOf("}");
-    if (s < 0 || e <= s) return null;
+    if (s < 0 || e <= s) { call.log({ input, output: text.slice(0, 500), ok: false, engine: "fallback", fallback: true, ...usage }); return null; }
     const j = JSON.parse(text.slice(s, e + 1)) as Partial<WebEvidence>;
     const arr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim().slice(0, 60)) : []);
-    return { offerings: arr(j.offerings).slice(0, 15), notOffered: arr(j.notOffered).slice(0, 10), summary: typeof j.summary === "string" ? j.summary.slice(0, 200) : "" };
+    const out = { offerings: arr(j.offerings).slice(0, 15), notOffered: arr(j.notOffered).slice(0, 10), summary: typeof j.summary === "string" ? j.summary.slice(0, 200) : "" };
+    call.log({ input, output: JSON.stringify(out).slice(0, 2000), ok: true, engine: "claude", fallback: false, outcome: "profile inferred", ...usage });
+    return out;
   } catch {
+    call.log({ input: i.businessName, output: "Could not reach Claude", ok: false, engine: "fallback", fallback: true });
     return null;
   }
 }

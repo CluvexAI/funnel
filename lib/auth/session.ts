@@ -3,6 +3,7 @@
 // server-side and revocable, so a cookie alone is never enough.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { effectiveAccountState } from "./account-state";
 import type { NextRequest, NextResponse } from "next/server";
 import { sessionSecret } from "@/lib/security/secrets";
 import { EMAIL_VERIFICATION_REQUIRED_MESSAGE, TWO_STEP_REQUIRED_MESSAGE, needsEmailVerification, needsTwoStepSetup } from "./policy";
@@ -65,7 +66,9 @@ export function resolveSession(raw: string | undefined | null, db: AuthDb = getA
   if (!session || session.revokedAt != null || session.expiresAt <= now) return null;
   const user = db.users.find((u) => u.id === t.uid);
   if (!user || user.status !== "active") return null;
-  return { user, session };
+  // A reseller whose trial / paid year has run out is treated as expired from this moment (lib/auth/account-state.ts).
+  const state = effectiveAccountState(user, now);
+  return { user: state !== user.accountState ? { ...user, accountState: state } : user, session };
 }
 
 export function sessionFromRequest(request: NextRequest): Resolved | null {

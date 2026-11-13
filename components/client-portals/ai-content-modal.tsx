@@ -76,6 +76,8 @@ export function AiContentAgentModal({
   niche,
   city,
   products,
+  accent,
+  mode,
   onClose,
   onApply,
 }: {
@@ -83,6 +85,9 @@ export function AiContentAgentModal({
   businessName: string;
   niche: string;
   city: string;
+  /** The store's accent / canvas mode right now: the hero banner is generated in these colours. */
+  accent?: string;
+  mode?: "dark" | "light";
   products: { id: string; name: string; type?: string; imageUrl: string; description: string }[];
   onClose: () => void;
   onApply: (result: AiContentResult) => Promise<void> | void;
@@ -159,6 +164,8 @@ export function AiContentAgentModal({
           action: "image",
           imageKind: "cover",
           itemName: businessName,
+          ...(accent ? { accent } : {}),
+          ...(mode ? { mode } : {}),
         })) as { ok: boolean; url: string };
         setCoverImageUrl(res.url);
         markJob("cover", "done");

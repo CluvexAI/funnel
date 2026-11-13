@@ -13,12 +13,13 @@ export const GET = adminRoute(async (request: NextRequest) => {
   await connection();
   const id = request.nextUrl.searchParams.get("id");
   if (id) {
-    const t = getThread(id);
+    const t = await getThread(id);
     if (!t) return failure({ error: "That conversation doesn't exist.", code: "missing", status: 404 });
-    if (t.adminUnread > 0) markRead(id, "admin");
+    if (t.adminUnread > 0) await markRead(id, "admin");
     return done({ thread: { ...t, adminUnread: 0 } });
   }
-  return done({ threads: listThreads(), waiting: unreadForAdmin() });
+  const [threads, waiting] = await Promise.all([listThreads(), unreadForAdmin()]);
+  return done({ threads, waiting });
 });
 
 export const POST = adminRoute(async (request: NextRequest) => {
@@ -28,14 +29,14 @@ export const POST = adminRoute(async (request: NextRequest) => {
   const resellerId = str(r.body.resellerId);
   const action = str(r.body.action);
   if (action === "reply") {
-    const out = postFromAdmin(resellerId, "Cluvex Technical Team", r.body.text);
+    const out = await postFromAdmin(resellerId, "Cluvex Technical Team", r.body.text);
     if (!out.ok) return failure({ error: out.error, code: out.code, status: out.code === "missing" ? 404 : 400 });
     return done({ message: out.message });
   }
   if (action === "status") {
     const status = str(r.body.status);
     if (status !== "open" && status !== "resolved") return failure({ error: "Unknown status.", code: "invalid", status: 400 });
-    if (!setStatus(resellerId, status)) return failure({ error: "That conversation doesn't exist.", code: "missing", status: 404 });
+    if (!(await setStatus(resellerId, status))) return failure({ error: "That conversation doesn't exist.", code: "missing", status: 404 });
     return done({});
   }
   return failure({ error: "Unknown action.", code: "action", status: 400 });

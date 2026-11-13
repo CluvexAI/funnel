@@ -8,7 +8,8 @@ import { NextResponse } from "next/server";
 import { clientIp, failure, readJson } from "@/lib/auth/http";
 import { guard } from "@/lib/auth/session";
 import { accountOf, publicAccount } from "@/lib/ai-ads/accounts";
-import { createAd, parseCreateAdInput } from "@/lib/ai-ads/create-ad";
+import { parseCreateAdInput } from "@/lib/ai-ads/create-ad";
+import { createAd } from "@/lib/ai-ads/create-ad-server";
 import { ownerRoute } from "@/lib/workspace-guard";
 
 // Each call spends model tokens: cap how fast one person can fire them.

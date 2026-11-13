@@ -17,20 +17,14 @@ import { IMAGE_ACCEPT, uploadMedia } from "@/components/builder/media";
 import {
   backgroundAnimation,
   backgroundMotionCss,
-  CUSTOM_BACKGROUND_PREFIX,
-  makeCustomBackground,
   resolveStoreBackground,
-  STORE_BACKGROUNDS,
   TEMPLATE_BACKGROUND,
 } from "@/lib/client-portals/backgrounds";
 import {
   APPEARANCE_SCHEMA_VERSION,
   DEFAULT_APPEARANCE,
-  FINISHES,
-  FONTS,
+  effectiveAccent,
   googleFontsHref,
-  LAYOUTS,
-  PALETTES,
   resolveAppearance,
   surpriseLook,
   type StoreAppearance,
@@ -38,6 +32,8 @@ import {
 import { patchWorkspace, fetchGoogleReviews, googleReviewsAction, appApkUrl, createShopPaymentLink, type BusinessMatch, type GoogleReviewItem, type GoogleReviewsState, type WorkspaceResponse } from "./api";
 import { AiContentAgentModal, type AiContentResult } from "./ai-content-modal";
 import { MobileAppPanel } from "./mobile-app-panel";
+import { AppearanceBody } from "./appearance-body";
+import { defaultCoverUrl } from "@/lib/client-portals/default-cover";
 import { GoogleReviewFlow } from "./google-review-flow";
 import { DomainPanel } from "./domain-panel";
 import { DEFAULT_INQUIRY_FIELDS } from "@/lib/client-portals/defaults-shared";
@@ -63,7 +59,7 @@ import {
   type StoreTemplate,
 } from "@/lib/client-portals/store-templates";
 import type { PortalProduct, PortalCategory, InquiryField, CheckoutSettings } from "@/lib/client-portals/types";
-import type { AppearanceLayout, AppearancePalette } from "@/lib/client-portals/appearance";
+import type { AppearanceLayout } from "@/lib/client-portals/appearance";
 
 type Workspace = WorkspaceResponse["workspace"];
 
@@ -94,23 +90,6 @@ export type AccordionKey =
   | "insights"
   | "domain"
   | "ai";
-
-const ACCENTS = [
-  { name: "Orange", color: "#F97316" },
-  { name: "Amber", color: "#F59E0B" },
-  { name: "Purple", color: "#8B5CF6" },
-  { name: "Pink", color: "#EC4899" },
-  { name: "Red", color: "#EF4444" },
-  { name: "Green", color: "#22C55E" },
-  { name: "Teal", color: "#14B8A6" },
-  { name: "Blue", color: "#3B82F6" },
-  { name: "Violet", color: "#A855F7" },
-  { name: "Dark", color: "#18181B" },
-];
-
-// Template looks come from the generated gallery in
-// lib/client-portals/store-templates.ts (105 curated gradient looks).
-const TEMPLATES = STORE_TEMPLATES;
 
 // Human labels for the suggestion chips in the Add Product popup.
 const TYPE_LABEL: Record<AiGeneratedProduct["type"], string> = {
@@ -278,7 +257,6 @@ export function StoreStudio({
   const lastSavedAppearance = useRef<StoreAppearance>(appearance);
   const [undoAppearance, setUndoAppearance] = useState<StoreAppearance | null>(null);
   // Palette group disclosure (lazy-render the big grids — plan §4).
-  const [openPalettes, setOpenPalettes] = useState<Record<string, boolean>>({ preset: true });
 
   // ── Appearance gallery controls (Store Studio appearance plan §5) ───────
   // Hover a template card: temporarily preview it in the live preview
@@ -1509,8 +1487,10 @@ export function StoreStudio({
       resolveStoreBackground(
         appearance.background,
         appearance.background === "template" ? previewTemplate.bg : undefined,
+        effectiveAccent(appearance, previewTemplate.primary),
       ),
-    [appearance.background, previewTemplate.bg],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the accent inputs are listed individually
+    [appearance.background, appearance.accent, appearance.palette.id, previewTemplate.bg, previewTemplate.primary],
   );
 
   // Design tokens (plan §3): palette + finish resolve to one token set that the
@@ -1582,7 +1562,7 @@ export function StoreStudio({
       delivery: { fee: Number(deliveryFee) || 0 },
       payments: { cod: codEnabled, upi: upiEnabled, upiId, links: payLinksEnabled, card: cardEnabled, gateway: payGateway },
       ordering: { mode: sellMode, whatsappOneTap: whatsappOrderEnabled },
-      about: { story: aboutStory, highlights: contentHighlights, coverImageUrl, videoUrl },
+      about: { story: aboutStory, highlights: contentHighlights, coverImageUrl, coverFallbackUrl: defaultCoverUrl({ category: workspace.portal.category, niche: workspace.portal.niche }), videoUrl },
       inquiry: {
         buttonLabel: inqButtonLabel,
         formTitle: inqFormTitle,
@@ -1673,11 +1653,8 @@ export function StoreStudio({
   const heroPhoto =
     catalogueImages[catalogueIndex] ||
     coverImageUrl ||
-    (previewKind === "restaurant"
-      ? "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=800&auto=format&fit=crop&q=80"
-      : previewKind === "services"
-        ? "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=800&auto=format&fit=crop&q=80"
-        : "https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=800&auto=format&fit=crop&q=80");
+    // Same photo the public shop falls back to, so the preview shows what buyers will see.
+    defaultCoverUrl({ category: workspace.portal.category, niche: workspace.portal.niche });
   const heroBackground = heroPhoto
     ? `${heroScrim}, url('${heroPhoto}') center/cover no-repeat`
     : `linear-gradient(135deg, ${accentColor}55 0%, rgba(13,14,23,0.92) 65%), radial-gradient(ellipse at bottom left, ${accentColor}33 0%, transparent 70%)`;
@@ -3515,7 +3492,7 @@ export function StoreStudio({
               tabIndex={0}
               aria-label="Appearance settings — scrollable"
               style={{
-                maxHeight: "min(62vh, 660px)",
+                maxHeight: "min(78vh, 920px)",
                 overflowY: "auto",
                 overscrollBehavior: "contain",
                 display: "flex",
@@ -3610,347 +3587,14 @@ export function StoreStudio({
                 store looks unique. Your store restyles instantly in the preview.
               </div>
 
-              {/* ── Colour: accent row + preset palettes ───────────────────── */}
-              <StoreSection title="Colour" hint="Accent colour for buttons and badges, plus preset palettes.">
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-                  <button
-                    type="button"
-                    onClick={() => setAppearance((a) => ({ ...a, accent: "template" }))}
-                    style={{
-                      background:
-                        appearance.accent === "template"
-                          ? "rgba(255,255,255,0.16)"
-                          : "rgba(255,255,255,0.06)",
-                      color: "#FFFFFF",
-                      border:
-                        appearance.accent === "template"
-                          ? "1px solid rgba(129,140,248,0.6)"
-                          : "1px solid rgba(255,255,255,0.1)",
-                      borderRadius: 8,
-                      padding: "0.45rem 0.8rem",
-                      fontSize: "0.72rem",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    Template default{appearance.accent === "template" ? " ✓" : ""}
-                  </button>
-                  {ACCENTS.map((a) => (
-                    <button
-                      key={a.color}
-                      type="button"
-                      title={a.name}
-                      onClick={() => setAccent(a.color)}
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: 8,
-                        background: a.color,
-                        border:
-                          appearance.accent === a.color
-                            ? "2px solid #FFFFFF"
-                            : "1px solid rgba(255,255,255,0.15)",
-                        cursor: "pointer",
-                        padding: 0,
-                      }}
-                    />
-                  ))}
-                  <label
-                    title="Custom accent colour"
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 8,
-                      overflow: "hidden",
-                      border: "1px solid rgba(255,255,255,0.18)",
-                      cursor: "pointer",
-                      background: "conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)",
-                    }}
-                  >
-                    <input
-                      type="color"
-                      value={normaliseHex(accentColor) ?? "#F97316"}
-                      onChange={(e) => setAccent(e.target.value.toUpperCase())}
-                      style={{ opacity: 0, width: "100%", height: "100%", cursor: "pointer" }}
-                    />
-                  </label>
-                </div>
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
-                    gap: "0.45rem",
-                    marginTop: "0.35rem",
-                  }}
-                >
-                  {PALETTES.filter((p) => p.group === "preset").map((p) => (
-                    <PaletteChip
-                      key={p.id}
-                      palette={p}
-                      selected={!resolved.usingTemplateTokens && appearance.palette.id === p.id}
-                      onSelect={() =>
-                        // Theme brings its own accent (plan §2.2): picking a
-                        // palette clears the accent override.
-                        setAppearance((a) => ({
-                          ...a,
-                          palette: { type: "preset", id: p.id },
-                          accent: "template",
-                        }))
-                      }
-                    />
-                  ))}
-                  <PaletteChip
-                    palette={null}
-                    name="Template default"
-                    selected={resolved.usingTemplateTokens}
-                    onSelect={() =>
-                      setAppearance((a) => ({ ...a, palette: { type: "template", id: "template" } }))
-                    }
-                  />
-                </div>
-              </StoreSection>
-
-              {/* ── Layout: 15 wireframe cards (plan §5) ───────────────────── */}
-              <StoreSection title="Layout" hint="How product cards are arranged in your store.">
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.45rem" }}>
-                  {LAYOUTS.map((l) => (
-                    <LayoutCard
-                      key={l.id}
-                      layout={l}
-                      selected={appearance.layout === l.id}
-                      onSelect={() => setAppearance((a) => ({ ...a, layout: l.id }))}
-                    />
-                  ))}
-                </div>
-              </StoreSection>
-
-              {/* ── Finish: surface styling over the palette ───────────────── */}
-              <StoreSection title="Finish" hint="Surface styling layered over your palette — never changes colours.">
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
-                  {FINISHES.map((f) => {
-                    const selected = appearance.finish === f.id;
-                    return (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setAppearance((a) => ({ ...a, finish: f.id }))}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 8,
-                          textAlign: "left",
-                          background: selected ? "rgba(99,102,241,0.14)" : "rgba(255,255,255,0.03)",
-                          border: selected
-                            ? "1px solid rgba(129,140,248,0.6)"
-                            : "1px solid rgba(255,255,255,0.07)",
-                          borderRadius: 10,
-                          padding: "0.6rem 0.75rem",
-                          cursor: "pointer",
-                        }}
-                      >
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#FFFFFF" }}>
-                            {f.name}
-                          </div>
-                          <div style={{ fontSize: "0.62rem", color: "#94A3B8", marginTop: 2, lineHeight: 1.4 }}>
-                            {f.desc}
-                          </div>
-                        </div>
-                        {selected ? (
-                          <span style={{ color: "#A5B4FC", fontWeight: 800, flexShrink: 0 }}>✓</span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              </StoreSection>
-
-              {/* ── Background: canvas tiles with live mini previews ───────── */}
-              <StoreSection title="Background" hint="Store canvas — gradients, patterns and animated looks.">
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.45rem" }}>
-                  <BackgroundTile
-                    name="Template default"
-                    css={previewTemplate.bg}
-                    selected={appearance.background === "template"}
-                    onSelect={() => setAppearance((a) => ({ ...a, background: "template" }))}
-                  />
-                  {STORE_BACKGROUNDS.map((b) => (
-                    <BackgroundTile
-                      key={b.id}
-                      name={b.name}
-                      css={b.css}
-                      selected={appearance.background === b.id}
-                      onSelect={() => setAppearance((a) => ({ ...a, background: b.id }))}
-                    />
-                  ))}
-                  <BackgroundTile
-                    name="Custom"
-                    css={
-                      appearance.background.startsWith(CUSTOM_BACKGROUND_PREFIX)
-                        ? appearance.background.slice(CUSTOM_BACKGROUND_PREFIX.length)
-                        : "conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)"
-                    }
-                    selected={appearance.background.startsWith(CUSTOM_BACKGROUND_PREFIX)}
-                    onSelect={() => undefined}
-                  >
-                    <input
-                      type="color"
-                      value={
-                        appearance.background.startsWith(CUSTOM_BACKGROUND_PREFIX)
-                          ? appearance.background.slice(CUSTOM_BACKGROUND_PREFIX.length)
-                          : "#7C3AED"
-                      }
-                      onChange={(e) =>
-                        setAppearance((a) => ({
-                          ...a,
-                          background: makeCustomBackground(e.target.value),
-                        }))
-                      }
-                      style={{ opacity: 0, width: "100%", height: "100%", cursor: "pointer" }}
-                    />
-                  </BackgroundTile>
-                </div>
-              </StoreSection>
-
-              {/* ── Premium palettes (lazy-rendered grid) ──────────────────── */}
-              <StoreSection
-                title="Premium palettes"
-                hint="Named luxury themes — one click applies the full look."
-                action={
-                  <button
-                    type="button"
-                    onClick={() => setOpenPalettes((s) => ({ ...s, luxury: !s.luxury }))}
-                    style={ghostBtnStyle}
-                  >
-                    {openPalettes.luxury ? "Hide ▲" : `${PALETTES.filter((p) => p.group === "luxury").length} palettes ▼`}
-                  </button>
-                }
-              >
-                {openPalettes.luxury ? (
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.45rem" }}>
-                    {PALETTES.filter((p) => p.group === "luxury").map((p) => (
-                      <PaletteChip
-                        key={p.id}
-                        palette={p}
-                        selected={appearance.palette.id === p.id}
-                        onSelect={() =>
-                          setAppearance((a) => ({
-                            ...a,
-                            palette: { type: "luxury", id: p.id },
-                            accent: "template",
-                          }))
-                        }
-                      />
-                    ))}
-                  </div>
-                ) : null}
-              </StoreSection>
-
-              {/* ── Classic themes (lazy-rendered grid) ────────────────────── */}
-              <StoreSection
-                title="Classic themes"
-                hint="Evergreen named themes."
-                action={
-                  <button
-                    type="button"
-                    onClick={() => setOpenPalettes((s) => ({ ...s, classic: !s.classic }))}
-                    style={ghostBtnStyle}
-                  >
-                    {openPalettes.classic ? "Hide ▲" : `${PALETTES.filter((p) => p.group === "classic").length} themes ▼`}
-                  </button>
-                }
-              >
-                {openPalettes.classic ? (
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.45rem" }}>
-                    {PALETTES.filter((p) => p.group === "classic").map((p) => (
-                      <PaletteChip
-                        key={p.id}
-                        palette={p}
-                        selected={appearance.palette.id === p.id}
-                        onSelect={() =>
-                          setAppearance((a) => ({
-                            ...a,
-                            palette: { type: "classic", id: p.id },
-                            accent: "template",
-                          }))
-                        }
-                      />
-                    ))}
-                  </div>
-                ) : null}
-              </StoreSection>
-
-              {/* ── Typography: fonts + sizes ──────────────────────────────── */}
-              <StoreSection title="Typography" hint="Heading and body fonts plus text sizes.">
-                <div>
-                  <label style={labelStyle}>HEADING FONT</label>
-                  <select
-                    value={appearance.fonts.heading}
-                    onChange={(e) =>
-                      setAppearance((a) => ({ ...a, fonts: { ...a.fonts, heading: e.target.value } }))
-                    }
-                    style={inputStyle}
-                  >
-                    <option value="template">Template default</option>
-                    {FONTS.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label style={labelStyle}>BODY FONT</label>
-                  <select
-                    value={appearance.fonts.body}
-                    onChange={(e) =>
-                      setAppearance((a) => ({ ...a, fonts: { ...a.fonts, body: e.target.value } }))
-                    }
-                    style={inputStyle}
-                  >
-                    {FONTS.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label style={labelStyle}>TEXT SIZE</label>
-                  <Segmented
-                    value={appearance.sizes.text}
-                    onChange={(v) =>
-                      setAppearance((a) => ({
-                        ...a,
-                        sizes: { ...a.sizes, text: v as StoreAppearance["sizes"]["text"] },
-                      }))
-                    }
-                    options={[
-                      { value: "small", label: "Small" },
-                      { value: "default", label: "Default" },
-                      { value: "large", label: "Large" },
-                    ]}
-                  />
-                </div>
-                <div>
-                  <label style={labelStyle}>HEADING SIZE</label>
-                  <Segmented
-                    value={appearance.sizes.heading}
-                    onChange={(v) =>
-                      setAppearance((a) => ({
-                        ...a,
-                        sizes: { ...a.sizes, heading: v as StoreAppearance["sizes"]["heading"] },
-                      }))
-                    }
-                    options={[
-                      { value: "small", label: "Small" },
-                      { value: "default", label: "Default" },
-                      { value: "large", label: "Large" },
-                    ]}
-                  />
-                </div>
-              </StoreSection>
+              <AppearanceBody
+                appearance={appearance}
+                setAppearance={setAppearance}
+                accentColor={accentColor}
+                selectedTemplate={selectedTemplate}
+                onSelectTemplate={setSelectedTemplate}
+                onHoverTemplate={scheduleHoverPreview}
+              />
             </div>
           </AccordionItem>
 
@@ -4628,6 +4272,8 @@ export function StoreStudio({
           businessName={businessName}
           niche={workspace.portal.niche}
           city={city}
+          accent={resolved.tokens.accent}
+          mode={canvas.mode}
           products={products.map((p) => ({
             id: p.id,
             name: p.name,
@@ -5817,232 +5463,6 @@ function StoreSection({
       </div>
       {children}
     </section>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Appearance pickers (plan §4): palette chips, layout cards, background tiles
-// and segmented size controls.
-// ─────────────────────────────────────────────────────────────────────────────
-
-function PaletteChip({
-  palette,
-  name,
-  selected,
-  onSelect,
-}: {
-  palette: AppearancePalette | null;
-  name?: string;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  const dots = palette?.swatch ?? ["#6366F1", "#8B5CF6", "#A855F7"];
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 8,
-        background: selected ? "rgba(99,102,241,0.14)" : "rgba(255,255,255,0.03)",
-        border: selected ? "1px solid rgba(129,140,248,0.6)" : "1px solid rgba(255,255,255,0.07)",
-        borderRadius: 10,
-        padding: "0.5rem 0.65rem",
-        cursor: "pointer",
-        minWidth: 0,
-      }}
-    >
-      <span style={{ display: "flex", gap: 3, flexShrink: 0 }}>
-        {dots.map((c, i) => (
-          <span
-            key={`${c}-${i}`}
-            style={{
-              width: 12,
-              height: 12,
-              borderRadius: "50%",
-              background: c,
-              border: "1px solid rgba(255,255,255,0.15)",
-            }}
-          />
-        ))}
-      </span>
-      <span
-        style={{
-          flex: 1,
-          minWidth: 0,
-          fontSize: "0.7rem",
-          fontWeight: 600,
-          color: "#FFFFFF",
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          textAlign: "left",
-        }}
-      >
-        {palette?.name ?? name}
-      </span>
-      {selected ? (
-        <span style={{ color: "#A5B4FC", fontWeight: 800, flexShrink: 0 }}>✓</span>
-      ) : null}
-    </button>
-  );
-}
-
-function LayoutCard({
-  layout,
-  selected,
-  onSelect,
-}: {
-  layout: AppearanceLayout;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      title={layout.desc}
-      style={{
-        position: "relative",
-        textAlign: "left",
-        background: selected ? "rgba(99,102,241,0.14)" : "rgba(255,255,255,0.03)",
-        border: selected ? "1px solid rgba(129,140,248,0.6)" : "1px solid rgba(255,255,255,0.07)",
-        borderRadius: 10,
-        padding: "0.55rem 0.65rem",
-        cursor: "pointer",
-        display: "flex",
-        flexDirection: "column",
-        gap: 6,
-      }}
-    >
-      <div
-        style={{
-          width: "100%",
-          height: 44,
-          borderRadius: 6,
-          background: "rgba(0,0,0,0.22)",
-          color: selected ? "#A5B4FC" : "#64748B",
-          padding: 4,
-          boxSizing: "border-box",
-          overflow: "hidden",
-        }}
-        dangerouslySetInnerHTML={{ __html: layout.wire }}
-      />
-      <div style={{ fontSize: "0.7rem", fontWeight: 700, color: "#FFFFFF" }}>{layout.name}</div>
-      <div style={{ fontSize: "0.58rem", color: "#94A3B8", lineHeight: 1.35 }}>{layout.desc}</div>
-      {selected ? (
-        <span style={{ position: "absolute", top: 6, right: 8, color: "#A5B4FC", fontWeight: 800 }}>
-          ✓
-        </span>
-      ) : null}
-    </button>
-  );
-}
-
-function BackgroundTile({
-  name,
-  css,
-  selected,
-  onSelect,
-  children,
-}: {
-  name: string;
-  css: string;
-  selected: boolean;
-  onSelect: () => void;
-  children?: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      style={{
-        position: "relative",
-        padding: 0,
-        borderRadius: 10,
-        overflow: "hidden",
-        border: selected ? "2px solid #818CF8" : "1px solid rgba(255,255,255,0.1)",
-        cursor: "pointer",
-        background: "none",
-        lineHeight: 0,
-      }}
-    >
-      <div style={{ height: 48, background: css, position: "relative" }}>{children}</div>
-      <div
-        style={{
-          fontSize: "0.6rem",
-          fontWeight: 700,
-          color: "#CBD5E1",
-          padding: "4px 6px",
-          background: "rgba(0,0,0,0.45)",
-          textAlign: "center",
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          lineHeight: 1.4,
-        }}
-      >
-        {name}
-      </div>
-      {selected ? (
-        <span
-          style={{
-            position: "absolute",
-            top: 4,
-            right: 6,
-            color: "#FFFFFF",
-            fontWeight: 800,
-            textShadow: "0 1px 3px rgba(0,0,0,0.6)",
-          }}
-        >
-          ✓
-        </span>
-      ) : null}
-    </button>
-  );
-}
-
-function Segmented({
-  value,
-  options,
-  onChange,
-}: {
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        gap: 4,
-        background: "rgba(255,255,255,0.04)",
-        borderRadius: 8,
-        padding: 3,
-      }}
-    >
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          onClick={() => onChange(o.value)}
-          style={{
-            flex: 1,
-            padding: "0.35rem",
-            borderRadius: 6,
-            border: "none",
-            cursor: "pointer",
-            fontSize: "0.68rem",
-            fontWeight: 700,
-            background: value === o.value ? "#6366F1" : "transparent",
-            color: value === o.value ? "#FFFFFF" : "#94A3B8",
-          }}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
   );
 }
 

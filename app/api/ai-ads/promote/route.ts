@@ -9,7 +9,8 @@ import { NextResponse } from "next/server";
 import { clientIp, failure, readJson, str } from "@/lib/auth/http";
 import { guard } from "@/lib/auth/session";
 import { accountOf, publicAccount } from "@/lib/ai-ads/accounts";
-import { improveOffer, suggestOffers, type PromoteContext } from "@/lib/ai-ads/promote";
+import type { PromoteContext } from "@/lib/ai-ads/promote";
+import { improveOffer, suggestOffers } from "@/lib/ai-ads/promote-server";
 import { ownerRoute } from "@/lib/workspace-guard";
 
 // Each call may spend model tokens, so cap how fast one person can fire them.

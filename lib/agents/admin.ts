@@ -1,0 +1,95 @@
+// What the admin screens load: the registry rows and one agent's whole profile, built from the store. Secrets never appear here:
+// a connector shows only whether its environment variable is set.
+
+import { listAudit } from "@/lib/admin/audit";
+import { promptForVersion } from "./runtime";
+import { checkAgent } from "./conformance";
+import { PARAM_SCHEMAS } from "./params";
+import { wiringFor } from "./wiring";
+import { isOverlayAgent } from "./use";
+import { lastPassRate, outcomeCounts, statsByVersion, versionStats } from "./stats";
+import {
+  allRuns, draftVersion, getAgent, getAgentConnectors, getGuardrails, getMemory, getTiers, listAgents, listApprovals, listConnectors, listFiles, listReviews, listRuns,
+  listSchedules, listSuggestions, listTestRuns, listTests, listVersions, liveVersion, masterPaused, spendThisMonth, capStatus, getSettings, allSchedules, spendThisMonthAll,
+} from "./store";
+import { CLASS_LABEL, type Agent, type Connector } from "./types";
+
+const DAY = 86_400_000;
+
+export interface RegistryRow {
+  slug: string; name: string; cls: Agent["cls"]; classLabel: string; codePath: string; summary: string; status: Agent["status"]; liveVersion: number | null; hasDraft: boolean;
+  owner: string; wired: boolean; builtin: boolean; lastRunAt: number | null; runs30d: number; pendingApprovals: number; pendingSuggestions: number; passRate: number | null;
+  spendMonthUsd: number; monthlyCapUsd: number | null;
+  /** The cap that applies (its own, or the default) and whether the agent is at 80 percent of it. */
+  effectiveCapUsd: number | null; capWarn: boolean; capStoppedBy: "agent" | "global" | null;
+  needsOwner: boolean; schedulesDisabled: number;
+  /** Backend files found, and how many of them call into the center (checked against the source on the server). */
+  filesFound: number; filesTotal: number; filesConnected: number;
+  /** The conformance check: skill, memory, instructions, connectors, tiers. */
+  conformance: "pass" | "warn" | "fail"; confFail: number; confWarn: number;
+}
+
+export const connectorView = (c: Connector) => ({ id: c.id, type: c.type, name: c.name, secretRef: c.secretRef, notes: c.notes, configured: c.secretRef ? !!process.env[c.secretRef]?.trim() : false });
+
+export function registrySummary(now = Date.now()) {
+  const runs = allRuns();
+  const schedules = allSchedules();
+  const rows: RegistryRow[] = listAgents().map((a) => {
+    const mine = runs.filter((r) => r.agent === a.slug && r.source === "run");
+    return {
+      slug: a.slug, name: a.name, cls: a.cls, classLabel: CLASS_LABEL[a.cls], codePath: a.codePath, summary: a.summary, status: a.status, liveVersion: a.liveVersion, hasDraft: !!draftVersion(a.slug),
+      owner: a.owner, wired: a.wired, builtin: a.builtin, lastRunAt: mine.length ? Math.max(...mine.map((r) => r.at)) : null, runs30d: mine.filter((r) => now - r.at < 30 * DAY).length,
+      pendingApprovals: listApprovals(a.slug, "pending").length, pendingSuggestions: listSuggestions(a.slug, "pending").length, passRate: lastPassRate(listTestRuns(a.slug, 20)),
+      spendMonthUsd: spendThisMonth(a.slug, now), monthlyCapUsd: a.monthlyCapUsd,
+      effectiveCapUsd: capStatus(a.slug, now).capUsd, capWarn: capStatus(a.slug, now).warn, capStoppedBy: capStatus(a.slug, now).stoppedBy,
+      filesFound: wiringFor(a.slug, a.codePath).files.filter((f) => f.exists).length, filesTotal: wiringFor(a.slug, a.codePath).files.length, filesConnected: wiringFor(a.slug, a.codePath).connectedFiles,
+      conformance: checkAgent(a.slug)?.status ?? "fail", confFail: checkAgent(a.slug)?.fail ?? 0, confWarn: checkAgent(a.slug)?.warn ?? 0,
+      needsOwner: !a.owner.trim(), schedulesDisabled: schedules.filter((s) => s.agent === a.slug && s.status === "disabled").length,
+    };
+  });
+  // Agents with no owner come first: nobody can publish a change to them until someone is named.
+  rows.sort((x, y) => Number(y.needsOwner) - Number(x.needsOwner));
+  return { masterPause: masterPaused(), settings: getSettings(), globalSpendUsd: spendThisMonthAll(now), agents: rows, connectors: listConnectors().map(connectorView), pendingApprovals: rows.reduce((n, r) => n + r.pendingApprovals, 0) };
+}
+
+export function profilePayload(slug: string, now = Date.now()) {
+  const agent = getAgent(slug);
+  if (!agent) return null;
+  const live = liveVersion(slug);
+  const draft = draftVersion(slug);
+  const runs = listRuns(slug, 500);
+  const approvals = listApprovals(slug);
+  const library = listConnectors();
+  return {
+    agent: { ...agent, classLabel: CLASS_LABEL[agent.cls], overlay: isOverlayAgent(slug) },
+    paramSchema: PARAM_SCHEMAS[slug] ?? [],
+    wiring: wiringFor(slug, agent.codePath),
+    conformance: checkAgent(slug),
+    live, draft, versions: listVersions(slug),
+    files: listFiles(slug),
+    guardrails: getGuardrails(slug),
+    tiers: getTiers(slug),
+    connectorLibrary: library.map(connectorView),
+    agentConnectors: getAgentConnectors(slug),
+    memory: getMemory(slug),
+    schedules: listSchedules(slug),
+    tests: listTests(slug),
+    testRuns: listTestRuns(slug, 10),
+    runs: runs.slice(0, 40),
+    performance: {
+      overall: versionStats(runs, approvals),
+      byVersion: statsByVersion(runs, approvals),
+      outcomes: outcomeCounts(runs),
+      spendMonthUsd: spendThisMonth(slug, now),
+      monthlyCapUsd: agent.monthlyCapUsd,
+      cap: capStatus(slug, now),
+      passRate: lastPassRate(listTestRuns(slug, 20)),
+    },
+    suggestions: listSuggestions(slug),
+    approvals: approvals.slice(0, 50),
+    reviews: listReviews(slug, 40),
+    activity: listAudit({ target: slug, limit: 30 }),
+    /** The prompt the live version would run with — and the draft's, so the admin can see what a change does. */
+    prompt: { live: live ? promptForVersion(slug, live) : "", draft: draft ? promptForVersion(slug, draft) : "" },
+  };
+}

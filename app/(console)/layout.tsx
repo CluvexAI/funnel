@@ -428,322 +428,17 @@ function Topbar() {
   );
 }
 
-// ─── Renewal Modal ────────────────────────────────────────────────────────────
-
-function RenewalModal({
-  isOpen,
-  onClose,
-  onSuccess,
-}: {
-  isOpen: boolean;
-  onClose: () => void;
-  onSuccess: () => void;
-}) {
-  const [paymentMethod, setPaymentMethod] = useState<"upi" | "card" | "ledger">("upi");
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
-
-  // Real reselling figures — the renewal stakes mirror the Reselling Program
-  // store (client accounts + future commission pipeline).
-  const reselling = resellingMetrics(useReselling());
-  const clientCount = reselling.totalClients;
-  const projected = clientCount * reselling.plan.resellerKeep;
-
-  if (!isOpen) return null;
-
-  const handlePay = () => {
-    setIsProcessing(true);
-    setTimeout(() => {
-      setIsProcessing(false);
-      setIsSuccess(true);
-      setTimeout(() => {
-        onSuccess();
-        onClose();
-      }, 1500);
-    }, 1000);
-  };
-
-  return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 9999,
-        background: "color-mix(in srgb, var(--black) 78%, transparent)",
-        backdropFilter: "blur(8px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "1rem",
-      }}
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="renewal-modal-title"
-    >
-      <div
-        className="card animate-fade-up"
-        style={{
-          width: "100%",
-          maxWidth: "520px",
-          padding: "1.75rem",
-          background: "var(--bg-card)",
-          border: "1px solid var(--border-accent)",
-          boxShadow: "0 25px 60px color-mix(in srgb, var(--black) 60%, transparent), 0 0 35px var(--accent-glow)",
-          position: "relative",
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Close Button */}
-        <button
-          onClick={onClose}
-          className="btn-ghost"
-          style={{
-            position: "absolute",
-            top: "1rem",
-            right: "1rem",
-            padding: "0.35rem",
-            borderRadius: "50%",
-            color: "var(--text-muted)",
-          }}
-          aria-label="Close renewal modal"
-        >
-          {icons.close}
-        </button>
-
-        {isSuccess ? (
-          <div style={{ textAlign: "center", padding: "1.5rem 0" }}>
-            <div
-              style={{
-                width: "3.5rem",
-                height: "3.5rem",
-                borderRadius: "50%",
-                background: "color-mix(in srgb, var(--green-500) 15%, transparent)",
-                border: "1px solid color-mix(in srgb, var(--green-500) 40%, transparent)",
-                color: "var(--green-500)",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                marginBottom: "1rem",
-              }}
-            >
-              {icons.check}
-            </div>
-            <h2 style={{ fontSize: "1.25rem", fontWeight: 700, color: "var(--text-primary)", marginBottom: "0.5rem" }}>
-              License Renewed Successfully!
-            </h2>
-            <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)", lineHeight: 1.5, marginBottom: "1.25rem" }}>
-              {clientCount > 0 ? (
-                <>
-                  All <strong>{clientCount} client sub-account{clientCount === 1 ? "" : "s"}</strong> and your <strong>{fmtMoney(projected)}</strong> recurring commissions are secured for another <strong>365 days</strong>.
-                </>
-              ) : (
-                <>
-                  Your reseller license is active for another <strong>365 days</strong> — client sub-accounts you add in Reselling Program are protected too.
-                </>
-              )}
-            </p>
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "0.5rem",
-                background: "color-mix(in srgb, var(--green-500) 12%, transparent)",
-                color: "var(--green-400)",
-                padding: "0.4rem 0.85rem",
-                borderRadius: "var(--radius-pill)",
-                fontSize: "0.75rem",
-                fontWeight: 600,
-              }}
-            >
-              ✓ Active until October 2027
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* Urgency Badge */}
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem" }}>
-              <span className="badge badge-accent" style={{ fontSize: "0.62rem", letterSpacing: "0.04em", background: "color-mix(in srgb, var(--red-500) 20%, transparent)", color: "var(--red-400)", border: "1px solid color-mix(in srgb, var(--red-500) 40%, transparent)" }}>
-                ⚠ RENEWAL DEADLINE: 7 DAYS REMAINING
-              </span>
-            </div>
-
-            <h2
-              id="renewal-modal-title"
-              style={{ fontSize: "1.15rem", fontWeight: 700, color: "var(--text-primary)", marginBottom: "0.375rem" }}
-            >
-              {clientCount > 0
-                ? `Renew License & Protect ${clientCount} Client${clientCount === 1 ? "" : "s"}`
-                : "Renew Reseller License"}
-            </h2>
-            <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", lineHeight: 1.5, marginBottom: "1.25rem" }}>
-              {clientCount > 0 ? (
-                <>
-                  Prevent {clientCount} client sub-account{clientCount === 1 ? "" : "s"} from reverting to admin ownership and retain your {fmtMoney(projected)} future commission pipeline.
-                </>
-              ) : (
-                <>
-                  Keep your reseller account active and start building your client commission pipeline.
-                </>
-              )}
-            </p>
-
-            {/* Stakes Breakdown Card */}
-            <div
-              style={{
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border)",
-                borderRadius: "var(--radius-md)",
-                padding: "0.875rem 1rem",
-                marginBottom: "1.25rem",
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: "0.75rem",
-              }}
-            >
-              <div>
-                <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Active Client Accounts</div>
-                <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--text-primary)" }}>{clientCount} Client{clientCount === 1 ? "" : "s"}</div>
-              </div>
-              <div>
-                <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Commissions Protected</div>
-                <div style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--green-400)" }}>{fmtMoney(projected)} / yr</div>
-              </div>
-              <div style={{ gridColumn: "span 2", paddingTop: "0.5rem", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-secondary)" }}>License Due / Settlement:</span>
-                <span style={{ fontSize: "1.15rem", fontWeight: 800, color: "var(--accent-light)" }}>₹20,000</span>
-              </div>
-            </div>
-
-            {/* Payment Method Selector */}
-            <div style={{ marginBottom: "1.25rem" }}>
-              <label style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-label)", display: "block", marginBottom: "0.5rem" }}>
-                Select Payment Method
-              </label>
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                {[
-                  { id: "upi" as const, title: "Instant UPI / QR", desc: "Google Pay, PhonePe, Paytm, BHIM" },
-                  { id: "card" as const, title: "Credit / Debit Card", desc: "Visa, Mastercard, RuPay" },
-                  { id: "ledger" as const, title: "Deduct from Commission Balance", desc: `Available earned balance: ${fmtMoney(reselling.totalEarned)}` },
-                ].map((m) => (
-                  <label
-                    key={m.id}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "0.75rem",
-                      padding: "0.625rem 0.875rem",
-                      borderRadius: "var(--radius-sm)",
-                      border: paymentMethod === m.id ? "1px solid var(--accent)" : "1px solid var(--border)",
-                      background: paymentMethod === m.id ? "var(--accent-glow)" : "transparent",
-                      cursor: "pointer",
-                      transition: "all 0.15s ease",
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name="renewal-payment-method"
-                      checked={paymentMethod === m.id}
-                      onChange={() => setPaymentMethod(m.id)}
-                      style={{ accentColor: "var(--accent)" }}
-                    />
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-primary)" }}>{m.title}</div>
-                      <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>{m.desc}</div>
-                    </div>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* Action Buttons */}
-            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginTop: "1rem" }}>
-              <button
-                className="btn-primary"
-                onClick={handlePay}
-                disabled={isProcessing}
-                style={{ flex: 1, padding: "0.625rem", fontSize: "0.85rem", justifyContent: "center" }}
-                id="confirm-renewal-btn"
-              >
-                {isProcessing ? "Processing Payment…" : "Pay ₹20,000 & Renew License"}
-              </button>
-              <button
-                className="btn-secondary"
-                onClick={onClose}
-                disabled={isProcessing}
-                style={{ fontSize: "0.85rem", padding: "0.625rem 1rem" }}
-              >
-                Cancel
-              </button>
-            </div>
-
-            <div style={{ textAlign: "center", marginTop: "1rem" }}>
-              <Link
-                href="/reselling"
-                onClick={onClose}
-                style={{ fontSize: "0.72rem", color: "var(--accent-light)", textDecoration: "none" }}
-              >
-                View full commission ledger &amp; dues breakdown in Reselling Program →
-              </Link>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
 // ─── Renewal Banner ───────────────────────────────────────────────────────────
+// Shown to a reseller only, and only in the last 7 days of their trial / paid year. Admins never renew (they collect the
+// payments), and nobody pays inside the app: the admin takes the payment, so "Renew Now" opens the support chat.
 
-function RenewalBanner({
-  show,
-  isRenewed,
-  onOpenRenewal,
-  onDismiss,
-}: {
-  show: boolean;
-  isRenewed: boolean;
-  onOpenRenewal: () => void;
-  onDismiss: () => void;
-}) {
-  // Same real figures as the renewal modal / Reselling Program dashboard.
+const DAY_MS = 86_400_000;
+
+function RenewalBanner({ daysLeft, onDismiss }: { daysLeft: number; onDismiss: () => void }) {
+  // Same real figures as the Reselling Program dashboard.
   const reselling = resellingMetrics(useReselling());
   const clientCount = reselling.totalClients;
   const projected = clientCount * reselling.plan.resellerKeep;
-
-  if (!show) return null;
-
-  if (isRenewed) {
-    return (
-      <div
-        className="renewal-banner"
-        role="alert"
-        style={{
-          background: "color-mix(in srgb, var(--green-500) 12%, transparent)",
-          borderColor: "color-mix(in srgb, var(--green-500) 30%, transparent)",
-          color: "var(--green-400)",
-        }}
-      >
-        <span style={{ color: "var(--green-400)", flexShrink: 0 }}>
-          {icons.check}
-        </span>
-        <p className="renewal-banner-text" style={{ color: "var(--green-300)" }}>
-          <strong style={{ color: "var(--green-400)" }}>✓ Reseller License Protected!</strong>{" "}
-          {clientCount > 0
-            ? `${clientCount} client${clientCount === 1 ? "" : "s"} secured & future commissions preserved.`
-            : "Future commissions preserved."}{" "}
-          Next renewal due: <strong>Oct 2027</strong>.
-        </p>
-        <button
-          onClick={onDismiss}
-          className="btn-secondary"
-          style={{ fontSize: "0.75rem", padding: "0.3rem 0.75rem", flexShrink: 0, borderColor: "color-mix(in srgb, var(--green-500) 40%, transparent)", color: "var(--green-300)" }}
-        >
-          Dismiss
-        </button>
-      </div>
-    );
-  }
 
   return (
     <div className="renewal-banner" role="alert">
@@ -751,7 +446,7 @@ function RenewalBanner({
         {icons.lock}
       </span>
       <p className="renewal-banner-text">
-        <strong>⚠ Renewal due in 7 days.</strong> Don&apos;t renew?{" "}
+        <strong>⚠ Renewal due {daysLeft <= 1 ? "within a day" : `in ${daysLeft} days`}.</strong> Don&apos;t renew?{" "}
         {clientCount > 0 ? (
           <>
             <strong>{clientCount} client{clientCount === 1 ? "" : "s"}</strong> go to admin &amp; you lose{" "}
@@ -766,14 +461,15 @@ function RenewalBanner({
         )}
       </p>
       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexShrink: 0 }}>
-        <button
+        <Link
+          href="/support"
           className="btn-primary"
-          style={{ fontSize: "0.75rem", padding: "0.375rem 0.875rem" }}
+          style={{ fontSize: "0.75rem", padding: "0.375rem 0.875rem", textDecoration: "none" }}
           id="renew-now-btn"
-          onClick={onOpenRenewal}
+          title="Your admin collects the payment — message support to renew"
         >
           Renew Now
-        </button>
+        </Link>
         <button
           onClick={onDismiss}
           className="btn-ghost"
@@ -794,9 +490,14 @@ export default function ConsoleLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const me = useMe();
   const [showRenewalBanner, setShowRenewalBanner] = useState(true);
-  const [isRenewalModalOpen, setIsRenewalModalOpen] = useState(false);
-  const [isRenewed, setIsRenewed] = useState(false);
+
+  // Days left on the reseller's trial / paid year (null for admins, clients and anyone without an end date). `me` loads
+  // after the first render, so nothing here can differ between server and browser.
+  const accountEnd = me?.kind === "reseller" ? (me.accountState === "trial" ? me.trialEndsAt : me.accountState === "paid" ? me.paidUntil : null) : null;
+  const daysLeft = accountEnd != null ? Math.ceil((accountEnd - Date.now()) / DAY_MS) : null;
+  const renewalDue = daysLeft != null && daysLeft > 0 && daysLeft <= 7;
 
   return (
     <>
@@ -812,23 +513,9 @@ export default function ConsoleLayout({
       <Topbar />
 
       <main className="main-content">
-        <RenewalBanner
-          show={showRenewalBanner}
-          isRenewed={isRenewed}
-          onOpenRenewal={() => setIsRenewalModalOpen(true)}
-          onDismiss={() => setShowRenewalBanner(false)}
-        />
+        {renewalDue && showRenewalBanner ? <RenewalBanner daysLeft={daysLeft} onDismiss={() => setShowRenewalBanner(false)} /> : null}
         {children}
       </main>
-
-      <RenewalModal
-        isOpen={isRenewalModalOpen}
-        onClose={() => setIsRenewalModalOpen(false)}
-        onSuccess={() => {
-          setIsRenewed(true);
-          setShowRenewalBanner(true);
-        }}
-      />
     </>
   );
 }

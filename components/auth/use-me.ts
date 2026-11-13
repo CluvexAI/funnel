@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-export interface Me { id: string; kind: "admin" | "reseller" | "client"; email: string; name: string; accountState?: string | null; resellerId?: string | null }
+export interface Me { id: string; kind: "admin" | "reseller" | "client"; email: string; name: string; accountState?: string | null; resellerId?: string | null; trialEndsAt?: number | null; paidUntil?: number | null }
 
 let cached: Me | null | undefined;
 let inflight: Promise<Me | null> | null = null;

@@ -6,6 +6,7 @@ import { allWorkspaces, runInWorkspace } from "@/lib/workspace-context";
 import { runBillingJobs } from "@/lib/client-portals/billing";
 import { flushEmailNotifications, flushNotificationQueue } from "@/lib/client-portals/notifications";
 import { runContentStudioTick } from "@/lib/content-studio/tick";
+import { runDueAgentSchedules } from "@/lib/agents/schedule";
 import { purgeExpired } from "@/lib/files/private-store";
 import { eraseExpiredKyc } from "@/lib/kyc/store";
 import { cleanupVisitorState } from "@/lib/visitor/store";
@@ -29,6 +30,7 @@ export interface TickReport {
   portalMessages: StepResult;
   visitorCleanup: StepResult;
   retention: StepResult;
+  agentSchedules: StepResult;
 }
 
 export async function runPlatformTick(now: number = Date.now()): Promise<TickReport> {
@@ -50,5 +52,7 @@ export async function runPlatformTick(now: number = Date.now()): Promise<TickRep
   const visitorCleanup = await step(async () => ({ deleted: await cleanupVisitorState(now) }));
   // Sensitive documents and KYC details are deleted when their retention period ends (storage limitation).
   const retention = await step(async () => ({ files: await purgeExpired(now), kyc: await eraseExpiredKyc(now) }));
-  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention };
+  // Admin → AI agents: scheduled agent tasks (test runs, learning from data) that are due this minute.
+  const agentSchedules = await step(() => runDueAgentSchedules(now));
+  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules };
 }
