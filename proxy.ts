@@ -21,7 +21,7 @@ import { accessRefusal, heldKind } from "@/lib/admin/access";
 const CONSOLE_PREFIXES = [
   "/ai-ads", "/analytics", "/automation", "/calendar", "/client-portals", "/contacts", "/courses",
   "/inbox", "/lead-magnets", "/pipeline", "/reselling", "/settings", "/tasks", "/webinars", "/account",
-  "/lead-finder", "/ai-audit", "/sales-pipeline", "/record-sale", "/digital-products", "/link-in-bio", "/coming-soon", "/apps", "/control", "/support", "/notifications",
+  "/lead-finder", "/ai-audit", "/sales-pipeline", "/record-sale", "/digital-products", "/online-store", "/link-in-bio", "/coming-soon", "/apps", "/control", "/support", "/notifications",
 ];
 /** What non-admin accounts may open. Admins may open every console page. */
 export const KIND_HOME: Record<string, { home: string; allow: string[] }> = {
@@ -34,7 +34,7 @@ export const KIND_HOME: Record<string, { home: string; allow: string[] }> = {
     home: "/",
     allow: [
       "/", "/apps", "/reselling", "/account", "/coming-soon", "/lead-magnets", "/pipeline", "/inbox", "/contacts", "/client-portals",
-      "/courses", "/webinars", "/link-in-bio", "/calendar", "/digital-products", "/ai-audit", "/lead-finder", "/ai-ads", "/analytics",
+      "/courses", "/webinars", "/link-in-bio", "/calendar", "/digital-products", "/online-store", "/ai-audit", "/lead-finder", "/ai-ads", "/analytics",
       "/tasks", "/automation", "/record-sale", "/sales-pipeline", "/settings", "/support", "/notifications",
     ],
   },
@@ -125,6 +125,11 @@ export function resellerMayCall(method: string, pathname: string, resellerId: st
   if (seg.length === 2) return method === "GET" || method === "POST";
   if (seg.length === 3 && (seg[2] === "overview" || seg[2] === "categories") && method === "GET") return true;
   if (seg[2] === "create-jobs") return method === "GET";
+  // The create wizard (Client Portals and Online Store): the Google lookup, the 360° analysis and the launch itself. Each route signs the
+  // account in, scopes its jobs to that account (never the admin's pool: a reseller's portals are created as Due) and enforces the quota.
+  if (seg[2] === "lookup") return seg.length === 3 && method === "GET";
+  if (seg[2] === "analyze") return (seg.length === 3 && method === "POST") || (seg.length === 4 && method === "GET");
+  if (seg[2] === "launch") return seg.length === 3 && method === "POST";
   if (["magic", "parity", "billing-jobs"].includes(seg[2])) return false;
   const portal = getPortalsDb().portals.find((p) => p.id === seg[2]);
   if (!portal || portal.agencyId !== resellerId) return false;
@@ -165,6 +170,7 @@ const GLOBAL_PREFIXES = [
   "/pay/",
   "/book/",
   "/bio/",
+  "/s/",
   "/audit/",
   "/signup",
   "/login",

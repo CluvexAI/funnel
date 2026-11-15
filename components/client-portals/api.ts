@@ -508,7 +508,8 @@ export function fetchShop(slug: string): Promise<{ catalog: ShopCatalog }> {
 }
 
 export interface CheckoutPayload extends Record<string, unknown> {
-  items: { productId: string; qty: number; notes?: string }[];
+  /** `amount`: the price chosen for a pay-what-you-want item (the server checks it is inside the range). */
+  items: { productId: string; qty: number; notes?: string; amount?: number }[];
   customer: { name: string; phone: string; whatsapp?: string; email?: string };
   fulfillmentType: "delivery" | "pickup" | "dine_in";
   paymentMethod: "cod" | "upi" | "link" | "card";

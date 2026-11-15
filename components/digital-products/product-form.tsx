@@ -10,13 +10,13 @@ const SECTIONS = [["info", "Product Information"], ["pricing", "Pricing"], ["del
 const sizeLabel = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 interface Draft {
-  title: string; description: string; kind: string; badge: string; coverUrl: string; live: boolean;
+  title: string; tagline: string; highlights: string; description: string; kind: string; badge: string; coverUrl: string; live: boolean;
   price: string; compareAtPrice: string; currency: string;
   maxDownloads: string; validDays: string; successMessage: string;
   seoTitle: string; seoDescription: string; handle: string;
 }
 const toDraft = (p: SellerProduct | null): Draft => ({
-  title: p?.title ?? "", description: p?.description ?? "", kind: p?.kind ?? "ebook", badge: p?.badge ?? "", coverUrl: p?.coverUrl ?? "", live: p ? p.status === "live" : false,
+  title: p?.title ?? "", tagline: p?.tagline ?? "", highlights: (p?.highlights ?? []).join("\n"), description: p?.description ?? "", kind: p?.kind ?? "ebook", badge: p?.badge ?? "", coverUrl: p?.coverUrl ?? "", live: p ? p.status === "live" : false,
   price: p ? String(p.price) : "", compareAtPrice: p?.compareAtPrice ? String(p.compareAtPrice) : "", currency: p?.currency ?? "INR",
   maxDownloads: String(p?.delivery.maxDownloads ?? 5), validDays: String(p?.delivery.validDays ?? 7), successMessage: p?.successMessage ?? "Thank you! Your download is ready.",
   seoTitle: p?.seo.title ?? "", seoDescription: p?.seo.description ?? "", handle: p?.seo.handle ?? "",
@@ -29,7 +29,7 @@ async function api(url: string, method: string, body?: unknown): Promise<{ ok: b
   } catch { return { ok: false, error: "Couldn't reach the server." }; }
 }
 
-export function ProductForm({ product, onSaved, onCancel }: { product: SellerProduct | null; onSaved: () => void; onCancel: () => void }) {
+export function ProductForm({ product, storeId, onSaved, onCancel }: { product: SellerProduct | null; storeId?: string; onSaved: (another?: boolean) => void; onCancel: () => void }) {
   const [d, setD] = useState<Draft>(() => toDraft(product));
   const [current, setCurrent] = useState<SellerProduct | null>(product);
   const [queued, setQueued] = useState<File[]>([]);
@@ -42,7 +42,7 @@ export function ProductForm({ product, onSaved, onCancel }: { product: SellerPro
   useEffect(() => { setCurrent(product); setD(toDraft(product)); setQueued([]); setError(""); }, [product]);
 
   const bodyOf = (live: boolean) => ({
-    title: d.title, description: d.description, kind: d.kind, badge: d.badge, coverUrl: d.coverUrl, price: d.price, compareAtPrice: d.compareAtPrice || null, currency: d.currency,
+    title: d.title, tagline: d.tagline, highlights: d.highlights.split("\n").map((x) => x.trim()).filter(Boolean), description: d.description, kind: d.kind, badge: d.badge, coverUrl: d.coverUrl, price: d.price, compareAtPrice: d.compareAtPrice || null, currency: d.currency,
     delivery: { maxDownloads: d.maxDownloads, validDays: d.validDays }, successMessage: d.successMessage, status: live ? "live" : "draft",
     seo: { title: d.seoTitle, description: d.seoDescription, handle: d.handle },
   });
@@ -94,22 +94,24 @@ export function ProductForm({ product, onSaved, onCancel }: { product: SellerPro
     if (r.ok) set({ coverUrl: r.url }); else setError(r.error);
   };
 
-  const save = async () => {
+  /** `publish` saves the product live in the store, whatever the tick-box says. */
+  const save = async (another = false, publish = false) => {
     setBusy(true); setError("");
+    const live = publish || d.live;
     const hasFiles = (current?.files.length ?? 0) + queued.length > 0;
-    if (d.live && !hasFiles) { setError("Upload at least one file before publishing."); setBusy(false); return; }
+    if (live && !hasFiles) { setError("Upload at least one file before publishing."); setBusy(false); return; }
     let id = current?.id ?? "";
     if (!id) {
       // New products are saved as a draft first (files need an id), then published once the files are in.
-      const created = await api("/api/digital-products/products", "POST", bodyOf(false));
+      const created = await api("/api/digital-products/products", "POST", { ...bodyOf(false), ...(storeId ? { storeId } : {}) });
       if (!created.ok) { setError(created.error ?? "Couldn't save."); setBusy(false); return; }
       id = (created.product as SellerProduct).id;
       for (const f of queued) { const err = await uploadFile(id, f); if (err) { setError(`${f.name}: ${err}. The product was saved as a draft.`); setBusy(false); const g = await api(`/api/digital-products/products/${id}`, "GET"); if (g.ok) { setCurrent(g.product as SellerProduct); setQueued([]); } return; } }
     }
-    const out = await api(`/api/digital-products/products/${id}`, "PUT", bodyOf(d.live));
+    const out = await api(`/api/digital-products/products/${id}`, "PUT", bodyOf(live));
     setBusy(false);
     if (!out.ok) { setError(out.error ?? "Couldn't save."); return; }
-    onSaved();
+    onSaved(another);
   };
 
   const nav = (id: string) => document.getElementById(`dpf-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -132,6 +134,12 @@ export function ProductForm({ product, onSaved, onCancel }: { product: SellerPro
           </label>
           <label style={lbl}>Title <span style={{ color: "var(--red-400)" }}>*</span>
             <input className="input" value={d.title} maxLength={120} placeholder="Enter product name" onChange={(e) => set({ title: e.target.value })} />
+          </label>
+          <label style={lbl}>Subtitle <span style={hint}>(a short line under the title, e.g. Plan your whole year)</span>
+            <input className="input" value={d.tagline} maxLength={80} onChange={(e) => set({ tagline: e.target.value })} />
+          </label>
+          <label style={lbl}>Highlights <span style={hint}>(one per line, up to 6: shown with check marks in your store)</span>
+            <textarea className="input" rows={4} value={d.highlights} placeholder={"Lifetime updates\nVideo walkthrough\nMobile ready"} onChange={(e) => set({ highlights: e.target.value })} />
           </label>
           <label style={lbl}>Description
             <textarea className="input" rows={5} value={d.description} maxLength={5000} placeholder="What the buyer gets, who it is for…" onChange={(e) => set({ description: e.target.value })} />
@@ -221,7 +229,15 @@ export function ProductForm({ product, onSaved, onCancel }: { product: SellerPro
         {error ? <div className="card" role="alert" style={{ color: "var(--red-400)", fontSize: "0.82rem" }}>{error}</div> : null}
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
           <button type="button" className="btn-secondary" onClick={onCancel}>Cancel</button>
-          <button type="button" className="btn-primary" disabled={busy || uploading} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>
+          <button type="button" className="btn-secondary" disabled={busy || uploading} onClick={() => void save(true)}>Save &amp; add another</button>
+          {d.live ? (
+            <button type="button" className="btn-primary" disabled={busy || uploading} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>
+          ) : (
+            <>
+              <button type="button" className="btn-secondary" disabled={busy || uploading} onClick={() => void save()}>Save as draft</button>
+              <button type="button" className="btn-primary" disabled={busy || uploading} onClick={() => void save(false, true)}>{busy ? "Saving…" : "Save & make live"}</button>
+            </>
+          )}
         </div>
       </div>
     </div>

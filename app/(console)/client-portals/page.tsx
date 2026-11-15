@@ -27,8 +27,8 @@ export default function ClientPortalsPage() {
   const refresh = useCallback(() => {
     listPortals()
       .then((res) => {
-        setPortals(res.portals);
-        setBin(res.bin ?? []);
+        setPortals(res.portals.filter((p) => !p.storeOnly)); // Online Stores live under Apps → Online Store
+        setBin((res.bin ?? []).filter((p) => !p.storeOnly));
       })
       .catch(() => setPortals([]));
     fetchOverview()

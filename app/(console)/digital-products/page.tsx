@@ -2,8 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { MyProducts } from "@/components/digital-products/my-products";
-import { OrdersTable } from "@/components/digital-products/orders-table";
+import { StoresHome } from "@/components/digital-products/stores-home";
 
 interface Product {
   id: string; name: string; description: string; price: number; compareAtPrice: number | null; currency: string;
@@ -110,23 +109,6 @@ function ClientStoreProducts() {
   );
 }
 
-type Tab = "mine" | "orders" | "stores";
-const TABS: [Tab, string][] = [["mine", "My products"], ["orders", "Orders"], ["stores", "Client store products"]];
-
 export default function DigitalProductsPage() {
-  const [tab, setTab] = useState<Tab>("mine");
-  return (
-    <>
-      <div className="animate-fade-up" style={{ marginBottom: "1.25rem" }}>
-        <h1 className="page-title">Digital Products</h1>
-        <p className="page-subtitle">Sell eBooks and downloads from your Lead Magnet pages: buyers pay, then download. Client-store products are listed in the last tab.</p>
-      </div>
-      <div role="tablist" style={{ display: "flex", gap: 6, marginBottom: "1.25rem", flexWrap: "wrap" }}>
-        {TABS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "btn-primary" : "btn-secondary"} style={{ fontSize: "0.82rem" }} onClick={() => setTab(id)}>{label}</button>
-        ))}
-      </div>
-      {tab === "mine" ? <MyProducts /> : tab === "orders" ? <OrdersTable /> : <ClientStoreProducts />}
-    </>
-  );
+  return <StoresHome clientTab={<ClientStoreProducts />} />;
 }

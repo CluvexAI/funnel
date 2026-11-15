@@ -9,11 +9,10 @@ import { NextResponse, connection } from "next/server";
 import type { NextRequest } from "next/server";
 import { makeLimiter } from "@/lib/client-portals/rate-limit";
 import { sendDeliveryEmail } from "@/lib/digital-products/delivery-email";
-import { isBuyable, toPublicProduct, type DigitalOrder, type DigitalProduct } from "@/lib/digital-products/shared";
-import { accessToken, completeOrder, createPendingOrder, getOrder, getProduct, setProviderOrderId } from "@/lib/digital-products/store";
+import { cleanPhone, isBuyable, toPublicProduct, type DigitalOrder, type DigitalProduct } from "@/lib/digital-products/shared";
+import { accessToken, completeOrder, createPendingOrder, findPendingUpi, gatewaySettingsForStore, getOrder, getProduct, recordProductView, setProviderOrderId, upiForStore } from "@/lib/digital-products/store";
 import { capturePaypalOrder, createPaypalOrder, createRazorpayOrder, createStripeSession, fetchRazorpayOrder, paypalMatches, retrieveStripeSession, verifyRazorpaySignature } from "@/lib/payments/gateways";
 import { availableGateways, toMinor } from "@/lib/payments/shared";
-import { getGatewaySettings } from "@/lib/payments/store";
 import { publicRoute } from "@/lib/workspace-guard";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -37,15 +36,17 @@ async function GET_(_r: NextRequest, { params }: Ctx): Promise<Response> {
   await connection();
   const product = getProduct((await params).id);
   if (!product || product.status !== "live") return bad("This product isn't available.", 404);
-  const gateways = availableGateways(getGatewaySettings());
-  return NextResponse.json({ ok: true, product: toPublicProduct(product), buyable: isBuyable(product) && gateways.length > 0, gateways }, { headers: { "Cache-Control": "no-store" } });
+  recordProductView(product.id);
+  const gateways = availableGateways(gatewaySettingsForStore(product.storeId));
+  const upi = product.currency === "INR" ? upiForStore(product.storeId) : null; // UPI only moves rupees
+  return NextResponse.json({ ok: true, product: toPublicProduct(product), buyable: isBuyable(product) && (gateways.length > 0 || !!upi), gateways, upi }, { headers: { "Cache-Control": "no-store" } });
 }
 
 async function POST_(request: NextRequest, { params }: Ctx): Promise<Response> {
   await connection();
   const product = getProduct((await params).id);
   if (!product || !isBuyable(product)) return bad("This product isn't available.", 404);
-  const s = getGatewaySettings();
+  const s = gatewaySettingsForStore(product.storeId);
   const choices = availableGateways(s);
   const origin = request.nextUrl.origin;
   let b: Record<string, unknown> = {};
@@ -53,14 +54,15 @@ async function POST_(request: NextRequest, { params }: Ctx): Promise<Response> {
   const action = str(b.action, 30);
   const minor = toMinor(product.price);
 
-  const starting = ["order", "checkout", "paypal-checkout"].includes(action);
+  const starting = ["order", "checkout", "paypal-checkout", "upi-order"].includes(action);
   if (starting) {
     const lim = startLimit(clientKey(request));
     if (!lim.ok) return bad("Too many attempts. Please wait a few minutes and try again.", 429);
   }
   const name = str(b.name, 80);
   const email = str(b.email, 200);
-  const identity = (): string => (!name ? "Please enter your name." : !EMAIL.test(email) ? "Please enter a valid email." : "");
+  const phone = cleanPhone(b.phone);
+  const identity = (): string => (!name ? "Please enter your name." : !EMAIL.test(email) ? "Please enter a valid email." : !phone ? "Please enter a valid mobile number with its country code." : "");
   const pageKey = str(b.pageKey, 120);
   /** An order the buyer is finishing: it must be ours, for this product, still open. */
   const open = (): DigitalOrder | null => {
@@ -68,10 +70,22 @@ async function POST_(request: NextRequest, { params }: Ctx): Promise<Response> {
     return o && o.productId === product.id && o.status !== "failed" ? o : null;
   };
 
+  if (action === "upi-order") {
+    // The buyer pays the seller's UPI ID / QR directly and says so; the seller confirms it, and only then does the download unlock.
+    const upi = product.currency === "INR" ? upiForStore(product.storeId) : null;
+    if (!upi) return bad("UPI payments aren't available for this product.", 503);
+    const err = identity(); if (err) return bad(err);
+    const ref = str(b.ref, 40).replace(/[^\w.\- ]/g, "");
+    const existing = findPendingUpi(product.id, email);
+    const order = existing ?? createPendingOrder(product, { gateway: "upi", buyerName: name, buyerEmail: email, buyerPhone: phone, buyerRef: ref, pageKey });
+    if (!order) return bad("This product isn't available.", 404);
+    return NextResponse.json({ ok: true, orderId: order.id, message: "Thank you! The seller will confirm your payment, then email your download link." });
+  }
+
   if (action === "order") {
     if (!choices.includes("razorpay")) return bad("Card / UPI payments aren't available right now.", 503);
     const err = identity(); if (err) return bad(err);
-    const order = createPendingOrder(product, { gateway: "razorpay", buyerName: name, buyerEmail: email, pageKey });
+    const order = createPendingOrder(product, { gateway: "razorpay", buyerName: name, buyerEmail: email, buyerPhone: phone, pageKey });
     if (!order) return bad("This product isn't available.", 404);
     const o = await createRazorpayOrder(s.razorpay, { amountMinor: minor, currency: product.currency, receipt: `dp_${order.id}`, notes: { orderId: order.id, productId: product.id } });
     if ("error" in o) return bad(o.error, 502);
@@ -96,7 +110,7 @@ async function POST_(request: NextRequest, { params }: Ctx): Promise<Response> {
   if (action === "checkout") {
     if (!choices.includes("stripe")) return bad("Card payments aren't available right now.", 503);
     const err = identity(); if (err) return bad(err);
-    const order = createPendingOrder(product, { gateway: "stripe", buyerName: name, buyerEmail: email, pageKey });
+    const order = createPendingOrder(product, { gateway: "stripe", buyerName: name, buyerEmail: email, buyerPhone: phone, pageKey });
     if (!order) return bad("This product isn't available.", 404);
     const session = await createStripeSession(s.stripe.secretKey, {
       amountMinor: minor, currency: product.currency, name: product.title, description: product.description.slice(0, 200),
@@ -120,7 +134,7 @@ async function POST_(request: NextRequest, { params }: Ctx): Promise<Response> {
   if (action === "paypal-checkout") {
     if (!choices.includes("paypal")) return bad("PayPal isn't available right now.", 503);
     const err = identity(); if (err) return bad(err);
-    const order = createPendingOrder(product, { gateway: "paypal", buyerName: name, buyerEmail: email, pageKey });
+    const order = createPendingOrder(product, { gateway: "paypal", buyerName: name, buyerEmail: email, buyerPhone: phone, pageKey });
     if (!order) return bad("This product isn't available.", 404);
     const o = await createPaypalOrder(s.paypal, {
       amount: order.amount, currency: order.currency, referenceId: `dp_${order.id}`, description: product.title,

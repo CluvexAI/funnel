@@ -245,6 +245,20 @@ describe("live route probes", () => {
     expect(probeFailures(results)).toEqual([{ id: "F-12", reason: expect.stringContaining("/poster → 404") }]);
   });
 
+  it("the snapshot export (F-26) is an agency-side route: a sign-in refusal passes it, a missing route or a server error fails it", async () => {
+    const p = portal();
+    const target = PROBE_TARGETS.find((t) => t.featureId === "F-26")!;
+    expect(target.owner).toBe(false); // the owner probe session can't sign in to an agency route
+    for (const status of [401, 403, 405]) {
+      const r = await probePortalRoutes("http://x", p, "cookie=1", { fetchImpl: okFetch({ "/api/snapshots/from-portal": status }) });
+      expect(probeFailures(r).find((f) => f.id === "F-26"), String(status)).toBeUndefined();
+    }
+    for (const status of [404, 500]) {
+      const r = await probePortalRoutes("http://x", p, "cookie=1", { fetchImpl: okFetch({ "/api/snapshots/from-portal": status }) });
+      expect(probeFailures(r).find((f) => f.id === "F-26"), String(status)).toBeDefined();
+    }
+  });
+
   it("Facebook 'not connected' passes F-23; a 5xx fails it", async () => {
     const p = portal();
     const fine = await probePortalRoutes("http://x", p, "cookie=1", { fetchImpl: okFetch({ "/facebook": 400 }) });

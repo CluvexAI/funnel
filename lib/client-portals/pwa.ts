@@ -40,7 +40,9 @@ export function buildManifest(input: ManifestInput): Record<string, unknown> {
     short_name: name.slice(0, 12),
     description: settings?.branding.tagline || `${portal.businessName} — order online`,
     id: storefront.pathPrefix,
-    start_url: storefront.dedicated ? "/" : `${storefront.pathPrefix}?source=pwa`,
+    // On the shared origin the app starts at <prefix>home, which is INSIDE its scope and is served as it is. Starting at the prefix itself
+    // ("/shop/<slug>/") would be redirected to "/shop/<slug>" (no slash): outside the scope, so the browser leaves the app window.
+    start_url: storefront.dedicated ? "/" : `${storefront.pathPrefix}home?source=pwa`,
     scope: storefront.dedicated ? "/" : storefront.pathPrefix,
     display: "standalone",
     orientation: "portrait",

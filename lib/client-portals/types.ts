@@ -27,6 +27,8 @@ import type { StoreAppearance } from "./appearance";
 
 export interface ClientPortal {
   id: string;
+  /** Made from Apps → Online Store: only the shop and its WhatsApp ordering, not the whole Client Portal. Such portals live under Online Store, not under Client Portals. */
+  storeOnly?: boolean;
   agencyId: string;
   snapshotId: string;
   snapshotVersion: number;
@@ -521,6 +523,10 @@ export interface PortalSettings {
      * createPaymentLink uses them to mint hosted links; they are never part of
      * the public ShopCatalog (locked by shop-isolation.test.ts).
      */
+    /** A UPI / PhonePe / GPay QR code image the buyer scans to pay (Store Studio → Payment). */
+    qrUrl?: string;
+    /** A short note shown with the payment details ("Scan to pay, then send a screenshot on WhatsApp"). */
+    note?: string;
     razorpayKeyId?: string;
     razorpayKeySecret?: string;
     stripePublishableKey?: string;
@@ -731,6 +737,8 @@ export interface PortalNotificationSummary {
 /** Everything the portal card renders — never includes the code itself. */
 export interface PortalCard {
   id: string;
+  /** An Online Store (see ClientPortal.storeOnly). */
+  storeOnly: boolean;
   businessName: string;
   initials: string;
   niche: string;

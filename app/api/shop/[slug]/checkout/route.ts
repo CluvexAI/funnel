@@ -10,7 +10,7 @@ import { shopAvailability } from "@/lib/client-portals/shop";
 import { findPortalBySlug, getPortalsDb, mutatePortalsDb } from "@/lib/client-portals/store";
 
 interface CheckoutBody {
-  items?: { productId: string; qty: number; notes?: string }[];
+  items?: { productId: string; qty: number; notes?: string; amount?: number }[];
   customer?: { name: string; phone: string; whatsapp?: string; email?: string };
   fulfillmentType?: "delivery" | "pickup" | "dine_in";
   paymentMethod?: "cod" | "upi" | "link" | "card";

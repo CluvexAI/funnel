@@ -89,7 +89,7 @@ export interface Transaction {
   refId: string;
   kind: PaymentKind;
   title: string;
-  gateway: GatewayId | "cod";
+  gateway: GatewayId | "cod" | "upi";
   /** Undefined means paid. Manual (COD) orders start as "pending" until the owner marks them paid. */
   status?: "paid" | "pending";
   /** Server-only: the course access token a manual order will unlock once marked paid. */
@@ -278,6 +278,35 @@ export function blankLink(): Omit<PayLink, "id" | "slug" | "createdAt" | "update
 
 export type PublicPayLink = Pick<PayLink, "slug" | "title" | "description" | "amount" | "currency" | "kind" | "successMessage" | "redirectUrl">;
 export const toPublicLink = (l: PayLink): PublicPayLink => ({ slug: l.slug, title: l.title, description: l.description, amount: l.amount, currency: l.currency, kind: l.kind, successMessage: l.successMessage, redirectUrl: l.redirectUrl });
+
+type GatewayChange = GatewayPatchResult["patch"];
+/** Merges a validated patch into settings (in place). Saving new keys switches that gateway on, unless `enabled` says otherwise. */
+export function applyGatewayPatch(s: GatewaySettings, patch: GatewayChange): GatewaySettings {
+  if (patch.razorpay) {
+    const hadKeys = Boolean(s.razorpay.keyId && s.razorpay.keySecret);
+    Object.assign(s.razorpay, patch.razorpay);
+    if (!hadKeys && s.razorpay.keyId && s.razorpay.keySecret && patch.razorpay.enabled === undefined) s.razorpay.enabled = true;
+  }
+  if (patch.stripe) {
+    const hadKeys = Boolean(s.stripe.secretKey);
+    Object.assign(s.stripe, patch.stripe);
+    if (!hadKeys && s.stripe.secretKey && patch.stripe.enabled === undefined) s.stripe.enabled = true;
+  }
+  if (patch.paypal) {
+    const hadKeys = Boolean(s.paypal.clientId && s.paypal.clientSecret);
+    Object.assign(s.paypal, patch.paypal);
+    if (!hadKeys && s.paypal.clientId && s.paypal.clientSecret && patch.paypal.enabled === undefined) s.paypal.enabled = true;
+  }
+  if (patch.cod) Object.assign(s.cod, patch.cod);
+  if (patch.defaultGateway) s.defaultGateway = patch.defaultGateway;
+  return s;
+}
+/** Clears one gateway's keys (in place). */
+export function resetGateway(s: GatewaySettings, g: GatewayId): GatewaySettings {
+  const d = defaultGatewaySettings();
+  if (g === "razorpay") s.razorpay = d.razorpay; else if (g === "paypal") s.paypal = d.paypal; else s.stripe = d.stripe;
+  return s;
+}
 
 export const defaultGatewaySettings = (): GatewaySettings => ({
   razorpay: { keyId: "", keySecret: "", enabled: false },

@@ -2,6 +2,7 @@
 // the PWA and table-QR flows (§10 Orders). The shop can CREATE orders only; it can
 // never read them back (CP-7).
 
+import { pwywPrice } from "./pwyw";
 import { pushAudit } from "./audit";
 import { pushNotification } from "./notifications";
 import { findSettings, uid } from "./store";
@@ -18,7 +19,8 @@ import type {
 export interface PlaceOrderInput {
   portalId: string;
   channel: OrderChannel;
-  items: { productId: string; qty: number; notes?: string }[];
+  /** `amount` is the price the buyer chose for a pay-what-you-want item; ignored for any other item. */
+  items: { productId: string; qty: number; notes?: string; amount?: number }[];
   customer: { name: string; phone: string; whatsapp?: string; email?: string };
   fulfillmentType: FulfillmentType;
   paymentMethod: PaymentMethod;
@@ -41,7 +43,10 @@ export function placeOrder(db: PortalsDb, input: PlaceOrderInput): PlaceOrderRes
     const product = products.find((p) => p.id === line.productId && p.isAvailable);
     if (!product) return { ok: false, error: "An item in the cart is no longer available." };
     const qty = Math.max(1, Math.trunc(line.qty) || 1);
-    items.push({ productId: product.id, name: product.name, qty, price: product.price, notes: line.notes });
+    // An Online Store sells at the fixed price: a pay-what-you-want range saved on a product is ignored there.
+    const priced = db.portals.find((p) => p.id === input.portalId)?.storeOnly === true ? { ok: true as const, price: product.price } : pwywPrice(product.payWhatYouWant, product.price, line.amount, product.name);
+    if (!priced.ok) return { ok: false, error: priced.error };
+    items.push({ productId: product.id, name: product.name, qty, price: priced.price, notes: line.notes });
   }
   if (items.length === 0) return { ok: false, error: "The cart is empty." };
 

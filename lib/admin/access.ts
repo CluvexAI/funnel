@@ -8,7 +8,7 @@ export const TOOLS = [
   { key: "lead-magnets", label: "Lead Magnets" }, { key: "pipeline", label: "Pipeline CRM" }, { key: "inbox", label: "Inbox" },
   { key: "contacts", label: "Contacts" }, { key: "client-portals", label: "Client Portals" }, { key: "courses", label: "Courses" },
   { key: "webinars", label: "Webinars" }, { key: "link-in-bio", label: "Link in Bio" }, { key: "calendar", label: "Calendar" },
-  { key: "digital-products", label: "Digital Products" }, { key: "ai-audit", label: "AI Audit" }, { key: "lead-finder", label: "Lead Finder" },
+  { key: "digital-products", label: "Digital Products" }, { key: "online-store", label: "Online Store" }, { key: "ai-audit", label: "AI Audit" }, { key: "lead-finder", label: "Lead Finder" },
   { key: "ai-ads", label: "AI Ads" }, { key: "analytics", label: "Analytics" }, { key: "tasks", label: "Tasks" },
   { key: "automation", label: "Automation" }, { key: "sales", label: "Record Sale and Sales Pipeline" }, { key: "settings", label: "Settings, payments and phone keys" },
 ] as const;
@@ -33,7 +33,7 @@ interface Db { version: 1; presets: { trial: Preset; active: Preset }; records: 
 const allOn = (): Record<string, boolean> => Object.fromEntries(TOOL_KEYS.map((k) => [k, true]));
 /** The daily limits that used to live in code are the Trial preset's default quotas, so nothing changes for anyone. */
 export const DEFAULT_PRESETS = (): Db["presets"] => ({
-  trial: { tools: allOn(), quotas: [{ tool: "lead-finder", limit: 100, period: "day" }, { tool: "ai-audit", limit: 10, period: "day" }, { tool: "ai-audit-deep", limit: 3, period: "day" }, { tool: "client-portals", limit: 5, period: "total" }], startingCredits: 100, mayTopUp: true },
+  trial: { tools: allOn(), quotas: [{ tool: "lead-finder", limit: 100, period: "day" }, { tool: "ai-audit", limit: 10, period: "day" }, { tool: "ai-audit-deep", limit: 3, period: "day" }, { tool: "client-portals", limit: 5, period: "total" }, { tool: "link-in-bio", limit: 3, period: "total" }, { tool: "online-store", limit: 1, period: "total" }], startingCredits: 100, mayTopUp: true },
   active: { tools: allOn(), quotas: [{ tool: "lead-finder", limit: 100, period: "day" }, { tool: "ai-audit", limit: 10, period: "day" }, { tool: "ai-audit-deep", limit: 3, period: "day" }], startingCredits: 500, mayTopUp: true },
 });
 
@@ -116,13 +116,13 @@ export const listRecords = (): Record<string, AccessRecord> => load().records;
 
 const PAGE_TOOLS: [string, string][] = [
   ["/lead-magnets", "lead-magnets"], ["/pipeline", "pipeline"], ["/inbox", "inbox"], ["/contacts", "contacts"], ["/client-portals", "client-portals"],
-  ["/courses", "courses"], ["/webinars", "webinars"], ["/link-in-bio", "link-in-bio"], ["/calendar", "calendar"], ["/digital-products", "digital-products"],
+  ["/courses", "courses"], ["/webinars", "webinars"], ["/link-in-bio", "link-in-bio"], ["/calendar", "calendar"], ["/digital-products", "digital-products"], ["/online-store", "online-store"],
   ["/ai-audit", "ai-audit"], ["/lead-finder", "lead-finder"], ["/ai-ads", "ai-ads"], ["/analytics", "analytics"], ["/tasks", "tasks"],
   ["/automation", "automation"], ["/record-sale", "sales"], ["/sales-pipeline", "sales"], ["/settings", "settings"],
 ];
 const API_TOOLS: [string, string][] = [
   ["/api/crm", "pipeline"], ["/api/client-portals", "client-portals"], ["/api/snapshots", "client-portals"], ["/api/courses", "courses"], ["/api/webinars", "webinars"],
-  ["/api/booking", "calendar"], ["/api/link-in-bio", "link-in-bio"], ["/api/ai-audit", "ai-audit"], ["/api/lead-finder", "lead-finder"], ["/api/digital-products", "digital-products"],
+  ["/api/booking", "calendar"], ["/api/online-store", "online-store"], ["/api/link-in-bio", "link-in-bio"], ["/api/ai-audit", "ai-audit"], ["/api/lead-finder", "lead-finder"], ["/api/digital-products", "digital-products"],
   ["/api/facebook", "ai-ads"], ["/api/google", "ai-ads"], ["/api/voice-keys", "settings"], ["/api/twilio", "settings"], ["/api/settings", "settings"],
   ["/api/sync/funnels", "lead-magnets"], ["/api/sync/builder-docs", "lead-magnets"], ["/api/sync/builder-installs", "lead-magnets"], ["/api/sync/magnet-slugs", "lead-magnets"],
   ["/api/sync/ai-ads", "ai-ads"], ["/api/sync/agency-logo", "settings"], ["/api/sync/agency-brand", "settings"],

@@ -3,7 +3,7 @@
 
 import { ambientDoc, collectElsewhere } from "@/lib/workspace-context";
 import {
-  defaultGatewaySettings, newId, slugify,
+  applyGatewayPatch, defaultGatewaySettings, newId, resetGateway, slugify,
   type GatewayId, type GatewaySettings, type PayLink, type Transaction,
 } from "./shared";
 
@@ -52,34 +52,13 @@ export const getGatewaySettings = (): GatewaySettings => read().settings;
 /** Merges a validated patch. Saving new keys switches that gateway on (unless `enabled` says otherwise). */
 export function saveGatewaySettings(patch: { razorpay?: Partial<GatewaySettings["razorpay"]>; stripe?: Partial<GatewaySettings["stripe"]>; paypal?: Partial<GatewaySettings["paypal"]>; cod?: Partial<GatewaySettings["cod"]>; defaultGateway?: GatewayId }): GatewaySettings {
   return mutate((db) => {
-    const s = db.settings;
-    if (patch.razorpay) {
-      const hadKeys = Boolean(s.razorpay.keyId && s.razorpay.keySecret);
-      Object.assign(s.razorpay, patch.razorpay);
-      if (!hadKeys && s.razorpay.keyId && s.razorpay.keySecret && patch.razorpay.enabled === undefined) s.razorpay.enabled = true;
-    }
-    if (patch.stripe) {
-      const hadKeys = Boolean(s.stripe.secretKey);
-      Object.assign(s.stripe, patch.stripe);
-      if (!hadKeys && s.stripe.secretKey && patch.stripe.enabled === undefined) s.stripe.enabled = true;
-    }
-    if (patch.paypal) {
-      const hadKeys = Boolean(s.paypal.clientId && s.paypal.clientSecret);
-      Object.assign(s.paypal, patch.paypal);
-      if (!hadKeys && s.paypal.clientId && s.paypal.clientSecret && patch.paypal.enabled === undefined) s.paypal.enabled = true;
-    }
-    if (patch.cod) Object.assign(s.cod, patch.cod);
-    if (patch.defaultGateway) s.defaultGateway = patch.defaultGateway;
+    const s = applyGatewayPatch(db.settings, patch);
     return { ...s, razorpay: { ...s.razorpay }, stripe: { ...s.stripe }, paypal: { ...s.paypal }, cod: { ...s.cod } };
   });
 }
 
 export function disconnectGateway(g: GatewayId): GatewaySettings {
-  return mutate((db) => {
-    const d = defaultGatewaySettings();
-    if (g === "razorpay") db.settings.razorpay = d.razorpay; else if (g === "paypal") db.settings.paypal = d.paypal; else db.settings.stripe = d.stripe;
-    return db.settings;
-  });
+  return mutate((db) => resetGateway(db.settings, g));
 }
 
 // ─── Pay links ───────────────────────────────────────────────────────────────

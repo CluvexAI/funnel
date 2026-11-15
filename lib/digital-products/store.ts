@@ -6,17 +6,23 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { sessionSecret } from "@/lib/security/secrets";
 import { ambientDoc, collectElsewhere } from "@/lib/workspace-context";
 import { recordTransaction } from "@/lib/payments/store";
+import { applyGatewayPatch, defaultGatewaySettings, resetGateway, type GatewayId, type GatewaySettings } from "@/lib/payments/shared";
 import { newId, slugify } from "../webinars/shared";
 import {
-  blankProduct, isBuyable, sanitizeProductPatch, toHandle,
-  type DeliverableFile, type DigitalOrder, type DigitalProduct, type ProductPatchResult,
+  DEFAULT_STORE_ACCENT, DEFAULT_STORE_TEMPLATE, MAX_STORE_VIEWS, blankProduct, isBuyable, sanitizeProductPatch, sanitizeStorePatch, toHandle,
+  type DeliverableFile, type DigitalOrder, type DigitalProduct, type ProductPatchResult, type PublicUpi, type StoreProfile,
 } from "./shared";
 
-interface Db { version: 1; products: DigitalProduct[]; orders: DigitalOrder[] }
+/** A store as saved: with its own gateway keys, which never leave the server. */
+type StoredStore = StoreProfile & { payments?: GatewaySettings };
+interface Db { version: 1; products: DigitalProduct[]; orders: DigitalOrder[]; stores: StoredStore[] }
+/** What any caller outside this file gets: no keys. */
+const clean = (s: StoredStore | null): StoreProfile | null => { if (!s) return null; const { payments, ...rest } = s; void payments; return rest; };
 
 const io = ambientDoc("digital-products", "DIGITAL_PRODUCTS_STORE_PATH", "digital-products-store.json");
-const emptyDb = (): Db => ({ version: 1, products: [], orders: [] });
+const emptyDb = (): Db => ({ version: 1, products: [], orders: [], stores: [] });
 const MAX_PRODUCTS = 200;
+const MAX_STORES = 20;
 const MAX_ORDERS = 20000;
 const DAY = 86_400_000;
 
@@ -24,7 +30,11 @@ function read(): Db {
   try {
     const raw = io.read() as Partial<Db> | null | undefined;
     if (!raw) return emptyDb();
-    return { version: 1, products: Array.isArray(raw.products) ? raw.products : [], orders: Array.isArray(raw.orders) ? raw.orders : [] };
+    const r = raw as Partial<Db> & { store?: StoredStore | null };
+    // Before there were several stores a workspace had one (`store`): it keeps its address, and products made before stores belong to the first store.
+    const stores: StoredStore[] = Array.isArray(r.stores) ? r.stores : r.store && typeof r.store === "object" ? [{ ...r.store, id: "ds_main" }] : [];
+    const products = (Array.isArray(r.products) ? r.products : []).map((p) => (p.storeId || !stores.length ? p : { ...p, storeId: stores[0].id }));
+    return { version: 1, products, orders: Array.isArray(r.orders) ? r.orders : [], stores };
   } catch { return emptyDb(); }
 }
 
@@ -64,8 +74,10 @@ export function createProduct(input: unknown, now = Date.now()): { ok: true; pro
   if (r.error) return { ok: false, error: r.error };
   return mutate((db) => {
     if (db.products.length >= MAX_PRODUCTS) return { ok: false as const, error: `You can have up to ${MAX_PRODUCTS} products.` };
+    const storeId = typeof (input as { storeId?: unknown } | null)?.storeId === "string" ? (input as { storeId: string }).storeId : "";
+    if (storeId && !db.stores.some((s) => s.id === storeId)) return { ok: false as const, error: "That store doesn't exist." };
     const base = blankProduct();
-    const product: DigitalProduct = { ...base, ...r.patch, id: newId("dp"), slug: "", createdAt: now, updatedAt: now };
+    const product: DigitalProduct = { ...base, ...r.patch, id: newId("dp"), slug: "", ...(storeId ? { storeId } : {}), createdAt: now, updatedAt: now };
     product.slug = uniqueSlug(db, product.seo.handle || product.title);
     product.seo = { ...product.seo, handle: product.slug };
     db.products.push(product);
@@ -129,18 +141,151 @@ export function removeFile(productId: string, fileId: string): string | null {
   });
 }
 
+/** Counts one visitor opening a product (best effort). */
+export function recordProductView(id: string): void {
+  mutate((db) => { const p = db.products.find((x) => x.id === id && x.status === "live"); if (p) p.views = Math.min(MAX_STORE_VIEWS, (p.views ?? 0) + 1); });
+}
+
+/** Paid orders per product, for the "sold" count on the seller's Products tab. */
+export function soldCounts(): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const o of read().orders) if (o.status === "paid") m.set(o.productId, (m.get(o.productId) ?? 0) + 1);
+  return m;
+}
+
+// ─── The online stores (/s/<slug>) ───────────────────────────────────────────
+// A workspace can have several stores, each with its own public address, look and products. An address is unique across all workspaces.
+
+export const listStores = (): StoreProfile[] => copy(read().stores).sort((x, y) => y.createdAt - x.createdAt).map((s) => clean(s)!);
+export const getStoreById = (id: string): StoreProfile | null => clean(copy(read().stores.find((s) => s.id === id) ?? null));
+export const getStoreBySlug = (slug: string): StoreProfile | null => clean(copy(read().stores.find((s) => s.slug === slug) ?? null));
+/** The products a visitor sees in a store: its live ones, newest first. */
+export const storeProducts = (storeId: string): DigitalProduct[] => copy(read().products.filter((p) => p.status === "live" && p.storeId === storeId)).sort((a, b) => b.updatedAt - a.updatedAt);
+
+const takenElsewhere = (): string[] => collectElsewhere(() => read().stores.map((s) => s.slug));
+
+function uniqueStoreSlug(db: Db, base: string): string {
+  const taken = new Set([...db.stores.map((s) => s.slug), ...takenElsewhere()]);
+  const root = toHandle(base) || "store";
+  let slug = root;
+  for (let i = 2; taken.has(slug); i++) slug = `${root}-${i}`;
+  return slug;
+}
+
+export type StoreResult = { ok: true; store: StoreProfile } | { ok: false; error: string; status?: 404 };
+
+/** Creates a store (a name is needed): an unpublished draft with a free address. */
+export function createStore(input: unknown, now = Date.now()): StoreResult {
+  const r = sanitizeStorePatch(input);
+  if (r.error) return { ok: false, error: r.error };
+  if (!r.patch.name) return { ok: false, error: "Give your store a name." };
+  const name = r.patch.name;
+  return mutate((db): StoreResult => {
+    if (db.stores.length >= MAX_STORES) return { ok: false, error: `You can have up to ${MAX_STORES} stores.` };
+    const store: StoredStore = {
+      id: newId("ds"), slug: uniqueStoreSlug(db, r.patch.slug ?? name), name, headline: `${name}'s Store`, tagline: "Digital products made with love. Instant delivery.",
+      logoUrl: r.patch.logoUrl ?? "", font: r.patch.font ?? "poppins", layout: r.patch.layout ?? "grid", accent: r.patch.accent ?? DEFAULT_STORE_ACCENT, template: r.patch.template ?? DEFAULT_STORE_TEMPLATE, published: false, views: 0, createdAt: now, updatedAt: now,
+    };
+    db.stores.push(store);
+    return { ok: true, store: clean(copy(store))! };
+  });
+}
+
+export function updateStore(id: string, input: unknown, now = Date.now()): StoreResult {
+  const r = sanitizeStorePatch(input);
+  if (r.error) return { ok: false, error: r.error };
+  return mutate((db): StoreResult => {
+    const store = db.stores.find((s) => s.id === id);
+    if (!store) return { ok: false, error: "Store not found.", status: 404 };
+    const { slug, ...rest } = r.patch;
+    if (slug && slug !== store.slug) {
+      if (db.stores.some((s) => s.slug === slug) || takenElsewhere().includes(slug)) return { ok: false, error: "That address is already taken." };
+      store.slug = slug;
+    }
+    Object.assign(store, rest, { updatedAt: now });
+    return { ok: true, store: clean(copy(store))! };
+  });
+}
+
+/** Removes the store and its products; returns the stored file names so the caller can delete the objects. Orders stay. */
+export function deleteStore(id: string): string[] | null {
+  return mutate((db) => {
+    const i = db.stores.findIndex((s) => s.id === id);
+    if (i < 0) return null;
+    db.stores.splice(i, 1);
+    const gone = db.products.filter((p) => p.storeId === id);
+    db.products = db.products.filter((p) => p.storeId !== id);
+    return gone.flatMap((p) => p.files.map((f) => f.storedName));
+  });
+}
+
+// ─── Payments of one store ───────────────────────────────────────────────────
+// Every store takes payments with its OWN gateway accounts (Razorpay / Stripe / PayPal): the money goes to the account its seller
+// connects for that store, never to an account-wide one. The keys are saved with the store, are only read on the server, and the
+// browser only ever sees a masked view (see lib/payments/shared.ts viewOf).
+
+/** The payment settings a product's checkout uses: its store's own. A store with no keys yet has nothing switched on, so nobody can pay. */
+export function gatewaySettingsForStore(storeId: string | undefined): GatewaySettings {
+  const st = storeId ? read().stores.find((x) => x.id === storeId) : undefined;
+  return st?.payments ?? defaultGatewaySettings();
+}
+
+/** A store's own settings (defaults until it has any). null = no such store. */
+export function getStorePayments(id: string): { settings: GatewaySettings } | null {
+  const st = read().stores.find((x) => x.id === id);
+  return st ? { settings: copy(st.payments ?? defaultGatewaySettings()) } : null;
+}
+
+/** Saves keys (or disconnects one gateway) for a store. */
+export function saveStorePayments(id: string, change: { patch?: Parameters<typeof applyGatewayPatch>[1]; disconnect?: GatewayId }): { ok: true; settings: GatewaySettings } | { ok: false; error: string; status: 404 } {
+  return mutate((db) => {
+    const st = db.stores.find((x) => x.id === id);
+    if (!st) return { ok: false as const, error: "Store not found.", status: 404 as const };
+    st.payments ??= defaultGatewaySettings();
+    if (change.disconnect) resetGateway(st.payments, change.disconnect); else applyGatewayPatch(st.payments, change.patch ?? {});
+    return { ok: true as const, settings: copy(st.payments) };
+  });
+}
+
+/** How a buyer can pay this product's store by UPI (INR products only), or null. */
+export function upiForStore(storeId: string | undefined): PublicUpi | null {
+  const st = storeId ? read().stores.find((x) => x.id === storeId) : undefined;
+  return st?.upiId ? { id: st.upiId, qrUrl: st.upiQrUrl ?? "", name: st.name } : null;
+}
+
+/** An open UPI order of this buyer for this product, so a second tap on "I've paid" doesn't pile up duplicates. */
+export function findPendingUpi(productId: string, email: string): DigitalOrder | null {
+  const e = email.trim().toLowerCase();
+  return copy(read().orders.find((o) => o.gateway === "upi" && o.status === "pending" && o.productId === productId && o.buyerEmail.toLowerCase() === e) ?? null);
+}
+
+/** The seller rejects a UPI order whose payment never arrived. */
+export function markUpiRejected(orderId: string): DigitalOrder | null {
+  return mutate((db) => {
+    const o = db.orders.find((x) => x.id === orderId);
+    if (!o || o.gateway !== "upi" || o.status !== "pending") return null;
+    o.status = "failed";
+    return copy(o);
+  });
+}
+
+/** Counts one visit to a published public store (best effort). */
+export function recordStoreView(slug: string): void {
+  mutate((db) => { const s = db.stores.find((x) => x.slug === slug && x.published); if (s) s.views = Math.min(MAX_STORE_VIEWS, s.views + 1); });
+}
+
 // ─── Orders ──────────────────────────────────────────────────────────────────
 
 export const listOrders = (): DigitalOrder[] => copy(read().orders).sort((a, b) => b.createdAt - a.createdAt);
 export const getOrder = (id: string): DigitalOrder | null => copy(read().orders.find((o) => o.id === id) ?? null);
 
 /** Starts an order for a buyable product. The amount and currency come from the server's product, never from the request. */
-export function createPendingOrder(product: DigitalProduct, o: { gateway: DigitalOrder["gateway"]; buyerName: string; buyerEmail: string; pageKey: string; providerOrderId?: string }, now = Date.now()): DigitalOrder | null {
+export function createPendingOrder(product: DigitalProduct, o: { gateway: DigitalOrder["gateway"]; buyerName: string; buyerEmail: string; buyerPhone?: string; buyerRef?: string; pageKey: string; providerOrderId?: string }, now = Date.now()): DigitalOrder | null {
   if (!isBuyable(product)) return null;
   return mutate((db) => {
     const order: DigitalOrder = {
       id: newId("dpo"), productId: product.id, titleSnapshot: product.title, amount: product.price, currency: product.currency, gateway: o.gateway,
-      status: "pending", buyerName: o.buyerName, buyerEmail: o.buyerEmail, providerOrderId: o.providerOrderId ?? "", providerPaymentId: "", pageKey: o.pageKey.slice(0, 120),
+      status: "pending", buyerName: o.buyerName, buyerEmail: o.buyerEmail, buyerPhone: o.buyerPhone ?? "", buyerRef: o.buyerRef ?? "", providerOrderId: o.providerOrderId ?? "", providerPaymentId: "", pageKey: o.pageKey.slice(0, 120),
       downloads: {}, expiresAt: now + product.delivery.validDays * DAY, emailSent: false, createdAt: now, paidAt: null,
     };
     db.orders.push(order);

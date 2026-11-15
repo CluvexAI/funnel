@@ -1,6 +1,7 @@
 // Client Portals — owner workspace data + mutations (CP-12, §10). Everything here is
 // reached only through the code gate (/api/p/[slug]/* verifies the owner session).
 
+import { cleanPayNote, safeQrUrl } from "./payment-qr";
 import { imageForProduct, inferProductType } from "./ai-products";
 import { sanitizeAppearance } from "./appearance";
 import { transitionOrder } from "./orders";
@@ -209,7 +210,12 @@ export function applySettingsPatch(settings: PortalSettings, patch: Partial<Port
   if (patch.hours) settings.hours = patch.hours;
   if (patch.delivery) settings.delivery = { ...settings.delivery, ...patch.delivery };
   if (patch.checkout) settings.checkout = sanitizeCheckout(patch.checkout);
-  if (patch.payments) settings.payments = { ...settings.payments, ...patch.payments };
+  if (patch.payments) {
+    const next = { ...settings.payments, ...patch.payments };
+    if (next.qrUrl !== undefined) next.qrUrl = safeQrUrl(next.qrUrl);
+    if (next.note !== undefined) next.note = cleanPayNote(next.note);
+    settings.payments = next;
+  }
   if (patch.notifications) settings.notifications = { ...settings.notifications, ...patch.notifications };
   // Store ordering mode (Sell / Inquiry → Instant Cart / WhatsApp Inquiry).
   if (patch.ordering) settings.ordering = { ...settings.ordering, ...patch.ordering };

@@ -29,6 +29,7 @@ import {
   surpriseLook,
   type StoreAppearance,
 } from "@/lib/client-portals/appearance";
+import { pwywError } from "@/lib/client-portals/pwyw";
 import { patchWorkspace, fetchGoogleReviews, googleReviewsAction, appApkUrl, createShopPaymentLink, type BusinessMatch, type GoogleReviewItem, type GoogleReviewsState, type WorkspaceResponse } from "./api";
 import { AiContentAgentModal, type AiContentResult } from "./ai-content-modal";
 import { MobileAppPanel } from "./mobile-app-panel";
@@ -88,6 +89,8 @@ export type AccordionKey =
   | "checkout"
   | "payment"
   | "insights"
+  | "reviews"
+  | "seo"
   | "domain"
   | "ai";
 
@@ -159,11 +162,16 @@ export function StoreStudio({
   workspace,
   onBack,
   onChanged,
+  variant = "portal",
 }: {
   workspace: Workspace;
   onBack: () => void;
   onChanged: (next: Workspace | null) => void;
+  /** "store" = an Online Store: eight sections (Storefront, Products, Sell / Inquiry, Appearance, Marketing, Google Reviews, Checkout, SEO). */
+  variant?: "portal" | "store";
 }) {
+  const isStore = variant === "store";
+  const [savedFlash, setSavedFlash] = useState(false);
   const [openSection, setOpenSection] = useState<AccordionKey>("storefront");
   const [busy, setBusy] = useState(false);
 
@@ -325,6 +333,9 @@ export function StoreStudio({
   // Payment state (Store Studio → Payment): methods + gateway setup.
   const [upiEnabled, setUpiEnabled] = useState(workspace.settings?.payments.upi ?? true);
   const [upiId, setUpiId] = useState(workspace.settings?.payments.upiId || "");
+  const [qrUrl, setQrUrl] = useState(workspace.settings?.payments.qrUrl || "");
+  const [payNote, setPayNote] = useState(workspace.settings?.payments.note || "");
+  const [qrUploading, setQrUploading] = useState(false);
   const [cardEnabled, setCardEnabled] = useState(workspace.settings?.payments.card ?? false);
   const [payLinksEnabled, setPayLinksEnabled] = useState(
     workspace.settings?.payments.links ?? true,
@@ -634,6 +645,23 @@ export function StoreStudio({
     }
   }
 
+  // Payment QR code (Payment): staged locally, saved with Publish / Save Changes.
+  async function handleQrUpload(file: File | undefined) {
+    if (!file) return;
+    setQrUploading(true);
+    try {
+      const result = await uploadMedia("image", file);
+      if (result.ok) {
+        setQrUrl(result.url);
+        toast("QR code uploaded. Save to keep it.", "success");
+      } else {
+        toast(result.error, "error");
+      }
+    } finally {
+      setQrUploading(false);
+    }
+  }
+
   // Cover image upload (Storefront ▸ Profile) — the banner behind the store name.
   async function handleCoverUpload(file: File | undefined) {
     if (!file) return;
@@ -809,6 +837,11 @@ export function StoreStudio({
   async function submitProductForm() {
     if (!formName.trim() || !formPrice) {
       toast("Product name and price are required.", "warn");
+      return;
+    }
+    const pwywBad = pwywError({ enabled: formPayWhatYouWant, min: Number(formPwYWMin) || 0, max: Number(formPwYWMax) || 0 });
+    if (pwywBad) {
+      toast(pwywBad, "warn");
       return;
     }
 
@@ -1032,6 +1065,8 @@ export function StoreStudio({
             cod: codEnabled,
             upi: upiEnabled,
             upiId,
+            qrUrl,
+            note: payNote,
             links: payLinksEnabled,
             card: cardEnabled,
             gateway: payGateway,
@@ -1099,7 +1134,7 @@ export function StoreStudio({
           slug: nextSlug,
         });
         toast("Link name updated — reloading the studio at the new link…", "success");
-        window.location.assign(`/p/${nextSlug}`);
+        window.location.assign(isStore ? `/online-store/${nextSlug}` : `/p/${nextSlug}`);
         return;
       }
 
@@ -1119,6 +1154,8 @@ export function StoreStudio({
           : "Store design and settings saved successfully!",
         "success",
       );
+      setSavedFlash(true);
+      window.setTimeout(() => setSavedFlash(false), 4000);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Save failed", "error");
     } finally {
@@ -1560,7 +1597,7 @@ export function StoreStudio({
       look: lookInfo?.look,
       contact: { phone, address, city },
       delivery: { fee: Number(deliveryFee) || 0 },
-      payments: { cod: codEnabled, upi: upiEnabled, upiId, links: payLinksEnabled, card: cardEnabled, gateway: payGateway },
+      payments: { cod: codEnabled, upi: upiEnabled, upiId, qrUrl, note: payNote, links: payLinksEnabled, card: cardEnabled, gateway: payGateway },
       ordering: { mode: sellMode, whatsappOneTap: whatsappOrderEnabled },
       about: { story: aboutStory, highlights: contentHighlights, coverImageUrl, coverFallbackUrl: defaultCoverUrl({ category: workspace.portal.category, niche: workspace.portal.niche }), videoUrl },
       inquiry: {
@@ -1593,7 +1630,7 @@ export function StoreStudio({
     };
   }, [
     products, categories, businessName, tagline, lookInfo, appearance.accent, previewTemplate.primary, canvas.css, canvas.mode, phone, address, city,
-    deliveryFee, codEnabled, upiEnabled, upiId, payLinksEnabled, cardEnabled, payGateway, sellMode, whatsappOrderEnabled,
+    deliveryFee, codEnabled, upiEnabled, upiId, qrUrl, payNote, payLinksEnabled, cardEnabled, payGateway, sellMode, whatsappOrderEnabled,
     aboutStory, contentHighlights, coverImageUrl, videoUrl, openForOrders,
     inqButtonLabel, inqFormTitle, inqFormSubtitle, inqSubmitLabel, inqSuccessMessage, inqFields,
   ]);
@@ -1677,6 +1714,371 @@ export function StoreStudio({
     canvas.mode === "light" ? "#FFFFFF" : "#111318",
   );
 
+  // Pay what you want: why the range can't be saved yet ("" when it can, or when it is switched off).
+  const pwywProblem = pwywError({ enabled: formPayWhatYouWant, min: Number(formPwYWMin) || 0, max: Number(formPwYWMax) || 0 });
+
+  // Pieces shown in different sections for a portal and a store: built once, placed below.
+  const paymentsBody = (
+    <>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+              <label style={labelStyle}>PAYMENT METHODS</label>
+
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <div>
+                  <div style={{ fontSize: "0.75rem", color: "#E2E8F0" }}>UPI (GPay / PhonePe / Paytm)</div>
+                  <div style={{ fontSize: "0.66rem", color: "#94A3B8" }}>Instant bank payments via your UPI ID</div>
+                </div>
+                <ToggleSwitch checked={upiEnabled} onChange={setUpiEnabled} />
+              </div>
+              {upiEnabled && (
+                <div>
+                  <label style={labelStyle}>UPI ID</label>
+                  <input
+                    value={upiId}
+                    onChange={(e) => setUpiId(e.target.value)}
+                    style={inputStyle}
+                    placeholder="yourstore@upi"
+                  />
+                </div>
+              )}
+
+              {/* Payment QR code and note: shared with the buyer after they place an order (and in the WhatsApp message) */}
+              <div>
+                <label style={labelStyle}>PAYMENT QR CODE</label>
+                <div style={{ fontSize: "0.66rem", color: "#94A3B8", lineHeight: 1.45, margin: "0 0 0.45rem" }}>
+                  Upload your UPI / PhonePe / GPay QR. Customers scan it to pay when they order.
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.7rem" }}>
+                  {qrUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={qrUrl} alt="Payment QR code" style={{ width: 84, height: 84, objectFit: "contain", background: "#FFFFFF", borderRadius: 10, padding: 4 }} />
+                  ) : null}
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "0.5rem 0.9rem", borderRadius: 10, border: "1px solid rgba(129,140,248,0.5)", background: "rgba(99,102,241,0.12)", color: "#C7D2FE", fontSize: "0.78rem", fontWeight: 700, cursor: "pointer" }}>
+                    {qrUploading ? "Uploading…" : qrUrl ? "Change QR" : "⬆ Upload QR"}
+                    <input type="file" accept={IMAGE_ACCEPT} hidden onChange={(e) => { void handleQrUpload(e.target.files?.[0]); e.target.value = ""; }} />
+                  </label>
+                  {qrUrl ? (
+                    <button type="button" onClick={() => setQrUrl("")} style={{ background: "none", border: "none", color: "#FCA5A5", fontSize: "0.74rem", cursor: "pointer" }}>Remove</button>
+                  ) : null}
+                </div>
+              </div>
+              <div>
+                <label style={labelStyle}>PAYMENT NOTE</label>
+                <textarea
+                  rows={2}
+                  maxLength={200}
+                  value={payNote}
+                  onChange={(e) => setPayNote(e.target.value)}
+                  style={{ ...inputStyle, resize: "vertical" }}
+                  placeholder="Scan to pay, then send a screenshot on WhatsApp to confirm"
+                />
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <div>
+                  <div style={{ fontSize: "0.75rem", color: "#E2E8F0" }}>Card / Netbanking</div>
+                  <div style={{ fontSize: "0.66rem", color: "#94A3B8" }}>Accept cards through your payment gateway</div>
+                </div>
+                <ToggleSwitch checked={cardEnabled} onChange={setCardEnabled} />
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <div>
+                  <div style={{ fontSize: "0.75rem", color: "#E2E8F0" }}>WhatsApp payment link</div>
+                  <div style={{ fontSize: "0.66rem", color: "#94A3B8" }}>Share a payment link with the order on WhatsApp</div>
+                </div>
+                <ToggleSwitch checked={payLinksEnabled} onChange={setPayLinksEnabled} />
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <div>
+                  <div style={{ fontSize: "0.75rem", color: "#E2E8F0" }}>Cash On Delivery (COD)</div>
+                  <div style={{ fontSize: "0.66rem", color: "#94A3B8" }}>Collect cash when the order is delivered</div>
+                </div>
+                <ToggleSwitch checked={codEnabled} onChange={setCodEnabled} />
+              </div>
+
+              <label style={{ ...labelStyle, marginTop: 8 }}>PAYMENT GATEWAY</label>
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                {(
+                  [
+                    { key: "none", label: "None (UPI only)" },
+                    { key: "razorpay", label: "Razorpay" },
+                    { key: "stripe", label: "💳 Stripe" },
+                  ] as { key: "none" | "razorpay" | "stripe"; label: string }[]
+                ).map((g) => (
+                  <button
+                    key={g.key}
+                    type="button"
+                    onClick={() => setPayGateway(g.key)}
+                    style={{
+                      flex: 1,
+                      padding: "0.55rem 0.4rem",
+                      borderRadius: 8,
+                      fontSize: "0.72rem",
+                      fontWeight: 600,
+                      background:
+                        payGateway === g.key ? "rgba(37,99,235,0.2)" : "rgba(255,255,255,0.03)",
+                      border:
+                        payGateway === g.key
+                          ? "1px solid #3B82F6"
+                          : "1px solid rgba(255,255,255,0.08)",
+                      color: payGateway === g.key ? "#60A5FA" : "#94A3B8",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+
+              {payGateway === "razorpay" && (
+                <div>
+                  <label style={labelStyle}>RAZORPAY KEY ID</label>
+                  <input
+                    value={razorpayKeyId}
+                    onChange={(e) => setRazorpayKeyId(e.target.value)}
+                    style={inputStyle}
+                    placeholder="rzp_live_xxxxxxxxxxxx"
+                  />
+                  <label style={{ ...labelStyle, marginTop: 8 }}>RAZORPAY KEY SECRET</label>
+                  <input
+                    type="password"
+                    value={razorpayKeySecret}
+                    onChange={(e) => setRazorpayKeySecret(e.target.value)}
+                    style={inputStyle}
+                    placeholder="••••••••••••"
+                  />
+                </div>
+              )}
+
+              {payGateway === "stripe" && (
+                <div>
+                  <label style={labelStyle}>STRIPE PUBLISHABLE KEY</label>
+                  <input
+                    value={stripePublishableKey}
+                    onChange={(e) => setStripePublishableKey(e.target.value)}
+                    style={inputStyle}
+                    placeholder="pk_live_xxxxxxxxxxxx"
+                  />
+                  <label style={{ ...labelStyle, marginTop: 8 }}>STRIPE SECRET KEY</label>
+                  <input
+                    type="password"
+                    value={stripeSecretKey}
+                    onChange={(e) => setStripeSecretKey(e.target.value)}
+                    style={inputStyle}
+                    placeholder="••••••••••••"
+                  />
+                </div>
+              )}
+
+              <div style={{ fontSize: "0.66rem", color: "#94A3B8", lineHeight: 1.5 }}>
+                With a gateway configured, checkout creates a hosted payment link (Card / Netbanking).
+                Without one, a UPI payment link is generated from your UPI ID and shared on WhatsApp.
+                Keys are stored per store and never exposed on the shop.
+              </div>
+            </div>
+    </>
+  );
+  const reviewsBody = (
+    <>
+              <span style={labelStyle}>GOOGLE REVIEWS</span>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                }}
+              >
+                <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#FFFFFF" }}>
+                  Show Google Reviews Badge
+                </span>
+                <ToggleSwitch
+                  checked={googleReviewsEnabled}
+                  onChange={setGoogleReviewsEnabled}
+                />
+              </div>
+
+              {/* ── Google Business Profile connection ─────────────────────── */}
+              {/* Connect once: the badge reads your live listing and shows only
+                  its 5-star reviews. Google has no API to post reviews — the
+                  "Write a review" button opens Google's own review dialog. */}
+              <div
+                style={{
+                  background: "rgba(255,255,255,0.04)",
+                  border: `1px solid ${gbState?.connected ? "rgba(52,211,153,0.35)" : "rgba(255,255,255,0.08)"}`,
+                  borderRadius: 12,
+                  padding: "0.75rem",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.55rem",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontSize: "0.95rem", fontWeight: 800, color: "#4285F4" }}>G</span>
+                  <span style={{ fontSize: "0.76rem", fontWeight: 600, color: "#FFFFFF" }}>
+                    Google Business Profile
+                  </span>
+                  <span
+                    style={{
+                      marginLeft: "auto",
+                      fontSize: "0.62rem",
+                      fontWeight: 700,
+                      color: gbState?.connected ? "#34D399" : "#94A3B8",
+                    }}
+                  >
+                    {gbState?.connected ? "● CONNECTED" : "○ NOT CONNECTED"}
+                  </span>
+                </div>
+
+                {gbState?.connected && gbState.business ? (
+                  <>
+                    <div style={{ fontSize: "0.7rem", color: "#CBD5E1", lineHeight: 1.45 }}>
+                      {gbState.business.name}
+                      {gbState.business.address ? (
+                        <span style={{ color: "#94A3B8" }}> · {gbState.business.address}</span>
+                      ) : null}
+                    </div>
+                    <div style={{ fontSize: "0.64rem", color: "#94A3B8", lineHeight: 1.45 }}>
+                      {gbLoading
+                        ? "Loading 5-star reviews from Google…"
+                        : `Showing ${(gbState.reviews ?? []).length} of ${(gbState.totalFetched ?? 0)} Google reviews — only 5-star are posted automatically.`}
+                      {gbState.error ? (
+                        <span style={{ color: "#F87171" }}> {gbState.error}</span>
+                      ) : null}
+                    </div>
+                    <div style={{ display: "flex", gap: "0.5rem" }}>
+                      <button
+                        type="button"
+                        onClick={() => setGbDialogOpen(true)}
+                        style={{
+                          flex: 1,
+                          background: "rgba(255,255,255,0.08)",
+                          color: "#FFFFFF",
+                          border: "none",
+                          borderRadius: 8,
+                          padding: "0.45rem",
+                          fontSize: "0.7rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Change listing
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const res = await googleReviewsAction(workspace.portal.slug, { action: "disconnect" });
+                            setGbState(null);
+                            toast(res.message || "Disconnected.", "success");
+                          } catch (e) {
+                            toast(e instanceof Error ? e.message : "Disconnect failed", "error");
+                          }
+                        }}
+                        style={{
+                          background: "rgba(239,68,68,0.15)",
+                          color: "#F87171",
+                          border: "none",
+                          borderRadius: 8,
+                          padding: "0.45rem",
+                          fontSize: "0.7rem",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Disconnect
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div style={{ fontSize: "0.66rem", color: "#94A3B8", lineHeight: 1.45 }}>
+                      Connect your listing to pull real Google reviews and show only the
+                      5-star ones on your store.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setGbDialogOpen(true)}
+                      style={{
+                        background: "#4285F4",
+                        color: "#FFFFFF",
+                        border: "none",
+                        borderRadius: 8,
+                        padding: "0.5rem",
+                        fontSize: "0.72rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Connect Google Business Profile
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* Manual rating/count — only for stores without a live connection. */}
+              {!gbState?.connected && (
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+                  <div>
+                    <label style={labelStyle}>RATING</label>
+                    <input
+                      value={ratingScore}
+                      onChange={(e) => setRatingScore(e.target.value)}
+                      style={inputStyle}
+                    />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>REVIEW COUNT</label>
+                    <input
+                      value={reviewCount}
+                      onChange={(e) => setReviewCount(e.target.value)}
+                      style={inputStyle}
+                    />
+                  </div>
+                </div>
+              )}
+
+    </>
+  );
+  const seoBody = (
+    <>
+              {/* ── Insights ▸ SEO ──────────────────────────────────────────── */}
+              <div
+                style={{
+                  background: "rgba(255,255,255,0.03)",
+                  border: "1px solid rgba(255,255,255,0.07)",
+                  borderRadius: 12,
+                  padding: "0.75rem",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.75rem",
+                }}
+              >
+              <span style={labelStyle}>SEO</span>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+              <div>
+                <label style={labelStyle}>PAGE TITLE</label>
+                <input
+                  value={seoTitle}
+                  onChange={(e) => setSeoTitle(e.target.value)}
+                  style={inputStyle}
+                />
+              </div>
+              <div>
+                <label style={labelStyle}>META DESCRIPTION</label>
+                <textarea
+                  rows={2}
+                  value={seoDescription}
+                  onChange={(e) => setSeoDescription(e.target.value)}
+                  style={{ ...inputStyle, resize: "vertical" }}
+                />
+              </div>
+            </div>
+              </div>
+    </>
+  );
+
   return (
     <div
       style={{
@@ -1734,7 +2136,27 @@ export function StoreStudio({
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+        {isStore ? (
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+            <a
+              href={workspace.links.shopUrl}
+              target="_blank"
+              rel="noreferrer"
+              style={{ background: "rgba(245,158,11,0.08)", color: "#FBBF24", border: "1px solid rgba(245,158,11,0.45)", borderRadius: 8, padding: "0.45rem 0.9rem", fontSize: "0.76rem", fontWeight: 700, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}
+            >
+              ↗ View Store
+            </a>
+            <button
+              type="button"
+              disabled={busy || savedFlash}
+              onClick={saveAll}
+              style={{ background: savedFlash ? "rgba(99,102,241,0.22)" : "#6D5BF6", color: savedFlash ? "#A5B4FC" : "#FFFFFF", border: "none", borderRadius: 8, padding: "0.45rem 1.1rem", fontSize: "0.78rem", fontWeight: 700, cursor: busy || savedFlash ? "default" : "pointer", boxShadow: savedFlash ? "none" : "0 2px 8px rgba(109,91,246,0.35)" }}
+            >
+              {busy ? "Saving…" : savedFlash ? "✓ Saved" : "💾 Save Changes"}
+            </button>
+          </div>
+        ) : null}
+        <div style={{ display: isStore ? "none" : "flex", alignItems: "center", gap: "0.75rem" }}>
           <a
             href={workspace.links.shopUrl}
             target="_blank"
@@ -1801,7 +2223,7 @@ export function StoreStudio({
           {/* ── Storefront — Brand, store info, hero, catalogue, status, contact, policies ── */}
           <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
             {/* Panel header */}
-            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0.25rem 0.25rem 0.5rem" }}>
+            <div style={{ display: isStore ? "none" : "flex", alignItems: "center", gap: 10, padding: "0.25rem 0.25rem 0.5rem" }}>
               <div
                 style={{
                   width: 36,
@@ -2900,54 +3322,69 @@ export function StoreStudio({
                         </div>
                       </div>
 
-                      {/* Pay what you want */}
+                      {/* Tap to Order (Sell) in an Online Store has one fixed price, so there is no price range there. */}
+                      {!(isStore && sellMode === "instant") ? (
+                        <>
+                      {/* Pay what you want: the buyer picks a price from the minimum to the maximum */}
                       <div
                         style={{
                           background: "rgba(16,185,129,0.08)",
                           border: "1px solid rgba(16,185,129,0.25)",
-                          borderRadius: 10,
-                          padding: "0.65rem 0.75rem",
+                          borderRadius: 12,
+                          padding: "0.75rem 0.85rem",
                           display: "flex",
                           flexDirection: "column",
-                          gap: "0.55rem",
+                          gap: "0.7rem",
                         }}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                           <div>
-                            <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#FFFFFF" }}>
+                            <div style={{ fontSize: "0.82rem", fontWeight: 800, color: "#FFFFFF" }}>
                               Pay what you want
                             </div>
-                            <div style={{ fontSize: "0.63rem", color: "#94A3B8", marginTop: 2, lineHeight: 1.4 }}>
-                              Let customers pay their own price in a range.
+                            <div style={{ fontSize: "0.66rem", color: "#94A3B8", marginTop: 2, lineHeight: 1.4 }}>
+                              Let buyers choose their own price in a range
                             </div>
                           </div>
                           <ToggleSwitch checked={formPayWhatYouWant} onChange={setFormPayWhatYouWant} />
                         </div>
                         {formPayWhatYouWant ? (
-                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.55rem" }}>
-                            <div>
-                              <label style={labelStyle}>MIN (₹)</label>
-                              <input
-                                inputMode="numeric"
-                                value={formPwYWMin}
-                                onChange={(e) => setFormPwYWMin(e.target.value.replace(/\D/g, ""))}
-                                style={inputStyle}
-                                placeholder="1999"
-                              />
+                          <>
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.55rem" }}>
+                              <div>
+                                <label style={labelStyle}>MINIMUM (₹)</label>
+                                <input
+                                  inputMode="numeric"
+                                  value={formPwYWMin}
+                                  onChange={(e) => setFormPwYWMin(e.target.value.replace(/\D/g, ""))}
+                                  style={inputStyle}
+                                  placeholder="199"
+                                />
+                              </div>
+                              <div>
+                                <label style={labelStyle}>MAXIMUM (₹)</label>
+                                <input
+                                  inputMode="numeric"
+                                  value={formPwYWMax}
+                                  onChange={(e) => setFormPwYWMax(e.target.value.replace(/\D/g, ""))}
+                                  style={inputStyle}
+                                  placeholder="999"
+                                />
+                              </div>
                             </div>
-                            <div>
-                              <label style={labelStyle}>MAX (₹)</label>
-                              <input
-                                inputMode="numeric"
-                                value={formPwYWMax}
-                                onChange={(e) => setFormPwYWMax(e.target.value.replace(/\D/g, ""))}
-                                style={inputStyle}
-                                placeholder="24999"
-                              />
-                            </div>
-                          </div>
+                            {pwywProblem ? (
+                              <div role="alert" style={{ fontSize: "0.68rem", color: "#FCA5A5", lineHeight: 1.5 }}>{pwywProblem}</div>
+                            ) : (
+                              <div style={{ fontSize: "0.68rem", color: "#94A3B8", lineHeight: 1.5 }}>
+                                Buyers pay any amount between the minimum and maximum. Your shop shows the range instead of the price and asks for an amount before an order.
+                              </div>
+                            )}
+                          </>
                         ) : null}
                       </div>
+
+                        </>
+                      ) : null}
 
                       {/* CATEGORY */}
                       <div>
@@ -3244,8 +3681,16 @@ export function StoreStudio({
                   })}
                 </div>
 
+                {/* A store's customers always fill in the checkout form (delivery or pick-up details) and the order then goes to your WhatsApp
+                    with the payment link, so the one-tap shortcut (which would skip the form) is not offered. */}
+                {sellMode === "instant" && isStore ? (
+                  <div style={{ fontSize: "0.68rem", color: "#94A3B8", lineHeight: 1.55, padding: "0.1rem 0.25rem" }}>
+                    Tap to Order opens a checkout form: customers choose delivery or store pick-up and confirm their name, phone, address or pick-up time and notes. Their order is then sent to your WhatsApp with the payment link.
+                  </div>
+                ) : null}
+
                 {/* WhatsApp One-Tap Order applies to Sell (checkout) orders. */}
-                {sellMode === "instant" ? (
+                {sellMode === "instant" && !isStore ? (
                   <div
                     style={{
                       display: "flex",
@@ -3270,6 +3715,9 @@ export function StoreStudio({
                 ) : null}
               </StoreSection>
 
+              {/* Sell uses fixed prices with cart and checkout: there is no enquiry form to design. The enquiry form and its fields are for Inquiry mode. */}
+              {sellMode === "inquiry" ? (
+                <>
               {/* ── Inquiry form text ──────────────────────────────────────── */}
               <StoreSection title="Inquiry form text" icon={<span>✉️</span>}>
                 <div>
@@ -3477,6 +3925,12 @@ export function StoreStudio({
                   ))}
                 </div>
               </StoreSection>
+                </>
+              ) : (
+                <div style={{ fontSize: "0.68rem", color: "#94A3B8", lineHeight: 1.55, padding: "0 0.25rem" }}>
+                  Sell uses fixed prices: customers add products to the cart and check out. There is no enquiry form. Choose <strong style={{ color: "#E2E8F0" }}>Inquiry</strong> above to design one.
+                </div>
+              )}
             </div>
           </AccordionItem>
 
@@ -3699,6 +4153,18 @@ export function StoreStudio({
             </div>
           </AccordionItem>
 
+          {/* A store lists Google Reviews before Checkout. */}
+          {isStore ? (
+            <AccordionItem
+              title="Google Reviews"
+              icon={<StarOutlineIcon />}
+              isOpen={openSection === "reviews"}
+              onClick={() => toggle("reviews")}
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>{reviewsBody}</div>
+            </AccordionItem>
+          ) : null}
+
           {/* 6. Checkout */}
           <AccordionItem
             title="Checkout"
@@ -3716,144 +4182,35 @@ export function StoreStudio({
               payOnDelivery={codEnabled}
               onPayOnDelivery={setCodEnabled}
             />
+            {isStore ? <div style={{ marginTop: "0.9rem" }}>{paymentsBody}</div> : null}
           </AccordionItem>
 
-          {/* 7. Payments (UPI / Card / Razorpay / Stripe) */}
+          {/* 7. Payments (UPI / Card / Razorpay / Stripe). A store has these inside Checkout. */}
+          {!isStore ? (
           <AccordionItem
             title="Payments"
             icon={<PaymentIcon />}
             isOpen={openSection === "payment"}
             onClick={() => toggle("payment")}
           >
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-              <label style={labelStyle}>PAYMENT METHODS</label>
-
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <div>
-                  <div style={{ fontSize: "0.75rem", color: "#E2E8F0" }}>UPI (GPay / PhonePe / Paytm)</div>
-                  <div style={{ fontSize: "0.66rem", color: "#94A3B8" }}>Instant bank payments via your UPI ID</div>
-                </div>
-                <ToggleSwitch checked={upiEnabled} onChange={setUpiEnabled} />
-              </div>
-              {upiEnabled && (
-                <div>
-                  <label style={labelStyle}>UPI ID</label>
-                  <input
-                    value={upiId}
-                    onChange={(e) => setUpiId(e.target.value)}
-                    style={inputStyle}
-                    placeholder="yourstore@upi"
-                  />
-                </div>
-              )}
-
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <div>
-                  <div style={{ fontSize: "0.75rem", color: "#E2E8F0" }}>Card / Netbanking</div>
-                  <div style={{ fontSize: "0.66rem", color: "#94A3B8" }}>Accept cards through your payment gateway</div>
-                </div>
-                <ToggleSwitch checked={cardEnabled} onChange={setCardEnabled} />
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <div>
-                  <div style={{ fontSize: "0.75rem", color: "#E2E8F0" }}>WhatsApp payment link</div>
-                  <div style={{ fontSize: "0.66rem", color: "#94A3B8" }}>Share a payment link with the order on WhatsApp</div>
-                </div>
-                <ToggleSwitch checked={payLinksEnabled} onChange={setPayLinksEnabled} />
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <div>
-                  <div style={{ fontSize: "0.75rem", color: "#E2E8F0" }}>Cash On Delivery (COD)</div>
-                  <div style={{ fontSize: "0.66rem", color: "#94A3B8" }}>Collect cash when the order is delivered</div>
-                </div>
-                <ToggleSwitch checked={codEnabled} onChange={setCodEnabled} />
-              </div>
-
-              <label style={{ ...labelStyle, marginTop: 8 }}>PAYMENT GATEWAY</label>
-              <div style={{ display: "flex", gap: "0.5rem" }}>
-                {(
-                  [
-                    { key: "none", label: "None (UPI only)" },
-                    { key: "razorpay", label: "Razorpay" },
-                    { key: "stripe", label: "💳 Stripe" },
-                  ] as { key: "none" | "razorpay" | "stripe"; label: string }[]
-                ).map((g) => (
-                  <button
-                    key={g.key}
-                    type="button"
-                    onClick={() => setPayGateway(g.key)}
-                    style={{
-                      flex: 1,
-                      padding: "0.55rem 0.4rem",
-                      borderRadius: 8,
-                      fontSize: "0.72rem",
-                      fontWeight: 600,
-                      background:
-                        payGateway === g.key ? "rgba(37,99,235,0.2)" : "rgba(255,255,255,0.03)",
-                      border:
-                        payGateway === g.key
-                          ? "1px solid #3B82F6"
-                          : "1px solid rgba(255,255,255,0.08)",
-                      color: payGateway === g.key ? "#60A5FA" : "#94A3B8",
-                      cursor: "pointer",
-                    }}
-                  >
-                    {g.label}
-                  </button>
-                ))}
-              </div>
-
-              {payGateway === "razorpay" && (
-                <div>
-                  <label style={labelStyle}>RAZORPAY KEY ID</label>
-                  <input
-                    value={razorpayKeyId}
-                    onChange={(e) => setRazorpayKeyId(e.target.value)}
-                    style={inputStyle}
-                    placeholder="rzp_live_xxxxxxxxxxxx"
-                  />
-                  <label style={{ ...labelStyle, marginTop: 8 }}>RAZORPAY KEY SECRET</label>
-                  <input
-                    type="password"
-                    value={razorpayKeySecret}
-                    onChange={(e) => setRazorpayKeySecret(e.target.value)}
-                    style={inputStyle}
-                    placeholder="••••••••••••"
-                  />
-                </div>
-              )}
-
-              {payGateway === "stripe" && (
-                <div>
-                  <label style={labelStyle}>STRIPE PUBLISHABLE KEY</label>
-                  <input
-                    value={stripePublishableKey}
-                    onChange={(e) => setStripePublishableKey(e.target.value)}
-                    style={inputStyle}
-                    placeholder="pk_live_xxxxxxxxxxxx"
-                  />
-                  <label style={{ ...labelStyle, marginTop: 8 }}>STRIPE SECRET KEY</label>
-                  <input
-                    type="password"
-                    value={stripeSecretKey}
-                    onChange={(e) => setStripeSecretKey(e.target.value)}
-                    style={inputStyle}
-                    placeholder="••••••••••••"
-                  />
-                </div>
-              )}
-
-              <div style={{ fontSize: "0.66rem", color: "#94A3B8", lineHeight: 1.5 }}>
-                With a gateway configured, checkout creates a hosted payment link (Card / Netbanking).
-                Without one, a UPI payment link is generated from your UPI ID and shared on WhatsApp.
-                Keys are stored per store and never exposed on the shop.
-              </div>
-            </div>
+            {paymentsBody}
           </AccordionItem>
+          ) : null}
 
-          {/* 8. Insights — Google Reviews, SEO & Domain */}
+          {/* 8. Google Reviews, SEO, Domain, AI Tools. A store has Google Reviews and SEO as their own sections. */}
+          {isStore ? (
+            <>
+              <AccordionItem
+                title="SEO"
+                icon={<SearchOutlineIcon />}
+                isOpen={openSection === "seo"}
+                onClick={() => toggle("seo")}
+              >
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>{seoBody}</div>
+              </AccordionItem>
+            </>
+          ) : (
+            <>
           <AccordionItem
             title="Insights"
             icon={<InsightsIcon />}
@@ -3861,196 +4218,8 @@ export function StoreStudio({
             onClick={() => toggle("insights")}
           >
             <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-              <span style={labelStyle}>GOOGLE REVIEWS</span>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                }}
-              >
-                <span style={{ fontSize: "0.78rem", fontWeight: 600, color: "#FFFFFF" }}>
-                  Show Google Reviews Badge
-                </span>
-                <ToggleSwitch
-                  checked={googleReviewsEnabled}
-                  onChange={setGoogleReviewsEnabled}
-                />
-              </div>
-
-              {/* ── Google Business Profile connection ─────────────────────── */}
-              {/* Connect once: the badge reads your live listing and shows only
-                  its 5-star reviews. Google has no API to post reviews — the
-                  "Write a review" button opens Google's own review dialog. */}
-              <div
-                style={{
-                  background: "rgba(255,255,255,0.04)",
-                  border: `1px solid ${gbState?.connected ? "rgba(52,211,153,0.35)" : "rgba(255,255,255,0.08)"}`,
-                  borderRadius: 12,
-                  padding: "0.75rem",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.55rem",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ fontSize: "0.95rem", fontWeight: 800, color: "#4285F4" }}>G</span>
-                  <span style={{ fontSize: "0.76rem", fontWeight: 600, color: "#FFFFFF" }}>
-                    Google Business Profile
-                  </span>
-                  <span
-                    style={{
-                      marginLeft: "auto",
-                      fontSize: "0.62rem",
-                      fontWeight: 700,
-                      color: gbState?.connected ? "#34D399" : "#94A3B8",
-                    }}
-                  >
-                    {gbState?.connected ? "● CONNECTED" : "○ NOT CONNECTED"}
-                  </span>
-                </div>
-
-                {gbState?.connected && gbState.business ? (
-                  <>
-                    <div style={{ fontSize: "0.7rem", color: "#CBD5E1", lineHeight: 1.45 }}>
-                      {gbState.business.name}
-                      {gbState.business.address ? (
-                        <span style={{ color: "#94A3B8" }}> · {gbState.business.address}</span>
-                      ) : null}
-                    </div>
-                    <div style={{ fontSize: "0.64rem", color: "#94A3B8", lineHeight: 1.45 }}>
-                      {gbLoading
-                        ? "Loading 5-star reviews from Google…"
-                        : `Showing ${(gbState.reviews ?? []).length} of ${(gbState.totalFetched ?? 0)} Google reviews — only 5-star are posted automatically.`}
-                      {gbState.error ? (
-                        <span style={{ color: "#F87171" }}> {gbState.error}</span>
-                      ) : null}
-                    </div>
-                    <div style={{ display: "flex", gap: "0.5rem" }}>
-                      <button
-                        type="button"
-                        onClick={() => setGbDialogOpen(true)}
-                        style={{
-                          flex: 1,
-                          background: "rgba(255,255,255,0.08)",
-                          color: "#FFFFFF",
-                          border: "none",
-                          borderRadius: 8,
-                          padding: "0.45rem",
-                          fontSize: "0.7rem",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
-                      >
-                        Change listing
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            const res = await googleReviewsAction(workspace.portal.slug, { action: "disconnect" });
-                            setGbState(null);
-                            toast(res.message || "Disconnected.", "success");
-                          } catch (e) {
-                            toast(e instanceof Error ? e.message : "Disconnect failed", "error");
-                          }
-                        }}
-                        style={{
-                          background: "rgba(239,68,68,0.15)",
-                          color: "#F87171",
-                          border: "none",
-                          borderRadius: 8,
-                          padding: "0.45rem",
-                          fontSize: "0.7rem",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
-                      >
-                        Disconnect
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div style={{ fontSize: "0.66rem", color: "#94A3B8", lineHeight: 1.45 }}>
-                      Connect your listing to pull real Google reviews and show only the
-                      5-star ones on your store.
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setGbDialogOpen(true)}
-                      style={{
-                        background: "#4285F4",
-                        color: "#FFFFFF",
-                        border: "none",
-                        borderRadius: 8,
-                        padding: "0.5rem",
-                        fontSize: "0.72rem",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      Connect Google Business Profile
-                    </button>
-                  </>
-                )}
-              </div>
-
-              {/* Manual rating/count — only for stores without a live connection. */}
-              {!gbState?.connected && (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-                  <div>
-                    <label style={labelStyle}>RATING</label>
-                    <input
-                      value={ratingScore}
-                      onChange={(e) => setRatingScore(e.target.value)}
-                      style={inputStyle}
-                    />
-                  </div>
-                  <div>
-                    <label style={labelStyle}>REVIEW COUNT</label>
-                    <input
-                      value={reviewCount}
-                      onChange={(e) => setReviewCount(e.target.value)}
-                      style={inputStyle}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* ── Insights ▸ SEO ──────────────────────────────────────────── */}
-              <div
-                style={{
-                  background: "rgba(255,255,255,0.03)",
-                  border: "1px solid rgba(255,255,255,0.07)",
-                  borderRadius: 12,
-                  padding: "0.75rem",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.75rem",
-                }}
-              >
-              <span style={labelStyle}>SEO</span>
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-              <div>
-                <label style={labelStyle}>PAGE TITLE</label>
-                <input
-                  value={seoTitle}
-                  onChange={(e) => setSeoTitle(e.target.value)}
-                  style={inputStyle}
-                />
-              </div>
-              <div>
-                <label style={labelStyle}>META DESCRIPTION</label>
-                <textarea
-                  rows={2}
-                  value={seoDescription}
-                  onChange={(e) => setSeoDescription(e.target.value)}
-                  style={{ ...inputStyle, resize: "vertical" }}
-                />
-              </div>
-            </div>
-              </div>
+              {reviewsBody}
+              {seoBody}
             </div>
           </AccordionItem>
 
@@ -4095,6 +4264,8 @@ export function StoreStudio({
             </div>
             <MobileAppPanel slug={workspace.portal.slug} businessName={businessName} />
           </AccordionItem>
+            </>
+          )}
         </div>
 
         {/* ── Right Live Store Preview Mockup (Matching Image 1) ─────────────── */}
@@ -5777,6 +5948,23 @@ function InsightsIcon() {
       <path d="M7 15v-4" />
       <path d="M12 15V9" />
       <path d="M17 15v-7" />
+    </svg>
+  );
+}
+
+function StarOutlineIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.9L12 17.8 5.8 21.1 7 14.2 2 9.3l6.9-1L12 2z" />
+    </svg>
+  );
+}
+
+function SearchOutlineIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="11" cy="11" r="7" />
+      <path d="M21 21l-4.3-4.3" />
     </svg>
   );
 }

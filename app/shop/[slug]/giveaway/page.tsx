@@ -124,7 +124,7 @@ function Inner() {
               {joined.consolation.mode === "code" && joined.consolation.code ? <> — use code <b style={{ fontFamily: "monospace", background: "#fff", padding: "0.1rem 0.4rem", borderRadius: 6 }}>{joined.consolation.code}</b></> : " — applied automatically at the store"}
             </div>
           </div>
-          <a href={`/shop/${slug}`} style={{ display: "inline-block", marginTop: 16, color: ORANGE, fontWeight: 800, textDecoration: "none" }}>Visit {info.businessName} →</a>
+          <a href={`/shop/${slug}/home`} style={{ display: "inline-block", marginTop: 16, color: ORANGE, fontWeight: 800, textDecoration: "none" }}>Visit {info.businessName} →</a>
         </div>
       </Shell>
     );

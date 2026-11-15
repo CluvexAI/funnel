@@ -23,6 +23,7 @@ import { mutatePortalsDb } from "@/lib/client-portals/store";
 import { patchPortal } from "@/lib/client-portals/creation";
 import type { InquiryStatus, OrderStatus, PortalSettings } from "@/lib/client-portals/types";
 import { guardOwner } from "@/lib/client-portals/guard";
+import { pwywError } from "@/lib/client-portals/pwyw";
 
 export async function GET(
   request: NextRequest,
@@ -92,6 +93,8 @@ export async function PATCH(
           removeCatalogItem(db, portal.id, payload.productId, "product");
           message = "Item removed.";
         } else if (payload.product) {
+          const bad = pwywError(payload.product.payWhatYouWant);
+          if (bad) { failed = true; message = bad; break; }
           upsertProduct(db, portal.id, payload.product);
           message = "Item saved.";
         }

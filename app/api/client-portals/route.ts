@@ -60,7 +60,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   // The admin's limit on how many client portals this reseller may own in total.
   {
     const aid = await currentAgencyId();
-    const owned = getPortalsDb().portals.filter((p) => p.agencyId === aid && p.status !== "deleted").length;
+    const owned = getPortalsDb().portals.filter((p) => p.agencyId === aid && p.status !== "deleted" && !p.storeOnly).length; // Online Stores have their own limit
     const q = checkTotalCount((await currentActor()).kind === "reseller" ? aid : null, "client-portals", owned);
     if (!q.ok) return jsonError(quotaMessage(q), "quota", 429);
   }

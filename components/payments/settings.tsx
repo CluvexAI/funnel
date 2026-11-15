@@ -19,19 +19,23 @@ const hint: React.CSSProperties = { fontSize: "0.72rem", color: "var(--text-mute
 
 // ─── Integrations: gateway connections ───────────────────────────────────────
 
-export function GatewayConnections() {
+/**
+ * `base` is the API the keys are saved to: the account's (default) or one digital store's own. `showCod` hides the manual method where
+ * it isn't supported; `intro` replaces the account-level explanation; `onChange` runs after every successful save.
+ */
+export function GatewayConnections({ base = "/api/settings/payments", showCod = true, intro, onChange }: { base?: string; showCod?: boolean; intro?: string; onChange?: () => void } = {}) {
   const [view, setView] = useState<GatewayView | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    const r = await fetchJson("/api/settings/payments");
+    const r = await fetchJson(base);
     if (r.ok) setView(r.d.settings); else setError("Couldn't load payment settings.");
-  }, []);
+  }, [base]);
   useEffect(() => { void load(); }, [load]);
 
   const save = async (body: Record<string, unknown>) => {
-    const r = await fetchJson("/api/settings/payments", { method: "PUT", body: JSON.stringify(body) });
-    if (r.ok) setView(r.d.settings);
+    const r = await fetchJson(base, { method: "PUT", body: JSON.stringify(body) });
+    if (r.ok) { setView(r.d.settings); onChange?.(); }
     return r;
   };
 
@@ -43,21 +47,21 @@ export function GatewayConnections() {
     <div className="animate-fade-up" style={{ display: "grid", gap: "1rem", maxWidth: 760 }}>
       <div>
         <h2 style={{ fontSize: "0.9375rem", fontWeight: 700, margin: 0 }}>Payment Gateways</h2>
-        <p style={{ ...hint, marginTop: 4 }}>Connect Razorpay, Stripe and/or PayPal once, or accept manual payments (COD). Your gateways collect payments made on your landing pages, straight into your own account. Your membership and client-portal subscriptions are paid to the platform, not through these accounts.</p>
+        <p style={{ ...hint, marginTop: 4 }}>{intro ?? "Connect Razorpay, Stripe and/or PayPal once, or accept manual payments (COD). Your gateways collect payments made on your landing pages, straight into your own account. Your membership and client-portal subscriptions are paid to the platform, not through these accounts."}</p>
       </div>
       <GatewayCard
         id="razorpay" title="Razorpay" icon="₹" blurb="UPI, cards, netbanking and wallets — best for India (INR)."
         view={view.razorpay}
         fields={[{ key: "keyId", label: "Key ID", placeholder: "rzp_live_XXXXXXXXXXXX", value: view.razorpay.keyId, secret: false }, { key: "keySecret", label: "Key Secret", placeholder: "Paste your key secret", value: "", secret: true }]}
         help="Razorpay Dashboard → Account & Settings → API Keys → Generate key. Use rzp_test_ keys to try it without real money."
-        save={save}
+        save={save} testUrl={`${base}/test`}
       />
       <GatewayCard
         id="stripe" title="Stripe" icon="S" blurb="Cards and international payments in USD, EUR, GBP, INR and more."
         view={view.stripe}
         fields={[{ key: "secretKey", label: "Secret key", placeholder: "sk_live_… or sk_test_…", value: "", secret: true }, { key: "publishableKey", label: "Publishable key (optional)", placeholder: "pk_live_… or pk_test_…", value: view.stripe.publishableKey, secret: false }]}
         help="Stripe Dashboard → Developers → API keys. Use sk_test_ keys to try it without real money."
-        save={save}
+        save={save} testUrl={`${base}/test`}
       />
       <GatewayCard
         id="paypal" title="PayPal" icon="🅿️" blurb="PayPal balance, cards and bank accounts — buyers worldwide (USD, EUR, GBP… PayPal doesn't support INR for most accounts)."
@@ -68,9 +72,9 @@ export function GatewayConnections() {
           { key: "mode", label: "Mode", placeholder: "", value: view.paypal.mode, secret: false, options: [{ value: "sandbox", label: "Sandbox (testing, no real money)" }, { value: "live", label: "Live (real payments)" }] },
         ]}
         help="developer.paypal.com → Apps & Credentials → create an app (pick Sandbox or Live) and copy its Client ID and Secret. Make sure the mode here matches the app."
-        save={save}
+        save={save} testUrl={`${base}/test`}
       />
-      <CodCard view={view.cod} save={save} />
+      {showCod ? <CodCard view={view.cod} save={save} /> : null}
       {online.length > 1 && (
         <div className="card" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <div style={{ flex: 1, minWidth: 200 }}><b style={{ fontSize: "0.85rem" }}>Default gateway</b><p style={hint}>Used when a payment doesn&apos;t force one. Customers can still choose when several are on.</p></div>
@@ -87,7 +91,8 @@ export function GatewayConnections() {
 
 type Field = { key: string; label: string; placeholder: string; value: string; secret: boolean; options?: { value: string; label: string }[] };
 
-function GatewayCard({ id, title, icon, blurb, view, fields, help, save }: {
+function GatewayCard({ id, title, icon, blurb, view, fields, help, save, testUrl }: {
+  testUrl: string;
   id: GatewayId; title: string; icon: string; blurb: string;
   view: GatewayView["razorpay"] | GatewayView["stripe"] | GatewayView["paypal"]; fields: Field[]; help: string;
   save: (body: Record<string, unknown>) => Promise<{ ok: boolean; d: Record<string, any> }>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -105,7 +110,7 @@ function GatewayCard({ id, title, icon, blurb, view, fields, help, save }: {
     const r = await save({ [id]: body });
     if (!r.ok) { setMsg({ ok: false, text: r.d.error ?? "Couldn't save." }); setBusy(false); return; }
     setVals((v) => ({ ...v, [secretField.key]: "" }));
-    const t = await fetchJson("/api/settings/payments/test", { method: "POST", body: JSON.stringify({ gateway: id }) });
+    const t = await fetchJson(testUrl, { method: "POST", body: JSON.stringify({ gateway: id }) });
     setMsg({ ok: Boolean(t.d.ok), text: t.d.ok ? `${t.d.message} ${t.d.mode ? `(${t.d.mode === "live" ? "live mode" : "test mode"})` : ""}` : String(t.d.message ?? "Test failed.") });
     if (t.d.ok) setOpen(false);
     setBusy(false);

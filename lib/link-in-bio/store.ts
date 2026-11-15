@@ -4,6 +4,7 @@
 
 import { randomBytes } from "node:crypto";
 import { ambientDoc, collectElsewhere, currentWorkspace } from "@/lib/workspace-context";
+import { checkTotalCount, quotaMessage, totalLimit } from "@/lib/workspace-quota";
 import { syncHost } from "./hosts";
 import {
   BLOCK_TYPES, LEGACY_THEME_TEMPLATE, LEAF_TYPES, cleanSectionWidth, clampColumns, flattenBlocks, visibleBlocks, LOGO_DEFAULT, MAX_BIO, MAX_BLOCKS, MAX_TEXT, clampLogoSize, linksToBlocks, parseVideoUrl, safeAccent, safeAvatarUrl, safeImageUrl, safeLinkUrl, safeVideoFileUrl, slugify,
@@ -15,7 +16,7 @@ export { safeAvatarUrl, safeImageUrl, safeLinkUrl, slugify };
 export type { BioBlock, BioLink, BioPage };
 
 const RESERVED = new Set(["api", "admin", "login", "new", "edit", "index"]);
-const MAX_PAGES = 50;
+const MAX_PAGES = 50; // a safety cap; the real limit is the admin's Link in Bio quota (Trial preset: 3, Active: none)
 
 interface Db { version: 1; pages: BioPage[] }
 const io = ambientDoc("link-in-bio", "LINK_IN_BIO_STORE_PATH", "link-in-bio-store.json");
@@ -207,8 +208,13 @@ function applyInput(db: Db, page: BioPage, input: PageInput): { ok: true } | { o
   return { ok: true };
 }
 
-export function createPage(input: PageInput, now = Date.now()): { ok: true; page: BioPage } | { ok: false; error: string } {
+/** How many pages this workspace may have (null = unlimited). Set by the admin per Trial / Active preset or per reseller. */
+export const pageLimit = (): number | null => totalLimit(currentWorkspace(), "link-in-bio");
+
+export function createPage(input: PageInput, now = Date.now()): { ok: true; page: BioPage } | { ok: false; error: string; code?: "quota" } {
   const db = load();
+  const q = checkTotalCount(currentWorkspace(), "link-in-bio", db.pages.length);
+  if (!q.ok) return { ok: false, error: quotaMessage(q), code: "quota" };
   if (db.pages.length >= MAX_PAGES) return { ok: false, error: `You can have up to ${MAX_PAGES} pages.` };
   const name = str(input.name, 80);
   const page: BioPage = {

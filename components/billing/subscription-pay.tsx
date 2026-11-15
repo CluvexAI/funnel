@@ -10,6 +10,8 @@ import { useCallback, useEffect, useState } from "react";
 
 interface Quote {
   ok: boolean; error?: string; label: string; amountMinor: number; currency: string; termMonths: number;
+  baseMinor?: number; gstMinor?: number;
+  offer?: { offerId: string; slug: string; credits: number; accessDays: number; baseMinor: number; gstMinor: number };
   gateways: { id: "razorpay" | "stripe" | "paypal"; label: string }[];
   manual: { upiId: string; name: string; bank: string } | null;
   orders: { id: string; status: string; method: string; amountMinor: number; createdAt: number; paidAt: number | null }[];
@@ -30,8 +32,31 @@ const loadRazorpay = (): Promise<boolean> =>
 const inr = (minor: number) => `₹${(minor / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const box: React.CSSProperties = { border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.85rem 1rem" };
 
-export function SubscriptionPay({ purpose, portalId, returnTo, onPaid, title, hideIfUnavailable }: { purpose: "reseller" | "portal"; portalId?: string; returnTo: "reselling" | "trial-ended" | "portals"; onPaid?: () => void; title?: string; hideIfUnavailable?: boolean }) {
+export function SubscriptionPay({
+  purpose,
+  portalId,
+  returnTo,
+  onPaid,
+  title,
+  hideIfUnavailable,
+  offerSlug,
+  buttonLabel,
+  style,
+  hideHeader,
+}: {
+  purpose: "reseller" | "portal";
+  portalId?: string;
+  returnTo?: "reselling" | "trial-ended" | "portals" | "offer";
+  onPaid?: () => void;
+  title?: string;
+  hideIfUnavailable?: boolean;
+  offerSlug?: string;
+  buttonLabel?: string;
+  style?: React.CSSProperties;
+  hideHeader?: boolean;
+}) {
   const url = purpose === "reseller" ? "/api/billing/reseller-subscription" : "/api/billing/portal-subscription";
+  const effectiveReturnTo = returnTo ?? (offerSlug ? "offer" : "reselling");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -40,8 +65,15 @@ export function SubscriptionPay({ purpose, portalId, returnTo, onPaid, title, hi
   const [showManual, setShowManual] = useState(false);
 
   const post = useCallback(
-    (body: object) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, ...(portalId ? { portalId } : {}) }) }).then((r) => r.json()).catch(() => null) as Promise<Record<string, any> | null>, // eslint-disable-line @typescript-eslint/no-explicit-any
-    [url, portalId],
+    (body: object) =>
+      fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...body, ...(portalId ? { portalId } : {}), ...(offerSlug ? { offerSlug } : {}) }),
+      })
+        .then((r) => r.json())
+        .catch(() => null) as Promise<Record<string, any> | null>, // eslint-disable-line @typescript-eslint/no-explicit-any
+    [url, portalId, offerSlug],
   );
   const load = useCallback(async () => {
     const q = (await post({ action: "quote" })) as Quote | null;
@@ -67,7 +99,7 @@ export function SubscriptionPay({ purpose, portalId, returnTo, onPaid, title, hi
 
   const start = async (gateway: string) => {
     setError(""); setNotice(""); setBusy(true);
-    const o = await post({ action: "order", gateway, returnTo });
+    const o = await post({ action: "order", gateway, returnTo: effectiveReturnTo });
     if (!o?.ok) { setBusy(false); setError(o?.error ?? "Couldn't start the payment."); return; }
     const c = o.checkout as { gateway: string; url?: string; keyId?: string; orderId?: string; amount?: number; currency?: string; label?: string };
     if (c.url) { window.location.href = c.url; return; }
@@ -101,11 +133,21 @@ export function SubscriptionPay({ purpose, portalId, returnTo, onPaid, title, hi
   const waiting = quote?.orders.filter((o) => o.status === "pending_review") ?? [];
 
   return (
-    <section style={{ ...box, display: "grid", gap: "0.7rem" }} aria-label={title ?? "Pay your subscription"}>
-      {quote ? (
+    <section style={{ ...box, ...style, display: "grid", gap: "0.7rem" }} aria-label={title ?? "Pay your subscription"}>
+      {!hideHeader && quote ? (
         <div>
           <b style={{ fontSize: "0.95rem" }}>{title ?? quote.label}</b>
-          <div style={{ fontSize: "1.5rem", fontWeight: 800, marginTop: 4 }}>{inr(quote.amountMinor)} <span style={{ fontSize: "0.78rem", fontWeight: 500, color: "var(--text-muted)" }}>for {quote.termMonths} month{quote.termMonths === 1 ? "" : "s"}</span></div>
+          <div style={{ fontSize: "1.5rem", fontWeight: 800, marginTop: 4 }}>
+            {inr(quote.amountMinor)}{" "}
+            <span style={{ fontSize: "0.78rem", fontWeight: 500, color: "var(--text-muted)" }}>
+              for {quote.termMonths} month{quote.termMonths === 1 ? "" : "s"}
+            </span>
+          </div>
+          {quote.gstMinor ? (
+            <p style={{ fontSize: "0.78rem", color: "var(--text-secondary, #94a3b8)", margin: "0.2rem 0 0" }}>
+              Base: {inr(quote.baseMinor ?? (quote.amountMinor - quote.gstMinor))} + 18% GST ({inr(quote.gstMinor)}) = <b>{inr(quote.amountMinor)}</b>
+            </p>
+          ) : null}
           <p style={{ fontSize: "0.74rem", color: "var(--text-muted)", margin: "0.3rem 0 0" }}>Paid to the platform, not to your own payment accounts.</p>
         </div>
       ) : null}
@@ -113,7 +155,7 @@ export function SubscriptionPay({ purpose, portalId, returnTo, onPaid, title, hi
       {error ? <div role="alert" style={{ color: "var(--red-400)", fontSize: "0.82rem" }}>⚠ {error}</div> : null}
       {quote && quote.gateways.length > 0 ? (
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-          {quote.gateways.map((g, i) => <button key={g.id} className={i === 0 ? "btn-primary" : "btn-secondary"} disabled={busy} onClick={() => void start(g.id)}>{busy ? "Please wait…" : `Pay ${inr(quote.amountMinor)} · ${g.label}`}</button>)}
+          {quote.gateways.map((g, i) => <button key={g.id} className={i === 0 ? "btn-primary" : "btn-secondary"} disabled={busy} onClick={() => void start(g.id)}>{busy ? "Please wait…" : buttonLabel ?? `Pay ${inr(quote.amountMinor)} · ${g.label}`}</button>)}
         </div>
       ) : quote && !quote.manual ? <p style={{ fontSize: "0.82rem", color: "var(--text-muted)", margin: 0 }}>Online payment isn&apos;t set up yet. Ask your admin.</p> : null}
       {quote?.manual ? (

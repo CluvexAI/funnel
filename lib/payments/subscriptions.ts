@@ -21,6 +21,9 @@ import { runInWorkspace } from "@/lib/workspace-context";
 import { capturePaypalOrder, createPaypalOrder, createRazorpayOrder, createStripeSession, fetchRazorpayOrder, paypalMatches, retrieveStripeSession, verifyRazorpaySignature } from "./gateways";
 import { getMembershipPricing, getPlatformGateways } from "./platform";
 import { pickGateway, toMinor, type GatewayId } from "./shared";
+import { adjust } from "@/lib/credits/store";
+import { getOfferBySlug } from "@/lib/offers/store";
+import { checkOfferEligibility } from "@/lib/offers/eligibility";
 
 export type SubscriptionPurpose = "reseller_subscription" | "portal_subscription";
 export type SubscriptionStatus = "created" | "pending_review" | "paid" | "cancelled";
@@ -51,6 +54,20 @@ export interface SubscriptionOrder {
   appliedAt?: number;
   applyError?: string;
   note?: string;
+  /** Frozen details for a dynamic time-boxed offer claim */
+  offer?: {
+    offerId: string;
+    slug: string;
+    version: number;
+    baseMinor: number;
+    gstMinor: number;
+    credits: number;
+    accessDays: number;
+  };
+  applied?: {
+    access: boolean;
+    credits: boolean;
+  };
 }
 
 interface Db { version: 1; orders: Record<string, SubscriptionOrder> }
@@ -78,7 +95,19 @@ export const findByProvider = (providerOrderId: string): SubscriptionOrder | nul
 export const listOrders = (limit = 300): SubscriptionOrder[] => Object.values(load().orders).sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
 
 /** What a caller sees of their own order. Provider ids stay on the server. */
-export const publicOrder = (o: SubscriptionOrder) => ({ id: o.id, purpose: o.purpose, label: o.label, amountMinor: o.amountMinor, currency: o.currency, status: o.status, method: o.method, gateway: o.gateway, createdAt: o.createdAt, paidAt: o.paidAt ?? null });
+export const publicOrder = (o: SubscriptionOrder) => ({
+  id: o.id,
+  purpose: o.purpose,
+  label: o.label,
+  amountMinor: o.amountMinor,
+  currency: o.currency,
+  status: o.status,
+  method: o.method,
+  gateway: o.gateway,
+  createdAt: o.createdAt,
+  paidAt: o.paidAt ?? null,
+  offer: o.offer ? { slug: o.offer.slug, baseMinor: o.offer.baseMinor, gstMinor: o.offer.gstMinor, credits: o.offer.credits, accessDays: o.offer.accessDays } : undefined,
+});
 
 const newId = (): string => `sub_${randomBytes(8).toString("hex")}`;
 const DAY = 86_400_000;
@@ -86,19 +115,71 @@ const DAY = 86_400_000;
 // ─── Quote: the price comes from the server only ─────────────────────────────
 
 export type Quote =
-  | { ok: true; purpose: SubscriptionPurpose; subjectId: string; label: string; amountMinor: number; currency: "INR"; termMonths: number }
+  | {
+      ok: true;
+      purpose: SubscriptionPurpose;
+      subjectId: string;
+      label: string;
+      amountMinor: number;
+      currency: "INR";
+      termMonths: number;
+      baseMinor?: number;
+      gstMinor?: number;
+      offerSlug?: string;
+      offer?: {
+        offerId: string;
+        slug: string;
+        version: number;
+        baseMinor: number;
+        gstMinor: number;
+        credits: number;
+        accessDays: number;
+      };
+    }
   | { ok: false; error: string; status: number };
 
 /**
  * What would it cost to pay for this subject? `ws` is the caller's own workspace (their reseller id): a membership can only be paid for
  * the caller's own account, and a portal only if it belongs to their workspace.
  */
-export function quoteSubscription(purpose: SubscriptionPurpose, subjectId: string, ws: string, now = Date.now()): Quote {
+export function quoteSubscription(purpose: SubscriptionPurpose, subjectId: string, ws: string, now = Date.now(), offerSlug?: string): Quote {
   if (purpose === "reseller_subscription") {
     if (subjectId !== ws) return { ok: false, error: "You can only pay for your own membership.", status: 403 };
     const acc = getAccount(ws);
     if (!acc || ws === "rs-root") return { ok: false, error: "This account has no membership to pay for.", status: 400 };
     if (acc.accountState === "suspended") return { ok: false, error: "This account is suspended. Contact the platform admin.", status: 403 };
+
+    if (offerSlug) {
+      const offer = getOfferBySlug(offerSlug);
+      if (!offer) return { ok: false, error: "Offer not found.", status: 404 };
+      const elig = checkOfferEligibility(offer, ws, now);
+      if (!elig.eligible) return { ok: false, error: elig.reason ?? "You are not eligible for this offer.", status: 403 };
+      const baseMinor = Math.round(offer.pricing.basePriceInr * 100);
+      const gstMinor = Math.round(baseMinor * (offer.pricing.gstPercent / 100));
+      const amountMinor = baseMinor + gstMinor;
+      return {
+        ok: true,
+        purpose,
+        subjectId,
+        label: offer.content.headline ? `${offer.name}: ${offer.content.headline}` : `Reseller Offer (${offer.name})`,
+        amountMinor,
+        currency: "INR",
+        termMonths: Math.max(1, Math.round(offer.pricing.accessDays / 30)),
+        baseMinor,
+        gstMinor,
+        offerSlug: offer.slug,
+        offer: {
+          offerId: offer.id,
+          slug: offer.slug,
+          version: offer.version,
+          baseMinor,
+          gstMinor,
+          credits: offer.pricing.creditsGrant,
+          accessDays: offer.pricing.accessDays,
+        },
+      };
+    }
+
     const price = getMembershipPricing();
     if (price.amountInr == null) return { ok: false, error: "Membership payment isn't open yet. Ask your admin to set the membership price.", status: 503 };
     return { ok: true, purpose, subjectId, label: `Reseller membership (${price.termMonths} month${price.termMonths === 1 ? "" : "s"})`, amountMinor: toMinor(price.amountInr), currency: "INR", termMonths: price.termMonths };
@@ -133,9 +214,9 @@ export type OrderResult =
   | { ok: false; error: string; status: number };
 
 /** Starts an online payment on the platform's account. The gateway is chosen by the server (the caller may only prefer one of the available ones). */
-export async function createSubscriptionOrder(input: { purpose: SubscriptionPurpose; subjectId: string; ws: string; preferred?: string; origin: string; returnPath: string; now?: number }): Promise<OrderResult> {
+export async function createSubscriptionOrder(input: { purpose: SubscriptionPurpose; subjectId: string; ws: string; preferred?: string; origin: string; returnPath: string; offerSlug?: string; now?: number }): Promise<OrderResult> {
   const now = input.now ?? Date.now();
-  const q = quoteSubscription(input.purpose, input.subjectId, input.ws, now);
+  const q = quoteSubscription(input.purpose, input.subjectId, input.ws, now, input.offerSlug);
   if (!q.ok) return q;
   if (throttled(now)) return { ok: false, error: "Too many attempts. Wait a minute and try again.", status: 429 };
   const gateways = getPlatformGateways();
@@ -143,8 +224,24 @@ export async function createSubscriptionOrder(input: { purpose: SubscriptionPurp
   if (!gw) return { ok: false, error: "Online payment isn't set up yet. Pay by UPI or bank transfer instead.", status: 503 };
 
   const id = newId();
-  const base: SubscriptionOrder = { id, purpose: q.purpose, subjectId: q.subjectId, workspace: input.ws, label: q.label, amountMinor: q.amountMinor, currency: "INR", termMonths: q.termMonths, method: "gateway", gateway: gw, status: "created", providerOrderId: "", providerPaymentId: "", createdAt: now };
-  const notes = { purpose: q.purpose, subjectId: q.subjectId, workspace: input.ws, orderId: id };
+  const base: SubscriptionOrder = {
+    id,
+    purpose: q.purpose,
+    subjectId: q.subjectId,
+    workspace: input.ws,
+    label: q.label,
+    amountMinor: q.amountMinor,
+    currency: "INR",
+    termMonths: q.termMonths,
+    method: "gateway",
+    gateway: gw,
+    status: "created",
+    providerOrderId: "",
+    providerPaymentId: "",
+    createdAt: now,
+    ...(q.offer ? { offer: q.offer, applied: { access: false, credits: false } } : {}),
+  };
+  const notes = { purpose: q.purpose, subjectId: q.subjectId, workspace: input.ws, orderId: id, ...(q.offerSlug ? { offerSlug: q.offerSlug } : {}) };
   const back = (extra: string) => `${input.origin}${input.returnPath}${input.returnPath.includes("?") ? "&" : "?"}${extra}`;
 
   if (gw === "razorpay") {
@@ -171,9 +268,9 @@ export async function createSubscriptionOrder(input: { purpose: SubscriptionPurp
 }
 
 /** Pay by UPI / bank transfer when no online gateway is set up (or the buyer prefers it): an admin checks the reference and marks it paid. */
-export function requestManualSubscription(input: { purpose: SubscriptionPurpose; subjectId: string; ws: string; reference: string; now?: number }): { ok: true; order: SubscriptionOrder } | { ok: false; error: string; status: number } {
+export function requestManualSubscription(input: { purpose: SubscriptionPurpose; subjectId: string; ws: string; reference: string; offerSlug?: string; now?: number }): { ok: true; order: SubscriptionOrder } | { ok: false; error: string; status: number } {
   const now = input.now ?? Date.now();
-  const q = quoteSubscription(input.purpose, input.subjectId, input.ws, now);
+  const q = quoteSubscription(input.purpose, input.subjectId, input.ws, now, input.offerSlug);
   if (!q.ok) return q;
   const payee = getPayee();
   if (!payee.upiId && !payee.bank) return { ok: false, error: "Payment details aren't set up yet. Ask your admin.", status: 503 };
@@ -184,7 +281,24 @@ export function requestManualSubscription(input: { purpose: SubscriptionPurpose;
     if (all.some((o) => o.method === "manual" && o.reference === ref && o.status !== "cancelled")) return { ok: false as const, error: "That reference number has already been submitted.", status: 409 };
     if (all.filter((o) => o.workspace === input.ws && o.status === "pending_review").length >= 3) return { ok: false as const, error: "You already have payments waiting to be checked. Wait for them to be approved.", status: 429 };
     const id = newId();
-    const order: SubscriptionOrder = { id, purpose: q.purpose, subjectId: q.subjectId, workspace: input.ws, label: q.label, amountMinor: q.amountMinor, currency: "INR", termMonths: q.termMonths, method: "manual", gateway: "manual", status: "pending_review", providerOrderId: "", providerPaymentId: "", reference: ref, createdAt: now };
+    const order: SubscriptionOrder = {
+      id,
+      purpose: q.purpose,
+      subjectId: q.subjectId,
+      workspace: input.ws,
+      label: q.label,
+      amountMinor: q.amountMinor,
+      currency: "INR",
+      termMonths: q.termMonths,
+      method: "manual",
+      gateway: "manual",
+      status: "pending_review",
+      providerOrderId: "",
+      providerPaymentId: "",
+      reference: ref,
+      createdAt: now,
+      ...(q.offer ? { offer: q.offer, applied: { access: false, credits: false } } : {}),
+    };
     db.orders[id] = order;
     return { ok: true as const, order };
   });
@@ -283,7 +397,7 @@ export function completeSubscriptionOrder(orderId: string, paid: { gateway: Gate
 export function applyOrder(order: SubscriptionOrder, now = Date.now(), actor?: { id: string; email: string }): SubscriptionOrder {
   let error = "";
   try {
-    error = order.purpose === "reseller_subscription" ? activateMembership(order, now, actor) : activatePortal(order, now);
+    error = order.offer ? activateOffer(order, now, actor) : order.purpose === "reseller_subscription" ? activateMembership(order, now, actor) : activatePortal(order, now);
   } catch (e) {
     error = e instanceof Error ? e.message : "Activation failed.";
   }
@@ -291,9 +405,52 @@ export function applyOrder(order: SubscriptionOrder, now = Date.now(), actor?: {
     const o = db.orders[order.id];
     if (!o) return order;
     if (error) o.applyError = error.slice(0, 300); else { o.appliedAt = now; delete o.applyError; }
-    recordAudit({ actorId: actor?.id ?? "system", actorEmail: actor?.email ?? "payments", action: error ? "payment.apply-failed" : "payment.subscription", targetType: order.purpose === "reseller_subscription" ? "reseller" : "portal", targetId: order.subjectId, reason: error || `${order.label}: paid and activated`, details: { orderId: order.id, amountMinor: order.amountMinor, gateway: order.gateway } });
+    recordAudit({ actorId: actor?.id ?? "system", actorEmail: actor?.email ?? "payments", action: error ? "payment.apply-failed" : "payment.subscription", targetType: order.purpose === "reseller_subscription" ? "reseller" : "portal", targetId: order.subjectId, reason: error || `${order.label}: paid and activated`, details: { orderId: order.id, amountMinor: order.amountMinor, gateway: order.gateway, offer: order.offer } });
     return { ...o };
   });
+}
+
+/** Dynamic reseller offer claim: grants software access + deposits credits bonus idempotently. */
+function activateOffer(order: SubscriptionOrder, now: number, actor?: { id: string; email: string }): string {
+  if (!order.offer) return "Order has no offer details attached.";
+  const acc = getAccount(order.subjectId);
+  if (!acc) return "The reseller account no longer exists.";
+  if (acc.accountState === "suspended") return "The account is suspended: an admin must reactivate it before the payment can be applied.";
+
+  // Part 1: Software access grant
+  if (!order.applied?.access) {
+    const remaining = acc.accountState === "paid" && acc.paidUntil != null && acc.paidUntil > now ? acc.paidUntil - now : 0;
+    const days = Math.min(1500, Math.ceil(remaining / DAY) + order.offer.accessDays);
+    const r = markPaid(order.subjectId, days, `Offer claim (${order.offer.slug}): order ${order.id}`, actor ?? { id: "system", email: "payments" }, now);
+    if (!r.ok) return `Access activation failed: ${r.error}`;
+    order.applied = { ...(order.applied ?? { credits: false }), access: true };
+    mutate((db) => {
+      const o = db.orders[order.id];
+      if (o) o.applied = { ...(o.applied ?? { credits: false }), access: true };
+    });
+  }
+
+  // Part 2: Credits adjustment (idempotent with key `offer:<orderId>`)
+  if (!order.applied?.credits) {
+    const credRes = adjust(
+      order.subjectId,
+      order.offer.credits,
+      `Offer grant: ${order.offer.slug} (${order.offer.credits.toLocaleString("en-IN")} credits)`,
+      actor?.id ?? "system",
+      "grant",
+      0,
+      now,
+      `offer:${order.id}`,
+    );
+    if (!credRes.ok) return `Credits grant failed: ${credRes.error}`;
+    order.applied = { ...(order.applied ?? { access: true }), credits: true };
+    mutate((db) => {
+      const o = db.orders[order.id];
+      if (o) o.applied = { ...(o.applied ?? { access: true }), credits: true };
+    });
+  }
+
+  return "";
 }
 
 /** Membership: the same state change as an admin's "mark paid" (sign-in account, reselling record, access preset), extended from the current end when renewing early. */

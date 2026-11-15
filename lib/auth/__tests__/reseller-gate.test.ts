@@ -11,6 +11,19 @@ describe("reseller access to the agency API", () => {
     expect(resellerMayCall("GET", "/api/client-portals/categories", "rs_1")).toBe(true);
   });
 
+  it("can run the create wizard: Google lookup, 360° analysis and launch (each route scopes it to the account)", () => {
+    expect(resellerMayCall("GET", "/api/client-portals/lookup", "rs_1")).toBe(true);
+    expect(resellerMayCall("POST", "/api/client-portals/analyze", "rs_1")).toBe(true);
+    expect(resellerMayCall("GET", "/api/client-portals/analyze/job_1", "rs_1")).toBe(true);
+    expect(resellerMayCall("POST", "/api/client-portals/launch", "rs_1")).toBe(true);
+    expect(resellerMayCall("GET", "/api/client-portals/create-jobs/job_1", "rs_1")).toBe(true);
+    // only the right method and depth
+    expect(resellerMayCall("GET", "/api/client-portals/launch", "rs_1")).toBe(false);
+    expect(resellerMayCall("POST", "/api/client-portals/analyze/job_1", "rs_1")).toBe(false);
+    expect(resellerMayCall("POST", "/api/client-portals/lookup", "rs_1")).toBe(false);
+    expect(resellerMayCall("POST", "/api/client-portals/launch", null)).toBe(false);
+  });
+
   it("cannot import, export, edit snapshots, use AI magic create or backfill", () => {
     expect(resellerMayCall("POST", "/api/snapshots/import", "rs_1")).toBe(false);
     expect(resellerMayCall("POST", "/api/snapshots/from-portal/p1", "rs_1")).toBe(false);

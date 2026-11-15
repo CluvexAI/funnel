@@ -53,7 +53,9 @@ export const PROBE_TARGETS: ProbeTarget[] = [
   { featureId: "F-15", path: (p) => `/api/p/${p.slug}/domain`, owner: true },
   { featureId: "F-21", path: (p) => `/api/p/${p.slug}/invoicing`, owner: true },
   { featureId: "F-24", path: (p) => `/api/content-studio/${p.id}/brand-profile`, owner: true },
-  { featureId: "F-26", path: (p) => `/api/snapshots/from-portal/${p.id}`, owner: true },
+  // An agency-side route (it needs the agency's own sign-in, which the owner probe session can never have): a sign-in refusal there is
+  // normal and proves the route is deployed. Only a 404 or a server error fails it.
+  { featureId: "F-26", path: (p) => `/api/snapshots/from-portal/${p.id}`, owner: false },
 ];
 
 /** Only 404, 5xx (and a rejected probe session on owner routes) fail; "not connected" answers are fine. */

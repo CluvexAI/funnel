@@ -326,6 +326,7 @@ export function toPortalCard(db: PortalsDb, portal: ClientPortal, now: number): 
   const settings = findSettings(db, portal.id);
   return {
     id: portal.id,
+    storeOnly: portal.storeOnly === true,
     businessName: portal.businessName,
     initials: initialsOf(portal),
     niche: portal.niche,

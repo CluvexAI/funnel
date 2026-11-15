@@ -759,7 +759,7 @@ export function OwnerWorkspaceView({
   );
 }
 
-type RunFn = (
+export type RunFn = (
   fn: () => Promise<{ message?: string; workspace?: Workspace | null }>
 ) => Promise<void>;
 
@@ -767,7 +767,8 @@ type RunFn = (
 // 2. STORE TAB (Matching Image 3)
 // ─────────────────────────────────────────────────────────────────────────────
 
-function StoreTabContent({
+/** The Your Store cards: customer shop link, printable QR poster, Edit Store. Used by the portal workspace and by Online Store. */
+export function StoreTabContent({
   workspace,
   run,
   busy,

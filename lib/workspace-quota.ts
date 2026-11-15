@@ -75,6 +75,12 @@ export function checkTotalCount(ws: WorkspaceId, tool: string, currentCount: num
   return rule && currentCount >= rule.limit ? { ok: false, rule, used: currentCount } : { ok: true };
 }
 
+/** The admin's total limit for a tool in this workspace (from its Trial / Active preset or its own override), or null = unlimited. */
+export function totalLimit(ws: WorkspaceId, tool: string): number | null {
+  if (!ws) return null;
+  return resolveAccess(ws, stateOf(ws)).quotas.find((r) => r.tool === tool && r.period === "total")?.limit ?? null;
+}
+
 export const quotaMessage = (c: QuotaCheck): string =>
   c.rule ? `You have reached your ${c.rule.period === "total" ? "total" : c.rule.period === "day" ? "daily" : "monthly"} limit for this tool (${c.rule.limit}).` : "Limit reached.";
 

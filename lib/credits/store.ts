@@ -127,8 +127,24 @@ export function refund(ws: string, key: string, now = Date.now()): boolean {
   return true;
 }
 
-/** Admin grant (positive) or adjustment (either sign, never below zero). A reason is required. */
-export function adjust(ws: string, amount: number, reason: string, actorId: string, type: "grant" | "adjustment" | "topup" = "adjustment", startingCredits = 0, now = Date.now()): { ok: true; balanceAfter: number } | { ok: false; error: string } {
+/** Admin grant (positive) or adjustment (either sign, never below zero). An optional key makes calls idempotent. */
+export function adjust(
+  ws: string,
+  amount: number,
+  reason: string,
+  actorId: string,
+  type: "grant" | "adjustment" | "topup" = "adjustment",
+  startingCredits = 0,
+  now = Date.now(),
+  key?: string,
+): { ok: true; balanceAfter: number } | { ok: false; error: string } {
+  if (key) {
+    const current = load();
+    const existing = current.ledger.find((e) => e.key === key);
+    if (existing) {
+      return { ok: true, balanceAfter: balanceOf(ws, startingCredits, now) };
+    }
+  }
   if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 1_000_000) return { ok: false, error: "Enter a non-zero amount." };
   if (!reason.trim()) return { ok: false, error: "A reason is required." };
   const balance = balanceOf(ws, startingCredits, now);
@@ -136,7 +152,7 @@ export function adjust(ws: string, amount: number, reason: string, actorId: stri
   const db = load();
   const after = balance + Math.floor(amount);
   db.balances[ws] = after;
-  db.ledger.push({ id: id(), ws, at: now, type, amount: Math.floor(amount), balanceAfter: after, reason: reason.trim().slice(0, 300), actorId, key: `adj:${id()}` });
+  db.ledger.push({ id: id(), ws, at: now, type, amount: Math.floor(amount), balanceAfter: after, reason: reason.trim().slice(0, 300), actorId, key: key || `adj:${id()}` });
   save(db);
   return { ok: true, balanceAfter: after };
 }

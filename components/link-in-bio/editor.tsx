@@ -30,11 +30,12 @@ const savedMap = (blocks: BioBlock[]) => new Map(flattenBlocks(blocks).map((b) =
 
 async function api(url: string, method: string, body?: object) {
   const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
-  return res.json().catch(() => ({ ok: false, error: "Something went wrong." })) as Promise<{ ok: boolean; error?: string; page?: BioPage; pages?: BioPage[] }>;
+  return res.json().catch(() => ({ ok: false, error: "Something went wrong." })) as Promise<{ ok: boolean; error?: string; page?: BioPage; pages?: BioPage[]; limit?: number | null }>;
 }
 
 export function LinkInBioEditor() {
   const [pages, setPages] = useState<BioPage[] | null>(null);
+  const [limit, setLimit] = useState<number | null>(null); // null = unlimited (paid accounts)
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [tab, setTab] = useState<"content" | "design">("content");
@@ -46,7 +47,7 @@ export function LinkInBioEditor() {
   const [naming, setNaming] = useState(false);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
-  const [showPages, setShowPages] = useState(false);
+  const [view, setView] = useState<"list" | "edit">("list");
   const [domainOpen, setDomainOpen] = useState(false);
   const [promptGone, setPromptGone] = useState(true); // hidden until we know (it is remembered in this browser)
   useEffect(() => { try { setPromptGone(window.localStorage.getItem("bio-domain-prompt") === "off"); } catch { setPromptGone(false); } }, []);
@@ -73,8 +74,9 @@ export function LinkInBioEditor() {
     const r = await api("/api/link-in-bio", "GET");
     const list = r.ok && r.pages ? r.pages : [];
     setPages(list);
-    const pick = list.find((p) => p.id === keep) ?? list[0];
-    if (pick) adopt(pick); else { pageRef.current = null; setSelectedId(null); setDraft(null); }
+    setLimit(typeof r.limit === "number" ? r.limit : null);
+    const pick = keep ? list.find((p) => p.id === keep) : undefined;
+    if (pick) { adopt(pick); setView("edit"); } else { pageRef.current = null; setSelectedId(null); setDraft(null); setView("list"); }
   }, [adopt]);
 
   useEffect(() => { setHost(window.location.host); void loadPages(); }, [loadPages]);
@@ -143,7 +145,8 @@ export function LinkInBioEditor() {
     if (ok) toast(goingLive ? "Published. Your page is live." : "Unpublished. Your page is a draft again.", "success");
   };
 
-  const choose = async (p: BioPage) => { await flush(); adopt(p); };
+  const openPage = (p: BioPage) => { adopt(p); setTab("content"); setSlugEdit(null); setView("edit"); };
+  const backToList = async () => { await flush(); setView("list"); };
 
   const create = async () => {
     const name = newName.trim();
@@ -157,11 +160,13 @@ export function LinkInBioEditor() {
     await loadPages(r.page!.id);
   };
 
-  const remove = async () => {
-    if (!page || !window.confirm(`Delete "${page.name}"? Its address will stop working.`)) return;
-    await api(`/api/link-in-bio/${page.id}`, "DELETE");
+  const remove = async (target: BioPage) => {
+    if (!window.confirm(`Delete "${target.name}"? Its address will stop working.`)) return;
+    const r = await api(`/api/link-in-bio/${target.id}`, "DELETE");
+    if (!r.ok) return toast(String(r.error ?? "Could not delete."), "error");
     await loadPages();
   };
+  const atLimit = limit !== null && (pages?.length ?? 0) >= limit;
 
   const saveSlug = async () => {
     if (!page || slugEdit === null) return;
@@ -196,23 +201,56 @@ export function LinkInBioEditor() {
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap", marginBottom: "1rem" }} className="animate-fade-up">
         <div style={{ display: "flex", alignItems: "center", gap: "0.8rem" }}>
-          <Link href="/apps" aria-label="Back" className="btn-secondary" style={{ borderRadius: 99, width: 36, height: 36, display: "grid", placeItems: "center", textDecoration: "none", padding: 0 }}>←</Link>
+          {view === "edit" ? (
+            <button type="button" aria-label="Back to my pages" className="btn-secondary" style={{ borderRadius: 99, width: 36, height: 36, display: "grid", placeItems: "center", padding: 0 }} onClick={() => void backToList()}>←</button>
+          ) : (
+            <Link href="/apps" aria-label="Back" className="btn-secondary" style={{ borderRadius: 99, width: 36, height: 36, display: "grid", placeItems: "center", textDecoration: "none", padding: 0 }}>←</Link>
+          )}
           <div>
             <h1 className="page-title" style={{ margin: 0, fontSize: "1.3rem" }}>Link in Bio</h1>
-            <p className="page-subtitle" style={{ margin: 0 }}>Design your page and reorder links by dragging.</p>
+            <p className="page-subtitle" style={{ margin: 0 }}>{view === "edit" ? "Design your page and reorder links by dragging." : "Create bio link pages as you like — each with its own link, look and links."}</p>
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.7rem" }}>
-          <span role="status" aria-live="polite" style={{ fontSize: "0.74rem", color: save === "error" ? "var(--red-400)" : "var(--text-muted)", minWidth: 70, textAlign: "right" }}>{dot}</span>
-          {page ? (
+        {view === "list" && pages !== null ? (
+          <div style={{ display: "flex", alignItems: "center", gap: "0.7rem" }}>
+            <span className="badge badge-neutral" style={{ fontSize: "0.7rem" }}>{limit === null ? `${pages.length} page${pages.length === 1 ? "" : "s"}` : `${pages.length} / ${limit} pages`}</span>
+            <button className="btn-primary" style={{ borderRadius: 14, fontSize: "0.85rem", fontWeight: 700, padding: "0.55rem 1.1rem" }} disabled={atLimit} title={atLimit ? `Your plan allows up to ${limit} pages. Upgrade to add more.` : undefined} onClick={() => setNaming(true)}>+ New page</button>
+          </div>
+        ) : null}
+        {view === "edit" && page ? (
+          <div style={{ display: "flex", alignItems: "center", gap: "0.7rem" }}>
+            <span role="status" aria-live="polite" style={{ fontSize: "0.74rem", color: save === "error" ? "var(--red-400)" : "var(--text-muted)", minWidth: 70, textAlign: "right" }}>{dot}</span>
             <button className={page.published ? "btn-secondary" : "btn-primary"} style={{ borderRadius: 14, fontSize: "0.85rem", fontWeight: 700, padding: "0.55rem 1.1rem" }} disabled={publishing} onClick={() => void publish()}>
               {publishing ? "…" : page.published ? "Unpublish" : "🌐 Publish"}
             </button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
 
-      {pages === null ? <p style={{ color: "var(--text-muted)" }}>Loading…</p> : !page || !draft || !previewPage ? (
+      {pages === null ? <p style={{ color: "var(--text-muted)" }}>Loading…</p> : view === "list" && pages.length > 0 ? (
+        <div style={{ display: "grid", gap: "1.1rem", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 296px))" }}>
+          {pages.map((p) => (
+            <div key={p.id} className="card" style={{ padding: 0, overflow: "hidden" }}>
+              <div style={{ height: 86, display: "grid", placeItems: "center", background: "var(--bg-panel)", borderBottom: "1px solid var(--border)" }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {p.avatarUrl ? <img src={p.avatarUrl} alt="" width={44} height={44} style={{ borderRadius: 99, objectFit: "cover" }} /> : <span aria-hidden style={{ fontSize: "1.6rem" }}>🔗</span>}
+              </div>
+              <div style={{ padding: "0.9rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                  <strong style={{ fontSize: "0.95rem", overflowWrap: "anywhere" }}>{p.name}</strong>
+                  <span className={`badge ${p.published ? "badge-success" : "badge-neutral"}`} style={{ fontSize: "0.64rem" }}>{p.published ? "● Live" : "● Draft"}</span>
+                </div>
+                <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", margin: "0.3rem 0 0.8rem", overflowWrap: "anywhere" }}>{host || "…"}/bio/{p.slug}</div>
+                <div style={{ display: "flex", gap: "0.5rem" }}>
+                  <button className="btn-secondary" style={{ flex: 1, fontSize: "0.8rem", fontWeight: 700 }} onClick={() => openPage(p)}>✎ Edit</button>
+                  {p.published && host ? <a className="btn-secondary" aria-label={`Open ${p.name}`} style={{ textDecoration: "none", display: "grid", placeItems: "center", padding: "0 0.7rem" }} href={liveHostOf(p) ? `https://${liveHostOf(p)}` : `${window.location.protocol}//${host}/bio/${p.slug}`} target="_blank" rel="noopener noreferrer">↗</a> : null}
+                  <button className="btn-secondary" aria-label={`Delete ${p.name}`} style={{ color: "var(--red-400)", padding: "0 0.7rem" }} onClick={() => void remove(p)}>🗑</button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : !page || !draft || !previewPage ? (
         <div className="card" style={{ textAlign: "center", padding: "2.5rem" }}>
           <h2 style={{ fontSize: "1rem", fontWeight: 700 }}>Create your first page</h2>
           <p style={{ fontSize: "0.82rem", color: "var(--text-muted)", margin: "0.4rem 0 1rem" }}>Add your website, WhatsApp, booking link and socials in one place, in a design you pick.</p>
@@ -242,7 +280,6 @@ export function LinkInBioEditor() {
             <button className="btn-secondary" style={{ fontSize: "0.74rem" }} onClick={() => setDomainOpen(true)}>
               🌐 {page.domain ? (verifiedHost ? `● ${verifiedHost}` : "Domain: finish setup") : "Custom domain"}
             </button>
-            <button className="btn-ghost" style={{ fontSize: "0.72rem" }} aria-expanded={showPages || (pages?.length ?? 0) > 1} onClick={() => setShowPages((s) => !s)}>Pages ({pages.length})</button>
           </div>
 
           {page.published && !page.domain && !promptGone ? (
@@ -250,20 +287,6 @@ export function LinkInBioEditor() {
               <span>🌐 Your page is live. Want it on your own address, like <strong>links.yourbrand.com</strong>?</span>
               <button className="btn-secondary" style={{ fontSize: "0.74rem" }} onClick={() => setDomainOpen(true)}>Use your own domain</button>
               <button className="btn-ghost" style={{ fontSize: "0.72rem" }} onClick={hidePrompt}>Not now</button>
-            </div>
-          ) : null}
-
-          {showPages || pages.length > 1 ? (
-            <div className="card" style={{ display: "flex", gap: "0.6rem", alignItems: "center", flexWrap: "wrap", padding: "0.6rem 0.8rem", marginBottom: "1rem" }}>
-              {pages.length > 1 ? (
-                <select className="input" style={{ width: "auto" }} aria-label="Page" value={selectedId ?? ""} onChange={(e) => { const p = pages.find((x) => x.id === e.target.value); if (p) void choose(p); }}>
-                  {pages.map((p) => <option key={p.id} value={p.id}>{p.name} · /bio/{p.slug}</option>)}
-                </select>
-              ) : null}
-              <button className="btn-secondary" style={{ fontSize: "0.76rem" }} onClick={() => setNaming(true)}>+ New page</button>
-              <span style={{ flex: 1 }} />
-              <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>{page.views} view{page.views === 1 ? "" : "s"}</span>
-              <button className="btn-ghost" style={{ fontSize: "0.74rem", color: "var(--red-400)" }} onClick={() => void remove()}>Delete this page</button>
             </div>
           ) : null}
 

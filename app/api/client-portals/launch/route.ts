@@ -35,7 +35,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   const agencyId = await currentAgencyId();
   const actor = await currentActor();
   {
-    const owned = getPortalsDb().portals.filter((p) => p.agencyId === agencyId && p.status !== "deleted").length;
+    const owned = getPortalsDb().portals.filter((p) => p.agencyId === agencyId && p.status !== "deleted" && !p.storeOnly).length; // Online Stores have their own limit
     const q = checkTotalCount(actor.kind === "reseller" ? agencyId : null, "client-portals", owned);
     if (!q.ok) return jsonError(quotaMessage(q), "quota", 429);
   }

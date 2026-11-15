@@ -2,6 +2,8 @@
 // never orders, customers, owner PII, access codes or admin config. The isolation is
 // locked by lib/client-portals/__tests__/shop-isolation.test.ts.
 
+import { pwywRange } from "./pwyw";
+import { cleanPayNote, safeQrUrl } from "./payment-qr";
 import { inquiryFormFor } from "./inquiries";
 import { lookFor, type ShopLook } from "./shop-look";
 import { findPortalByPreviousSlug, findPortalBySlug, findSettings, getPortalsDb } from "./store";
@@ -23,6 +25,8 @@ export interface ShopItem {
   imageUrl: string;
   tags: string[];
   isAvailable: boolean;
+  /** Pay what you want: the buyer picks a price from min to max. Absent for an ordinary product. */
+  pwyw?: { min: number; max: number };
 }
 
 export interface ShopInquiryForm {
@@ -56,9 +60,14 @@ export interface ShopCatalog {
     links: boolean;
     card: boolean;
     gateway: "none" | "razorpay" | "stripe";
+    /** The owner's payment QR code (an image address) and note, shown with the order so the buyer can pay. */
+    qrUrl: string;
+    note: string;
   };
   /** Store ordering mode (Sell / Inquiry): "instant" = add + checkout with a payment link. */
   ordering: { mode: "instant" | "inquiry"; whatsappOneTap: boolean };
+  /** An Online Store: orders and enquiries are sent to the shop's WhatsApp number (there is no inbox behind it). */
+  whatsappStore: boolean;
   /** The enquiry form (Inquiry mode): the owner's design from Store Studio → Sell / Inquiry. Enabled fields only. */
   inquiry: ShopInquiryForm;
   /** AI Content Agent story & media (Store Studio → AI Content Agent). */
@@ -152,7 +161,10 @@ export function shopCatalogFor(
       links: settings?.payments.links ?? true,
       card: settings?.payments.card ?? false,
       gateway: settings?.payments.gateway ?? "none",
+      qrUrl: safeQrUrl(settings?.payments.qrUrl),
+      note: cleanPayNote(settings?.payments.note),
     },
+    whatsappStore: portal.storeOnly === true,
     ordering: {
       mode: settings?.ordering?.mode ?? "instant",
       whatsappOneTap: settings?.ordering?.whatsappOneTap ?? true,
@@ -186,6 +198,8 @@ export function shopCatalogFor(
       imageUrl: p.imageUrl,
       tags: p.tags,
       isAvailable: p.isAvailable,
+      // An Online Store in Sell mode (Tap to Order) has ONE fixed price per product: no price range, no amount to choose.
+      ...(pwywRange(p.payWhatYouWant) && !(portal.storeOnly === true && (settings?.ordering?.mode ?? "instant") === "instant") ? { pwyw: pwywRange(p.payWhatYouWant)! } : {}),
     })),
     install: shopInstallInfo(db, portal),
     googleReviewUrl: settings?.googleBusiness?.placeId

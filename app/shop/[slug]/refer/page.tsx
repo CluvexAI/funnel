@@ -81,7 +81,7 @@ function Inner() {
         <div style={{ background: "#fff", border: "1px solid #0F172A", borderRadius: 20, padding: "2rem 1.4rem", textAlign: "center" }}>
           <div style={{ fontSize: "2.4rem" }}>✅</div>
           <h1 style={{ fontSize: "1.2rem" }}>{thanks}</h1>
-          <a href={`/shop/${slug}`} style={{ color: PURPLE, fontWeight: 800, textDecoration: "none" }}>Browse {info.businessName} →</a>
+          <a href={`/shop/${slug}/home`} style={{ color: PURPLE, fontWeight: 800, textDecoration: "none" }}>Browse {info.businessName} →</a>
         </div>
       </Shell>
     );

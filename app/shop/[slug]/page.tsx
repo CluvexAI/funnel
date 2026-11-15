@@ -12,7 +12,7 @@ import { shopLookVars, type ShopLook } from "@/lib/client-portals/shop-look";
 import { shopAccentVars } from "@/lib/client-portals/theme-color";
 import { DEFAULT_COVER_FILTER } from "@/lib/client-portals/default-cover";
 import { STUDIO_READY_MSG, applyStudioDraft, isStudioDraftMessage, type StudioDraft } from "@/lib/client-portals/studio-draft";
-import { promptInstall, useInstallState } from "@/components/client-portals/pwa-install";
+import { isAndroidDevice, isIOSDevice, promptInstall, useInstallState } from "@/components/client-portals/pwa-install";
 import { GoogleGIcon, GoogleReviewFlow, GoogleWordmark } from "@/components/client-portals/google-review-flow";
 
 function cleanMojibake(text: string | null | undefined): string {
@@ -68,6 +68,10 @@ function ShopPageInner() {
   const [inquiryItem, setInquiryItem] = useState<ShopItem | null>(null);
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [iosHelp, setIosHelp] = useState(false);
+  // Pay what you want: the product the buyer is choosing an amount for.
+  const [pwywItem, setPwywItem] = useState<ShopItem | null>(null);
+  // Inside the Store Studio preview there is no install: the owner is told to use the live shop.
+  const [previewHelp, setPreviewHelp] = useState(false);
   const [confirmed, setConfirmed] = useState<Record<string, unknown> | null>(null);
   const installPromptSeen = useRef(false);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -152,15 +156,17 @@ function ShopPageInner() {
 
   const cartTotal = cart.reduce((sum, l) => sum + l.price * l.qty, 0);
 
-  function addLine(productId: string) {
+  function addLine(productId: string, amount?: number) {
     if (!catalog) return;
     const item = catalog.items.find((i) => i.id === productId);
     if (!item) return;
     setCart((c) => {
       const existing = c.find((l) => l.productId === productId);
+      // Pay what you want: choosing an amount again changes the price of the line; "+" on the line only adds one more at that price.
+      const chosen = item.pwyw && amount !== undefined ? amount : null;
       return existing
-        ? c.map((l) => (l.productId === productId ? { ...l, qty: l.qty + 1 } : l))
-        : [...c, { productId, name: item.name, price: item.price, qty: 1 }];
+        ? c.map((l) => (l.productId === productId ? { ...l, qty: chosen !== null ? l.qty : l.qty + 1, price: chosen ?? l.price } : l))
+        : [...c, { productId, name: item.name, price: chosen ?? item.price, qty: 1 }];
     });
   }
 
@@ -169,6 +175,7 @@ function ShopPageInner() {
   }
 
   async function install() {
+    if (studio) { setPreviewHelp(true); return; } // a preview frame cannot install an app
     // Install funnel analytics (plan §4) — fire and forget.
     const track = (event: string) =>
       studio ? undefined : void fetch("/api/app-events", {
@@ -399,7 +406,7 @@ function ShopPageInner() {
               {g.items.map((item) => {
                 const line = cart.find((l) => l.productId === item.id);
                 const off =
-                  item.compareAtPrice && item.compareAtPrice > item.price
+                  !item.pwyw && item.compareAtPrice && item.compareAtPrice > item.price
                     ? Math.round(((item.compareAtPrice - item.price) / item.compareAtPrice) * 100)
                     : 0;
                 return (
@@ -533,11 +540,11 @@ function ShopPageInner() {
                               letterSpacing: "0.07em",
                             }}
                           >
-                            Regular price
+                            {item.pwyw ? "Pay what you want" : "Regular price"}
                           </div>
                           <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 1 }}>
                             <span style={{ fontSize: "1.15rem", fontWeight: 800, color: "var(--text-primary)" }}>
-                              ₹{item.price.toLocaleString("en-IN")}
+                              {item.pwyw ? `₹${item.pwyw.min.toLocaleString("en-IN")} – ₹${item.pwyw.max.toLocaleString("en-IN")}` : `₹${item.price.toLocaleString("en-IN")}`}
                             </span>
                           </div>
                           {off > 0 ? (
@@ -558,7 +565,19 @@ function ShopPageInner() {
                             type="button"
                             disabled={!item.isAvailable}
                             onClick={() => {
-                              if (catalog.ordering.whatsappOneTap && catalog.contact.phone) {
+                              // Pay what you want: ask for an amount first (an enquiry has no price, so it goes straight to the form).
+                              if (item.pwyw && catalog.ordering.mode !== "inquiry") {
+                                setPwywItem(item);
+                                return;
+                              }
+                              // An Online Store in Sell mode: Tap to Order adds the product and opens the checkout form (delivery or pick-up
+                              // details). It never jumps to WhatsApp before the customer has confirmed their details.
+                              if (catalog.whatsappStore && catalog.ordering.mode === "instant") {
+                                addLine(item.id);
+                                setCheckoutOpen(true);
+                                return;
+                              }
+                              if (catalog.ordering.mode === "instant" && catalog.ordering.whatsappOneTap && catalog.contact.phone) {
                                 const text = `Hi, I would like to order: ${item.name} (₹${item.price.toLocaleString("en-IN")})`;
                                 const phoneNum = catalog.contact.phone.replace(/[^0-9]/g, "");
                                 window.open(`https://wa.me/${phoneNum}?text=${encodeURIComponent(text)}`, "_blank");
@@ -587,15 +606,12 @@ function ShopPageInner() {
                               boxShadow: `0 3px 10px ${primary}44`,
                             }}
                           >
+                            {/* The label follows the store mode (Sell → "Tap to Order", Inquiry → the inquiry button), never the product type. */}
                             {!item.isAvailable
                               ? "Unavailable"
                               : catalog.ordering.mode === "inquiry"
                                 ? catalog.inquiry.buttonLabel || "Enquire"
-                                : item.type === "service"
-                                  ? "Enquire"
-                                  : item.type === "digital"
-                                    ? "Buy"
-                                    : "Tap to add"}
+                                : "Tap to Order"}
                           </button>
                         )}
                       </div>
@@ -661,6 +677,7 @@ function ShopPageInner() {
 
         {/* Install + store info */}
         <section style={{ borderTop: "1px solid var(--border)", marginTop: "2rem", paddingTop: "1.6rem", textAlign: "center" }}>
+          {catalog.install?.showButton !== false ? (
           <button
             type="button"
             id="install-app-btn"
@@ -669,6 +686,7 @@ function ShopPageInner() {
           >
             ⤓ Install App
           </button>
+          ) : null}
           <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: "1.2rem", lineHeight: 1.8 }}>
             {catalog.contact.address ? <div>📍 {catalog.contact.address}{catalog.contact.city ? `, ${catalog.contact.city}` : ""}</div> : null}
             <div>
@@ -688,7 +706,7 @@ function ShopPageInner() {
       </div>
 
       {/* Sticky install banner */}
-      {!bannerHidden && !installState.installed && cart.length === 0 && !confirmed ? (
+      {!bannerHidden && catalog.install?.showButton !== false && !installState.installed && cart.length === 0 && !confirmed ? (
         <div
           style={{
             position: "fixed",
@@ -767,42 +785,152 @@ function ShopPageInner() {
       ) : null}
 
       {checkoutOpen ? (
-        <CheckoutModal
-          preview={studio}
-          catalog={catalog}
-          cart={cart}
-          total={cartTotal}
-          onClose={() => setCheckoutOpen(false)}
-          onDone={(order) => {
-            setConfirmed(order);
-            setCheckoutOpen(false);
-            setCart([]);
-          }}
-        />
+        // An Online Store in Sell mode has its own short checkout form; the order goes to the owner on WhatsApp, with the payment link.
+        catalog.whatsappStore && catalog.ordering.mode === "instant" ? (
+          <WhatsAppCheckoutSheet
+            preview={studio}
+            catalog={catalog}
+            cart={cart}
+            total={cartTotal}
+            primary={primary}
+            onClose={() => setCheckoutOpen(false)}
+            onDone={(order) => {
+              setConfirmed(order);
+              setCheckoutOpen(false);
+              setCart([]);
+            }}
+          />
+        ) : (
+          <CheckoutModal
+            preview={studio}
+            catalog={catalog}
+            cart={cart}
+            total={cartTotal}
+            onClose={() => setCheckoutOpen(false)}
+            onDone={(order) => {
+              setConfirmed(order);
+              setCheckoutOpen(false);
+              setCart([]);
+            }}
+          />
+        )
       ) : null}
 
       {inquiryItem ? <InquiryModal preview={studio} catalog={catalog} item={inquiryItem} onClose={() => setInquiryItem(null)} /> : null}
 
       {confirmed ? (
-        <OrderConfirmedModal order={confirmed} catalog={catalog} onClose={() => setConfirmed(null)} onInstall={() => void install()} />
+        catalog.whatsappStore && typeof confirmed.whatsappText === "string" ? (
+          <WhatsAppOrderSent order={confirmed} catalog={catalog} primary={primary} onClose={() => setConfirmed(null)} />
+        ) : (
+          <OrderConfirmedModal order={confirmed} catalog={catalog} onClose={() => setConfirmed(null)} onInstall={() => void install()} />
+        )
+      ) : null}
+
+      {pwywItem && pwywItem.pwyw ? (
+        <PwywAmountModal
+          item={pwywItem}
+          primary={primary}
+          onClose={() => setPwywItem(null)}
+          onConfirm={(amount) => {
+            const item = pwywItem;
+            setPwywItem(null);
+            if (catalog.whatsappStore) {
+              addLine(item.id, amount);
+              setCheckoutOpen(true); // the chosen amount goes to the checkout form
+              return;
+            }
+            if (catalog.ordering.whatsappOneTap && catalog.contact.phone) {
+              const text = `Hi, I would like to order: ${item.name} (₹${amount.toLocaleString("en-IN")})`;
+              const phoneNum = catalog.contact.phone.replace(/[^0-9]/g, "");
+              window.open(`https://wa.me/${phoneNum}?text=${encodeURIComponent(text)}`, "_blank");
+              return;
+            }
+            addLine(item.id, amount);
+          }}
+        />
       ) : null}
 
       {iosHelp ? (
+        // The browser's own install dialog was not available, so say how to install on THIS device (iPhone, Android or computer).
         <div style={{ position: "fixed", inset: 0, zIndex: 90, background: "rgba(0,0,0,0.8)", display: "grid", placeItems: "center", padding: "1rem" }} onClick={() => setIosHelp(false)}>
           <div className="card animate-fade-up" style={{ width: "min(92vw, 420px)", padding: "1.25rem" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ fontSize: "0.95rem", fontWeight: 800, color: "var(--text-primary)" }}>Install {catalog.businessName}</div>
             <ol style={{ fontSize: "0.8rem", color: "var(--text-secondary)", lineHeight: 1.9, paddingLeft: "1.15rem", marginTop: "0.65rem" }}>
-              <li>Tap the <strong>Share</strong> button in your browser</li>
-              <li>Choose <strong>Add to Home Screen</strong></li>
-              <li>Tap <strong>Add</strong> — the app icon appears on your home screen</li>
+              {isIOSDevice() ? (
+                <>
+                  <li>Tap the <strong>Share</strong> button in Safari</li>
+                  <li>Choose <strong>Add to Home Screen</strong></li>
+                  <li>Tap <strong>Add</strong>: the app icon appears on your home screen</li>
+                </>
+              ) : isAndroidDevice() ? (
+                <>
+                  <li>Tap the <strong>⋮</strong> menu in Chrome</li>
+                  <li>Choose <strong>Install app</strong> (or <strong>Add to Home screen</strong>)</li>
+                  <li>Tap <strong>Install</strong></li>
+                </>
+              ) : (
+                <>
+                  <li>Click the <strong>install icon</strong> at the right end of the address bar</li>
+                  <li>Or open the browser menu (<strong>⋮</strong>) and choose <strong>Install app</strong> / <strong>Install page as app</strong></li>
+                  <li>Click <strong>Install</strong>: the app opens in its own window</li>
+                </>
+              )}
             </ol>
+            {!isIOSDevice() && !isAndroidDevice() ? <p style={{ fontSize: "0.72rem", color: "var(--text-muted)", margin: "0.4rem 0 0" }}>No install option? Open this page in Chrome or Edge: Firefox on a computer can&apos;t install apps.</p> : null}
             <button type="button" className="btn-primary" style={{ marginTop: "0.9rem", width: "100%" }} onClick={() => setIosHelp(false)}>
               Got it
             </button>
           </div>
         </div>
       ) : null}
+
+      {previewHelp ? (
+        <div style={{ position: "fixed", inset: 0, zIndex: 90, background: "rgba(0,0,0,0.8)", display: "grid", placeItems: "center", padding: "1rem" }} onClick={() => setPreviewHelp(false)}>
+          <div className="card animate-fade-up" style={{ width: "min(92vw, 420px)", padding: "1.25rem" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ fontSize: "0.95rem", fontWeight: 800, color: "var(--text-primary)" }}>Install works on your live shop</div>
+            <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)", lineHeight: 1.6, margin: "0.6rem 0 0" }}>
+              This is only a preview, and a preview can&apos;t install an app. Open your live shop in Chrome or Edge (or on your phone), then tap <strong>Install App</strong> there.
+            </p>
+            <a href={`/shop/${slug}`} target="_blank" rel="noreferrer" className="btn-primary" style={{ marginTop: "0.9rem", width: "100%", display: "block", textAlign: "center", textDecoration: "none" }} onClick={() => setPreviewHelp(false)}>
+              Open live shop ↗
+            </a>
+            <button type="button" className="btn-secondary" style={{ marginTop: "0.5rem", width: "100%" }} onClick={() => setPreviewHelp(false)}>
+              Close
+            </button>
+          </div>
+        </div>
+      ) : null}
     </ShopShell>
+  );
+}
+
+/** Pay what you want: the buyer types the amount they will pay, between the minimum and maximum the seller set. */
+function PwywAmountModal({ item, primary, onConfirm, onClose }: { item: ShopItem; primary: string; onConfirm: (amount: number) => void; onClose: () => void }) {
+  const range = item.pwyw!;
+  const start = item.price >= range.min && item.price <= range.max ? item.price : range.min;
+  const [value, setValue] = useState(String(start));
+  const amount = Number(value);
+  const valid = Number.isFinite(amount) && amount >= range.min && amount <= range.max;
+  const fmt = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+  return (
+    <div role="dialog" aria-modal="true" aria-label={`Choose your price for ${item.name}`} style={{ position: "fixed", inset: 0, zIndex: 90, background: "rgba(0,0,0,0.8)", display: "grid", placeItems: "center", padding: "1rem" }} onClick={onClose}>
+      <form className="card animate-fade-up" style={{ width: "min(92vw, 400px)", padding: "1.25rem" }} onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (valid) onConfirm(amount); }}>
+        <div style={{ fontSize: "0.95rem", fontWeight: 800, color: "var(--text-primary)" }}>Pay what you want</div>
+        <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", marginTop: 4 }}>{item.name}: choose any amount from {fmt(range.min)} to {fmt(range.max)}.</div>
+        <label style={{ display: "block", marginTop: "0.9rem", fontSize: "0.7rem", fontWeight: 700, color: "var(--text-muted)", letterSpacing: "0.06em" }}>YOUR PRICE (₹)</label>
+        <input className="input" inputMode="numeric" autoFocus value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ""))} style={{ marginTop: 4, fontSize: "1.1rem", fontWeight: 800 }} aria-invalid={!valid} />
+        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+          {[range.min, Math.round((range.min + range.max) / 2), range.max].map((n, i) => (
+            <button key={i} type="button" className="btn-secondary" style={{ flex: 1, fontSize: "0.74rem" }} onClick={() => setValue(String(n))}>{fmt(n)}</button>
+          ))}
+        </div>
+        {!valid ? <div role="alert" style={{ fontSize: "0.72rem", color: "#F87171", marginTop: 8 }}>Enter an amount between {fmt(range.min)} and {fmt(range.max)}.</div> : null}
+        <button type="submit" disabled={!valid} style={{ marginTop: "0.9rem", width: "100%", background: primary, color: "#fff", border: "none", borderRadius: 12, padding: "0.65rem 1rem", fontSize: "0.85rem", fontWeight: 800, cursor: valid ? "pointer" : "not-allowed", opacity: valid ? 1 : 0.5 }}>
+          Continue with {valid ? fmt(amount) : "your price"}
+        </button>
+        <button type="button" className="btn-secondary" style={{ marginTop: 8, width: "100%" }} onClick={onClose}>Cancel</button>
+      </form>
+    </div>
   );
 }
 
@@ -946,7 +1074,7 @@ function CheckoutModal({
     setError(null);
     try {
       const res = await submitCheckout(catalog.slug, {
-        items: cart.map((l) => ({ productId: l.productId, qty: l.qty })),
+        items: cart.map((l) => ({ productId: l.productId, qty: l.qty, amount: l.price })), // the server only uses `amount` for pay-what-you-want items, and checks it
         customer: { name: form.name, phone: form.phone, whatsapp: form.whatsapp || undefined, email: form.email || undefined },
         fulfillmentType: form.fulfillmentType,
         paymentMethod: form.paymentMethod,
@@ -959,7 +1087,17 @@ function CheckoutModal({
         catalog.payments.links &&
         form.paymentMethod !== "cod";
       const paymentUrl = wantsPayLink ? await paymentLinkFor(total + deliveryFee) : null;
-      onDone(paymentUrl ? { ...res.order, paymentUrl } : res.order);
+      const receipt: Record<string, unknown> = paymentUrl ? { ...res.order, paymentUrl } : { ...res.order };
+      // An Online Store has no inbox behind it: the order reaches the owner on WhatsApp. It opens at once, and the confirmation keeps a button
+      // in case the browser blocked the new tab.
+      const waTo = catalog.contact.phone?.replace(/\D/g, "");
+      if (catalog.whatsappStore && waTo) {
+        const text = orderText(paymentUrl);
+        receipt.whatsappText = text;
+        receipt.whatsappTo = waTo;
+        window.open(`https://wa.me/${waTo}?text=${encodeURIComponent(text)}`, "_blank");
+      }
+      onDone(receipt);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Checkout failed.");
     } finally {
@@ -970,18 +1108,12 @@ function CheckoutModal({
   // Pre-filled WhatsApp order: item list, quantities, total and customer name (plan §4).
   // Instant Cart shares the payment link in the message; WhatsApp Inquiry sends
   // an enquiry instead (Sell / Inquiry ordering mode).
-  async function orderOnWhatsApp() {
-    if (preview) {
-      setError(PREVIEW_NOTE);
-      return;
-    }
-    const waPhone = catalog.contact.phone?.replace(/\D/g, "");
-    if (!waPhone) return;
+  /** The WhatsApp message for this cart: items, total, the buyer's details and (when there is one) the payment link. */
+  function orderText(paymentLink: string | null): string {
     const inquiry = catalog.ordering.mode === "inquiry";
     const grandTotal = total + deliveryFee;
-    const paymentLink = !inquiry && catalog.payments.links ? await paymentLinkFor(grandTotal) : null;
     const lines = cart.map((l, i) => `${i + 1}. ${l.qty}x ${l.name} — ₹${l.price * l.qty}`);
-    const text = [
+    return [
       `Hi ${catalog.businessName}! I'd like to ${inquiry ? "enquire about" : "place an order"}:`,
       "",
       ...lines,
@@ -998,7 +1130,18 @@ function CheckoutModal({
     ]
       .filter(Boolean)
       .join("\n");
-    window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`, "_blank");
+  }
+
+  async function orderOnWhatsApp() {
+    if (preview) {
+      setError(PREVIEW_NOTE);
+      return;
+    }
+    const waPhone = catalog.contact.phone?.replace(/\D/g, "");
+    if (!waPhone) return;
+    const inquiry = catalog.ordering.mode === "inquiry";
+    const paymentLink = !inquiry && catalog.payments.links ? await paymentLinkFor(total + deliveryFee) : null;
+    window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(orderText(paymentLink))}`, "_blank");
   }
 
   return (
@@ -1101,6 +1244,211 @@ function CheckoutModal({
   );
 }
 
+// ─── Online Store (WhatsApp shop): Sell checkout and "Order sent" ────────────────────────────────────────
+
+/** The store's payment link for an amount: the gateway's hosted link (https) or a UPI deep link (upi://, opens a UPI app); null when it has neither. */
+async function storePaymentLink(catalog: ShopCatalog, amount: number): Promise<{ url: string; method: string } | null> {
+  try {
+    const link = await createShopPaymentLink(catalog.slug, { amount, note: `${catalog.businessName} order` });
+    return link.method === "shop" ? null : { url: link.url, method: link.method };
+  } catch {
+    return null;
+  }
+}
+
+const sheetField: React.CSSProperties = { width: "100%", boxSizing: "border-box", padding: "0.8rem 0.95rem", borderRadius: 14, border: "1px solid var(--border)", background: "var(--bg-hover)", color: "var(--text-primary)", fontSize: "0.9rem" };
+const sheetLabel: React.CSSProperties = { display: "block", fontSize: "0.78rem", fontWeight: 700, color: "var(--text-secondary)", margin: "0.95rem 0 0.35rem" };
+
+/**
+ * Sell checkout of an Online Store: delivery or pick-up, name, phone, address, notes. "Place order" saves the order, makes the payment
+ * link for its total and opens WhatsApp to the owner with the order and the link filled in. There is no payment-method choice: the link is the payment.
+ */
+function WhatsAppCheckoutSheet({ preview, catalog, cart, total, primary, onClose, onDone }: {
+  preview: boolean; catalog: ShopCatalog; cart: CartLine[]; total: number; primary: string; onClose: () => void; onDone: (order: Record<string, unknown>) => void;
+}) {
+  const canDeliver = catalog.delivery.enabled;
+  const [form, setForm] = useState({ name: "", phone: "", fulfillment: (canDeliver ? "delivery" : "pickup") as "delivery" | "pickup", address: "", pickupTime: "", notes: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fee = form.fulfillment === "delivery" ? catalog.delivery.fee : 0;
+  const valid = form.name.trim() !== "" && form.phone.replace(/\D/g, "").length >= 7 && (form.fulfillment !== "delivery" || form.address.trim() !== "");
+  const waTo = catalog.contact.phone?.replace(/\D/g, "") ?? "";
+
+  async function placeOrder() {
+    if (preview) { setError(PREVIEW_NOTE); return; }
+    if (!valid || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      // 1. Save the order: the server prices it (and adds the delivery fee), so its total is the one to pay.
+      const res = await submitCheckout(catalog.slug, {
+        items: cart.map((l) => ({ productId: l.productId, qty: l.qty, amount: l.price })),
+        customer: { name: form.name.trim(), phone: form.phone.trim() },
+        fulfillmentType: form.fulfillment,
+        paymentMethod: "link",
+        address: form.fulfillment === "delivery" ? { line1: form.address.trim(), phone: form.phone.trim() } : undefined,
+        notes: [form.fulfillment === "pickup" && form.pickupTime.trim() ? `Pick-up time: ${form.pickupTime.trim()}` : "", form.notes.trim()].filter(Boolean).join("\n") || undefined,
+      });
+      const grand = Number(res.order.total) || total + fee;
+      const deliveryCharged = Number(res.order.deliveryFee) || 0;
+      // 2. Payment: whatever the owner set up under Store Studio → Payment. The gateway's link (https, clickable in WhatsApp), the UPI ID,
+      //    the QR code image and the payment note all go with the order; a UPI deep link is kept for the confirmation screen's "Pay with UPI app".
+      const found = catalog.payments.links ? await storePaymentLink(catalog, grand) : null;
+      const payLink = found && found.method !== "upi" ? found.url : null;
+      const upiLink = found && found.method === "upi" ? found.url : null;
+      const upiId = catalog.payments.upi ? catalog.payments.upiId.trim() : "";
+      const qr = catalog.payments.qrUrl ? (catalog.payments.qrUrl.startsWith("http") ? catalog.payments.qrUrl : `${window.location.origin}${catalog.payments.qrUrl}`) : "";
+      const note = catalog.payments.note.trim();
+      // 3. The WhatsApp message: the order, the total, the payment link and the buyer's details.
+      const text = [
+        `Hi ${catalog.businessName}! I'd like to place an order:`,
+        "",
+        ...cart.map((l, i) => `${i + 1}. ${l.qty}x ${l.name} — ₹${l.price * l.qty}`),
+        deliveryCharged > 0 ? `\nDelivery: ₹${deliveryCharged}` : "",
+        `Total: ₹${grand}`,
+        payLink ? `Pay ₹${grand} here: ${payLink}` : "",
+        upiId ? `UPI ID: ${upiId} (pay ₹${grand})` : "",
+        qr ? `Scan to pay: ${qr}` : "",
+        note ? `Payment note: ${note}` : "",
+        catalog.payments.cod ? "(You can also pay on delivery / at the store.)" : "",
+        "",
+        `Name: ${form.name.trim()}`,
+        `Phone: ${form.phone.trim()}`,
+        `${form.fulfillment === "delivery" ? "Delivery" : "Store pick-up"}`,
+        form.fulfillment === "delivery" ? `Address: ${form.address.trim()}` : "",
+        form.fulfillment === "pickup" && form.pickupTime.trim() ? `Pick-up time: ${form.pickupTime.trim()}` : "",
+        form.notes.trim() ? `Notes: ${form.notes.trim()}` : "",
+        typeof res.order.id === "string" ? `Order: ${res.order.id}` : "",
+      ].filter((l, i) => l !== "" || i === 1).join("\n");
+      if (waTo) window.open(`https://wa.me/${waTo}?text=${encodeURIComponent(text)}`, "_blank");
+      onDone({ ...res.order, total: grand, paymentUrl: payLink ?? undefined, upiLink: upiLink ?? undefined, upiId: upiId || undefined, qrUrl: catalog.payments.qrUrl || undefined, payNote: note || undefined, whatsappText: text, whatsappTo: waTo, buyerPhone: form.phone.trim() });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "We couldn't send your order. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const pick = (kind: "delivery" | "pickup", label: string, icon: string) => (
+    <button type="button" aria-pressed={form.fulfillment === kind} onClick={() => setForm({ ...form, fulfillment: kind })}
+      style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "0.8rem 0.6rem", borderRadius: 14, fontSize: "0.88rem", fontWeight: 800, cursor: "pointer",
+        border: form.fulfillment === kind ? "none" : "1px solid var(--border)", background: form.fulfillment === kind ? primary : "var(--bg-hover)", color: form.fulfillment === kind ? "#fff" : "var(--text-primary)" }}>
+      <span aria-hidden>{icon}</span>{label}
+    </button>
+  );
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Checkout" style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(0,0,0,0.6)", display: "grid", placeItems: "center", padding: "1rem" }} onClick={onClose}>
+      <div className="card animate-fade-up" style={{ width: "min(94vw, 440px)", maxHeight: "92vh", overflowY: "auto", padding: "1.25rem 1.25rem 1.4rem", borderRadius: 22 }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ flex: 1, fontSize: "1.25rem", fontWeight: 900, color: "var(--text-primary)" }}>Checkout</div>
+          <button type="button" onClick={onClose} aria-label="Close" style={{ width: 38, height: 38, borderRadius: "50%", border: "none", background: "var(--bg-hover)", color: "var(--text-primary)", fontSize: "1rem", cursor: "pointer" }}>✕</button>
+        </div>
+
+        <div style={{ marginTop: "0.9rem", padding: "0.85rem 1rem", borderRadius: 16, background: "var(--bg-hover)", fontSize: "0.86rem", color: "var(--text-secondary)" }}>
+          {cart.map((l) => (
+            <div key={l.productId} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "0.15rem 0" }}>
+              <span><strong style={{ color: "var(--text-primary)" }}>{l.qty}×</strong> {l.name}</span>
+              <span style={{ color: "var(--text-primary)", fontWeight: 700 }}>₹{(l.price * l.qty).toLocaleString("en-IN")}</span>
+            </div>
+          ))}
+          {fee > 0 ? <div style={{ display: "flex", justifyContent: "space-between", padding: "0.15rem 0" }}><span>Delivery</span><span>₹{fee}</span></div> : null}
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--border)", fontWeight: 900, color: "var(--text-primary)" }}>
+            <span>Total</span><span style={{ color: primary }}>₹{(total + fee).toLocaleString("en-IN")}</span>
+          </div>
+        </div>
+
+        <span style={sheetLabel}>How would you like it?</span>
+        <div style={{ display: "flex", gap: 8 }}>
+          {canDeliver ? pick("delivery", "Delivery", "🚚") : null}
+          {pick("pickup", "Store Pick Up", "🏪")}
+        </div>
+
+        <label htmlFor="wc-name" style={sheetLabel}>Your name</label>
+        <input id="wc-name" style={sheetField} placeholder="John Smith" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        <label htmlFor="wc-phone" style={sheetLabel}>Phone number</label>
+        <input id="wc-phone" style={sheetField} placeholder="+91 98765 43210" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+        {form.fulfillment === "delivery" ? (
+          <>
+            <label htmlFor="wc-addr" style={sheetLabel}>Delivery address</label>
+            <textarea id="wc-addr" rows={3} style={{ ...sheetField, resize: "vertical" }} placeholder="House, street, area, city" autoComplete="street-address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+          </>
+        ) : (
+          <>
+            <label htmlFor="wc-pickup" style={sheetLabel}>Preferred pick-up time (optional)</label>
+            <input id="wc-pickup" style={sheetField} placeholder="e.g. 6:30 PM" maxLength={60} value={form.pickupTime} onChange={(e) => setForm({ ...form, pickupTime: e.target.value })} />
+          </>
+        )}
+        <label htmlFor="wc-notes" style={sheetLabel}>Notes (optional)</label>
+        <textarea id="wc-notes" rows={3} style={{ ...sheetField, resize: "vertical" }} placeholder="Any special instructions?" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+
+        {error ? <div role="alert" style={{ fontSize: "0.78rem", color: "#F87171", marginTop: "0.7rem" }}>{error}</div> : null}
+        <button type="button" disabled={!valid || busy} onClick={() => void placeOrder()}
+          style={{ marginTop: "1rem", width: "100%", padding: "0.95rem 1rem", borderRadius: 16, border: "none", background: primary, color: "#fff", fontSize: "0.95rem", fontWeight: 900, cursor: valid && !busy ? "pointer" : "not-allowed", opacity: valid && !busy ? 1 : 0.45 }}>
+          {busy ? "Sending your order…" : "Place order →"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** After the order: WhatsApp has been opened with it. Open it again, pay, call the shop, or finish. */
+function WhatsAppOrderSent({ order, catalog, primary, onClose }: { order: Record<string, unknown>; catalog: ShopCatalog; primary: string; onClose: () => void }) {
+  const wa = typeof order.whatsappTo === "string" ? order.whatsappTo : "";
+  const link = wa ? `https://wa.me/${wa}?text=${encodeURIComponent(String(order.whatsappText ?? ""))}` : "";
+  const buyer = typeof order.buyerPhone === "string" ? order.buyerPhone : "";
+  const storePhone = catalog.contact.phone ?? "";
+  // What the owner set up under Store Studio → Payment, shown so the buyer can pay at once.
+  const payUrl = typeof order.paymentUrl === "string" ? order.paymentUrl : "";
+  const upiLink = typeof order.upiLink === "string" ? order.upiLink : "";
+  const upiId = typeof order.upiId === "string" ? order.upiId : "";
+  const qr = typeof order.qrUrl === "string" ? order.qrUrl : "";
+  const payNote = typeof order.payNote === "string" ? order.payNote : "";
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Order sent" style={{ position: "fixed", inset: 0, zIndex: 85, background: "rgba(0,0,0,0.6)", display: "grid", placeItems: "center", padding: "1rem" }} onClick={onClose}>
+      <div className="card animate-fade-up" style={{ width: "min(92vw, 400px)", maxHeight: "92vh", overflowY: "auto", padding: "1.25rem 1.25rem 1.4rem", borderRadius: 22, textAlign: "center" }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: "flex", alignItems: "center" }}>
+          <div style={{ flex: 1, textAlign: "left", fontSize: "1.2rem", fontWeight: 900, color: "var(--text-primary)" }}>Order sent!</div>
+          <button type="button" onClick={onClose} aria-label="Close" style={{ width: 38, height: 38, borderRadius: "50%", border: "none", background: "var(--bg-hover)", color: "var(--text-primary)", fontSize: "1rem", cursor: "pointer" }}>✕</button>
+        </div>
+        <div aria-hidden style={{ width: 84, height: 84, borderRadius: "50%", margin: "1.4rem auto 0", display: "grid", placeItems: "center", border: `2px solid ${primary}`, background: `${primary}1f`, color: primary, fontSize: "2.2rem", fontWeight: 900 }}>✓</div>
+        <div style={{ fontSize: "1.45rem", fontWeight: 900, color: "var(--text-primary)", marginTop: "1rem" }}>Order on its way!</div>
+        <p style={{ fontSize: "0.86rem", color: "var(--text-secondary)", lineHeight: 1.6, margin: "0.6rem 0 0" }}>
+          We&apos;ve opened WhatsApp with your order for {catalog.businessName}. Just hit send to confirm{buyer ? ` — they'll reply on ${buyer} shortly.` : "."}
+        </p>
+        {payUrl || upiLink || upiId || qr || payNote ? (
+          <div style={{ marginTop: "1.1rem", padding: "0.9rem", borderRadius: 16, background: "var(--bg-hover)", textAlign: "center", display: "grid", gap: 8 }}>
+            <div style={{ fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.06em", color: "var(--text-muted)" }}>PAY FOR YOUR ORDER{order.total ? ` · ₹${String(order.total)}` : ""}</div>
+            {payUrl ? <a href={payUrl} target="_blank" rel="noreferrer" style={{ padding: "0.7rem 1rem", borderRadius: 14, background: primary, color: "#fff", fontWeight: 800, fontSize: "0.88rem", textDecoration: "none" }}>💳 Pay ₹{String(order.total ?? "")} now</a> : null}
+            {upiLink ? <a href={upiLink} style={{ padding: "0.7rem 1rem", borderRadius: 14, background: primary, color: "#fff", fontWeight: 800, fontSize: "0.88rem", textDecoration: "none" }}>📲 Pay with UPI app</a> : null}
+            {qr ? (
+              <div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={qr} alt="Payment QR code" style={{ width: 168, height: 168, objectFit: "contain", background: "#fff", borderRadius: 12, padding: 6 }} />
+                <div style={{ fontSize: "0.72rem", color: "var(--text-secondary)", marginTop: 4 }}>Scan to pay</div>
+              </div>
+            ) : null}
+            {upiId ? (
+              <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+                UPI ID: <strong style={{ color: "var(--text-primary)" }}>{upiId}</strong>{" "}
+                <button type="button" onClick={() => void navigator.clipboard?.writeText(upiId)} style={{ background: "none", border: "1px solid var(--border)", borderRadius: 8, padding: "1px 8px", color: "var(--text-secondary)", cursor: "pointer", fontSize: "0.72rem" }}>Copy</button>
+              </div>
+            ) : null}
+            {payNote ? <div style={{ fontSize: "0.76rem", color: "var(--text-secondary)", lineHeight: 1.5 }}>{payNote}</div> : null}
+          </div>
+        ) : null}
+        {link ? (
+          <a href={link} target="_blank" rel="noreferrer" style={{ marginTop: "0.9rem", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "0.95rem 1rem", borderRadius: 18, background: "#25D366", color: "#052e16", fontSize: "0.95rem", fontWeight: 900, textDecoration: "none" }}>
+            💬 Open WhatsApp again
+          </a>
+        ) : null}
+        {storePhone ? <a href={`tel:${storePhone.replace(/[^+\d]/g, "")}`} style={{ display: "inline-block", marginTop: "0.9rem", fontSize: "0.8rem", fontWeight: 700, color: "var(--text-secondary)", textDecoration: "none" }}>📞 Call {storePhone}</a> : null}
+        <button type="button" onClick={onClose} style={{ marginTop: "0.9rem", width: "100%", padding: "0.95rem 1rem", borderRadius: 18, border: "none", background: primary, color: "#fff", fontSize: "0.95rem", fontWeight: 900, cursor: "pointer" }}>Done</button>
+      </div>
+    </div>
+  );
+}
+
 function OrderConfirmedModal({
   order,
   catalog,
@@ -1116,11 +1464,21 @@ function OrderConfirmedModal({
     <div style={{ position: "fixed", inset: 0, zIndex: 85, background: "rgba(0,0,0,0.85)", display: "grid", placeItems: "center", padding: "1rem" }} onClick={onClose}>
       <div className="card animate-fade-up" style={{ width: "min(92vw, 430px)", padding: "1.5rem", textAlign: "center" }} onClick={(e) => e.stopPropagation()}>
         <div style={{ fontSize: "2.6rem" }}>🎉</div>
-        <div style={{ fontSize: "1.15rem", fontWeight: 800, color: "var(--text-primary)", marginTop: "0.55rem" }}>Order placed!</div>
+        <div style={{ fontSize: "1.15rem", fontWeight: 800, color: "var(--text-primary)", marginTop: "0.55rem" }}>{typeof order.whatsappText === "string" ? "Send your order on WhatsApp" : "Order placed!"}</div>
         <div style={{ fontSize: "0.82rem", color: "var(--text-secondary)", marginTop: "0.45rem", lineHeight: 1.6 }}>
-          {catalog.businessName} received your order and will confirm it shortly.
+          {typeof order.whatsappText === "string" ? `${catalog.businessName} gets your order as a WhatsApp message. If WhatsApp did not open, tap the button below.` : `${catalog.businessName} received your order and will confirm it shortly.`}
           {" "}<strong style={{ color: "var(--text-primary)" }}>Total ₹{String(order.total ?? "")}</strong> · {String(order.fulfillmentType ?? "")} · {String(order.paymentMethod ?? "").toUpperCase()}
         </div>
+        {typeof order.whatsappText === "string" && typeof order.whatsappTo === "string" ? (
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ marginTop: "1.1rem", width: "100%", background: "#16A34A" }}
+            onClick={() => window.open(`https://wa.me/${order.whatsappTo}?text=${encodeURIComponent(String(order.whatsappText))}`, "_blank")}
+          >
+            💬 Send order on WhatsApp
+          </button>
+        ) : null}
         {typeof order.paymentUrl === "string" && order.paymentUrl ? (
           <button
             type="button"
@@ -1159,6 +1517,10 @@ function InquiryModal({ preview, catalog, item, onClose }: { preview: boolean; c
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
 
+  const waTo = catalog.whatsappStore ? catalog.contact.phone?.replace(/\D/g, "") : "";
+  const waText = [`Hi ${catalog.businessName}! I'd like to enquire about: ${item.name}`, "", ...form.fields.map((f) => (values[f.id]?.trim() ? `${f.label}: ${values[f.id].trim()}` : ""))].filter((l, i) => l !== "" || i === 1).join("\n");
+  const waLink = waTo ? `https://wa.me/${waTo}?text=${encodeURIComponent(waText)}` : "";
+
   async function send(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -1167,6 +1529,9 @@ function InquiryModal({ preview, catalog, item, onClose }: { preview: boolean; c
       setDone(form.successMessage);
       return;
     }
+    // An Online Store has no inbox behind it: the enquiry reaches the owner on WhatsApp. It opens at once (a button on the thank-you screen
+    // opens it again if the browser blocked the new tab); the enquiry is also saved.
+    if (waLink) window.open(waLink, "_blank");
     setBusy(true);
     try {
       const res = await submitInquiry(catalog.slug, { productId: item.id, values });
@@ -1195,7 +1560,10 @@ function InquiryModal({ preview, catalog, item, onClose }: { preview: boolean; c
             <div style={{ width: 54, height: 54, borderRadius: "50%", background: "rgba(34,197,94,0.15)", color: "#4ADE80", display: "grid", placeItems: "center", margin: "0 auto", fontSize: 26 }}>✓</div>
             <div style={{ color: "var(--text-primary)", fontWeight: 700 }}>{done}</div>
             {preview ? <div style={{ color: "var(--text-muted)", fontSize: "0.74rem" }}>Preview mode — nothing was sent.</div> : null}
-            <button type="button" className="btn-primary" onClick={onClose} style={{ justifySelf: "center", marginTop: 6 }}>Close</button>
+            {waLink && !preview ? (
+              <a href={waLink} target="_blank" rel="noreferrer" className="btn-primary" style={{ justifySelf: "center", marginTop: 6, textDecoration: "none", background: "#16A34A" }}>💬 Send on WhatsApp</a>
+            ) : null}
+            <button type="button" className="btn-secondary" onClick={onClose} style={{ justifySelf: "center", marginTop: 6 }}>Close</button>
           </div>
         ) : (
           <form onSubmit={send} style={{ display: "grid", gap: "0.85rem", marginTop: "0.85rem" }}>
@@ -1211,7 +1579,7 @@ function InquiryModal({ preview, catalog, item, onClose }: { preview: boolean; c
 
             {preview ? (
               <div style={{ border: "1px dashed rgba(129,140,248,0.55)", background: "rgba(99,102,241,0.1)", color: "#C7D2FE", borderRadius: 10, padding: "0.6rem 0.75rem", fontSize: "0.76rem", lineHeight: 1.45 }}>
-                Preview mode — enquiries are not sent from here. On your live store they arrive in your inbox.
+                Preview mode — enquiries are not sent from here. {catalog.whatsappStore ? "On your live store they open in WhatsApp on your number." : "On your live store they arrive in your inbox."}
               </div>
             ) : null}
 
