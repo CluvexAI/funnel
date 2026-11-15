@@ -3,6 +3,7 @@
 // Collections mirror the plan's schema (§7 / §19.9); legacy `cluvex:pipelines`
 // and `cluvex:pipeline-leads` keys are merged in for backwards compatibility.
 
+import { NEW_LEADS, REPORT_SENT, WON, hostOf, phoneKey, type AuditLeadEvent, type InternalEvent, type LeadStageEvent, type LeadWonEvent } from "@/lib/crm/events";
 import { useSyncExternalStore } from "react";
 import { getFunnelsRaw } from "@/components/funnel/storage";
 import { templateSteps } from "./playbooks";
@@ -519,6 +520,9 @@ let syncBlocked = false;
 let pushing = false;
 let dirty = false;
 let pushTimer: number | null = null;
+export const CRM_REFRESH_EVENT = "cluvex:crm-refresh";
+/** True once the CRM has loaded from the server (always true where sync is off: tests, the server). */
+export const isCrmLoaded = (): boolean => !syncEnabled() || syncLoaded;
 const pendingAcks = new Set<string>();
 const seenCaptures = new Set<string>();
 
@@ -531,12 +535,29 @@ function adoptServerDoc(doc: unknown, rev: number): void {
   window.dispatchEvent(new Event(UPDATE_EVENT));
 }
 
-type InboxItem = { id: string; input: CaptureInput };
+type InboxItem = { id: string; input: CaptureInput; event?: InternalEvent };
+const stageAttempts = new Map<string, number>();
 
 /** File waiting public-form submissions into the pipeline (normal dedupe / consent / lane rules) and queue their acknowledgement. */
-function drainInbox(items: InboxItem[] | undefined): void {
-  for (const item of items ?? []) {
-    if (seenCaptures.has(item.id)) continue;
+export function drainInbox(items: InboxItem[] | undefined): void {
+  const waiting = (items ?? []).filter((i) => !seenCaptures.has(i.id));
+  // Audit leads are filed before "report sent" moves, so a move for an audit finds the lead the same batch created.
+  const ordered = [...waiting.filter((i) => i.event?.kind === "audit_lead"), ...waiting.filter((i) => i.event?.kind !== "audit_lead")];
+  for (const item of ordered) {
+    if (item.event) {
+      try {
+        if (item.event.kind === "audit_lead") fileAuditLead(item.event);
+        else if ((item.event.kind === "lead_won" ? fileLeadWon(item.event) : fileLeadStage(item.event)) === "missing") {
+          // The lead is not here (yet): try once more on the next pull, then drop the event without an error.
+          const n = (stageAttempts.get(item.id) ?? 0) + 1;
+          stageAttempts.set(item.id, n);
+          if (n < 2) continue;
+        }
+      } catch { /* an event that cannot be filed must not block the rest */ }
+      seenCaptures.add(item.id);
+      pendingAcks.add(item.id);
+      continue;
+    }
     seenCaptures.add(item.id);
     try { captureLead(item.input); } catch { /* a malformed submission must not block the rest */ }
     pendingAcks.add(item.id); // acknowledged (removed from the inbox) with the next save
@@ -619,6 +640,8 @@ function startSync(): void {
   if (syncStarted || !syncEnabled()) return;
   syncStarted = true;
   void pullFromServer(true);
+  // An audit started in this browser: look at the inbox right away, so the new lead shows up in the Sales Pipeline without waiting for the next poll.
+  window.addEventListener(CRM_REFRESH_EVENT, () => { if (syncLoaded && !syncBlocked) void pullFromServer(false); });
   window.setInterval(() => {
     if (document.visibilityState === "visible" && syncLoaded && !syncBlocked) void pullFromServer(false);
   }, 20_000);
@@ -756,6 +779,7 @@ function buildLanes(pipelineId: string, preset: PresetKey): Lane[] {
     requireAmount: stage.requireAmount ?? false,
     wipLimit: null,
     onEnter: [],
+    ...(stage.hint ? { hint: stage.hint } : {}),
   }));
 }
 
@@ -784,16 +808,20 @@ export function useLanes(pipelineId: string): Lane[] {
   return db.lanes.filter((l) => l.pipelineId === pipelineId).sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
+/**
+ * The Pipeline CRM's pipelines: lead-magnet forms, your own boards, automations. The automatic Sales Pipeline (system "sales", filled by
+ * Lead Finder and AI Audit) is a separate tool with its own page, so it never appears in these lists.
+ */
 export function usePipelines(): Pipeline[] {
   const db = useCrm();
-  return db.pipelines;
+  return db.pipelines.filter((p) => !p.system);
 }
 
 export function pipelineById(id: string): Pipeline | undefined {
   return getDb().pipelines.find((p) => p.id === id);
 }
 
-export function createPipeline(name: string, preset: PresetKey = "standard"): Pipeline {
+export function createPipeline(name: string, preset: PresetKey = "standard", system?: "sales"): Pipeline {
   const db = getDb();
   const pipeline: Pipeline = {
     id: uid("pipe"),
@@ -802,6 +830,7 @@ export function createPipeline(name: string, preset: PresetKey = "standard"): Pi
     createdAt: Date.now(),
     preset,
     type: preset === "task" ? "task" : "opportunity",
+    ...(system ? { system } : {}),
   };
   commit((d) => {
     d.pipelines = [...d.pipelines, pipeline];
@@ -893,7 +922,19 @@ export function addLane(pipelineId: string, name: string, stageKind: StageKind =
   return lane;
 }
 
+/** The Sales Pipeline's first two stages carry the automation: they cannot be renamed or deleted. */
+export function isLockedSalesLane(lane: Lane | undefined, db: CrmDb = getDb()): boolean {
+  if (!lane) return false;
+  const p = db.pipelines.find((x) => x.id === lane.pipelineId);
+  const n = lane.name.trim().toLowerCase();
+  return p?.system === "sales" && (n === NEW_LEADS.toLowerCase() || n === REPORT_SENT.toLowerCase());
+}
+
 export function updateLane(laneId: string, patch: Partial<Lane>): void {
+  if (patch.name !== undefined && isLockedSalesLane(getDb().lanes.find((l) => l.id === laneId)) && patch.name.trim().toLowerCase() !== getDb().lanes.find((l) => l.id === laneId)!.name.toLowerCase()) {
+    const { name: _ignored, ...rest } = patch; // eslint-disable-line @typescript-eslint/no-unused-vars
+    patch = rest;
+  }
   commit((d) => {
     d.lanes = d.lanes.map((l) => (l.id === laneId ? { ...l, ...patch } : l));
   });
@@ -929,6 +970,7 @@ export function deleteLane(laneId: string, moveToLaneId?: string): { ok: boolean
   const db = getDb();
   const lane = db.lanes.find((l) => l.id === laneId);
   if (!lane) return { ok: false, error: "Stage not found." };
+  if (isLockedSalesLane(lane, db)) return { ok: false, error: "This stage fills the Sales Pipeline automatically, so it can't be deleted. You can add your own stages." };
   const siblings = db.lanes
     .filter((l) => l.pipelineId === lane.pipelineId)
     .sort((a, b) => a.sortOrder - b.sortOrder);
@@ -955,6 +997,7 @@ export function deleteLane(laneId: string, moveToLaneId?: string): { ok: boolean
 }
 
 export function applyPreset(pipelineId: string, preset: PresetKey): void {
+  if (getDb().pipelines.find((p) => p.id === pipelineId)?.system) return; // the Sales Pipeline keeps its stages
   commit((d) => {
     const oldLanes = d.lanes.filter((l) => l.pipelineId === pipelineId).sort((a, b) => a.sortOrder - b.sortOrder);
     const newLanes = buildLanes(pipelineId, preset);
@@ -3581,5 +3624,156 @@ export function ensurePlaybookFor(config: AgentConfig): void {
   }));
   commit((d) => {
     d.playbookSteps = [...d.playbookSteps, ...steps];
+  });
+}
+
+
+// ─── Sales Pipeline: filled by audit reports ─────────────────────────────────
+// A reseller generates an audit report -> the server puts an "audit_lead" event in the CRM inbox -> this console files it as a lead in
+// New Leads of the automatic Sales Pipeline. When the report is sent, a "lead_stage" event moves it to Report Sent. Both are safe to
+// repeat: one lead per business, and a card the reseller already moved is never pulled back.
+
+/** The workspace's one Sales Pipeline: found by its system flag, or created from the Audit outreach preset the first time it is needed. */
+export function ensureSalesPipeline(): Pipeline {
+  const existing = getDb().pipelines.find((p) => p.system === "sales");
+  if (existing) {
+    ensureLanes(existing.id);
+    return existing;
+  }
+  return createPipeline("Sales Pipeline", "audit_outreach", "sales");
+}
+
+const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const laneNamed = (db: CrmDb, pipelineId: string, name: string): Lane | undefined => db.lanes.find((l) => l.pipelineId === pipelineId && sameText(l.name, name));
+
+/**
+ * The Sales Pipeline lead this audit / business already has: by the lead the audit was started from, the audit, the Google place, the
+ * phone, then the website. Only the Sales Pipeline is searched: Pipeline CRM (lead-magnet and form leads) is a separate tool, so a CRM
+ * lead with the same phone is never "the same lead" and an audit never lands there.
+ */
+export function findLeadForBusiness(db: CrmDb, k: { leadId?: string; auditId?: string; placeId?: string; phone?: string; website?: string; email?: string; name?: string }): CrmLead | undefined {
+  const salesIds = new Set(db.pipelines.filter((p) => p.system === "sales").map((p) => p.id));
+  const pool = db.leads.filter((l) => salesIds.has(l.pipelineId));
+  if (k.leadId) { const l = pool.find((x) => x.id === k.leadId); if (l) return l; }
+  if (k.auditId) { const l = pool.find((x) => x.auditId === k.auditId); if (l) return l; }
+  if (k.placeId) { const l = pool.find((x) => x.placeId === k.placeId); if (l) return l; }
+  const pk = phoneKey(k.phone ?? "");
+  if (pk) { const l = pool.find((x) => phoneKey(x.phone) === pk); if (l) return l; }
+  const host = hostOf(k.website ?? "");
+  if (host) { const l = pool.find((x) => (x.website && hostOf(x.website) === host) || hostOf(x.sourceMeta?.url ?? "") === host); if (l) return l; }
+  const mail = (k.email ?? "").trim().toLowerCase();
+  if (mail) { const l = pool.find((x) => x.email.trim().toLowerCase() === mail); if (l) return l; }
+  // Last resort, for a client created without any of the above: the exact same business name (ignoring case and spacing).
+  const nm = (k.name ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (nm && !k.leadId && !k.auditId && !k.placeId) { const l = pool.find((x) => x.name.replace(/\s+/g, " ").trim().toLowerCase() === nm); if (l) return l; }
+  return undefined;
+}
+
+/**
+ * Files an "audit_lead" event. An existing Sales Pipeline lead for the business only gets the audit attached and keeps its stage; a new
+ * one is created in New Leads (or Report Sent when the report had already been sent). Consent is never marked as granted.
+ */
+export function fileAuditLead(ev: AuditLeadEvent): { lead: CrmLead; created: boolean } | null {
+  const b = ev.business;
+  const found = findLeadForBusiness(getDb(), { leadId: ev.leadId, auditId: ev.auditId, placeId: b.placeId, phone: b.phone, website: b.website });
+  if (found) {
+    commit((d) => {
+      d.leads = d.leads.map((l) => l.id !== found.id ? l : {
+        ...l, auditId: ev.auditId, auditScore: ev.score ?? l.auditScore, placeId: l.placeId || b.placeId || undefined, website: l.website || b.website || undefined,
+        city: l.city || b.city || undefined, category: l.category || b.category || undefined, email: l.email || b.email, phone: l.phone || b.phone, version: l.version + 1, updatedAt: Date.now(),
+      });
+    });
+    return { lead: leadById(found.id)!, created: false };
+  }
+  const sales = ensureSalesPipeline();
+  const { lead } = captureLead({
+    pipelineId: sales.id, name: b.name, email: b.email, phone: b.phone,
+    sourceMeta: { pageTitle: b.placeId ? "Lead Finder" : "AI Audit", referrer: b.placeId ? "lead-finder" : "ai-audit", url: b.mapsUrl || undefined },
+  });
+  if (!lead) return null;
+  commit((d) => {
+    d.leads = d.leads.map((l) => l.id !== lead.id ? l : {
+      ...l, origin: b.placeId ? ("lead_finder" as const) : ("ai_audit" as const), placeId: b.placeId || undefined, website: b.website || undefined,
+      city: b.city || undefined, category: b.category || undefined, auditId: ev.auditId, auditScore: ev.score ?? undefined,
+    });
+    // The first history row says why the lead exists.
+    let done = false;
+    d.stageHistory = d.stageHistory.map((h) => (!done && h.leadId === lead.id ? ((done = true), { ...h, note: "Audit report generated" }) : h));
+  });
+  const target = ev.sentAt ? laneNamed(getDb(), sales.id, REPORT_SENT) : undefined;
+  if (target && target.id !== lead.laneId) moveLead({ leadId: lead.id, toLaneId: target.id, movedByType: "automation", note: "Report already sent" });
+  return { lead: leadById(lead.id)!, created: true };
+}
+
+/** Files a "lead_stage" event: moves the audit's lead only while it sits in one of the allowed stages of the Sales Pipeline. */
+export function fileLeadStage(ev: LeadStageEvent): "moved" | "skipped" | "missing" {
+  const db = getDb();
+  const salesIds = new Set(db.pipelines.filter((p) => p.system === "sales").map((p) => p.id));
+  const lead = db.leads.find((l) => l.auditId === ev.auditId && salesIds.has(l.pipelineId));
+  if (!lead) return "missing";
+  const from = db.lanes.find((l) => l.id === lead.laneId);
+  if (!from || !ev.onlyFrom.some((n) => sameText(n, from.name))) return "skipped";
+  const to = laneNamed(db, lead.pipelineId, ev.toStage);
+  if (!to) return "skipped";
+  const r = moveLead({ leadId: lead.id, toLaneId: to.id, movedByType: "automation", note: "Report sent" });
+  return r.ok ? "moved" : "skipped";
+}
+
+/**
+ * Files a "lead_won" event: a client portal was created for this business, so its Sales Pipeline lead moves to Won (from any open stage,
+ * including Not Interested: they became a client after all). A lead that is already Won, or lost for good, is left alone. "missing" means
+ * the business has no lead here (retried once by the inbox drain, then dropped: a portal for a business that never was a lead is normal).
+ */
+export function fileLeadWon(ev: LeadWonEvent): "moved" | "skipped" | "missing" {
+  const db = getDb();
+  const b = ev.business;
+  const lead = findLeadForBusiness(db, { placeId: b.placeId, phone: b.phone, website: b.website, email: b.email, name: b.name });
+  if (!lead) return "missing";
+  const from = db.lanes.find((l) => l.id === lead.laneId);
+  const won = db.lanes.find((l) => l.pipelineId === lead.pipelineId && (l.stageKind === "won" || sameText(l.name, WON)));
+  if (!won || !from || from.id === won.id || from.stageKind === "lost") {
+    if (lead.portalId !== ev.portalId && won && from?.id === won.id) commit((d) => { d.leads = d.leads.map((l) => (l.id === lead.id ? { ...l, portalId: ev.portalId } : l)); });
+    return "skipped";
+  }
+  const r = moveLead({ leadId: lead.id, toLaneId: won.id, amount: lead.wonAmount ?? 0, movedByType: "automation", note: `Client portal created: ${b.name}` });
+  if (!r.ok) return "skipped";
+  commit((d) => { d.leads = d.leads.map((l) => (l.id === lead.id ? { ...l, portalId: ev.portalId } : l)); });
+  return "moved";
+}
+
+export interface BackfillAudit {
+  id: string;
+  leadId?: string | null;
+  sentAt?: number | null;
+  scores?: { overall?: number } | null;
+  business: { name: string; website?: string; city?: string; category?: string; phone?: string; email?: string; placeId?: string; mapsUrl?: string; rating?: number | null; reviews?: number | null };
+}
+
+/**
+ * One time per workspace: files every earlier audit that has no lead (New Leads, or Report Sent when it was already sent). The flag lives
+ * in the CRM document, so it never runs twice, and the filing is idempotent anyway. Returns how many leads were created.
+ */
+export function backfillSalesLeads(audits: BackfillAudit[], now = Date.now()): number {
+  if (getDb().salesBackfillAt) return 0;
+  let created = 0;
+  for (const a of audits.slice(0, 500)) {
+    if (!a.business?.name) continue;
+    const r = fileAuditLead({
+      kind: "audit_lead", system: "sales", auditId: a.id, leadId: a.leadId ?? "", score: a.scores?.overall ?? null, sentAt: a.sentAt ?? null,
+      business: {
+        name: a.business.name, phone: a.business.phone ?? "", email: a.business.email ?? "", website: a.business.website ?? "", city: a.business.city ?? "", category: a.business.category ?? "",
+        placeId: a.business.placeId ?? "", mapsUrl: a.business.mapsUrl ?? "", rating: a.business.rating ?? null, reviews: a.business.reviews ?? null,
+      },
+    });
+    if (r?.created) created++;
+  }
+  commit((d) => { d.salesBackfillAt = now; });
+  return created;
+}
+
+/** Records where a lead came from and the facts that identify the business (so the same business is recognised again). */
+export function patchLeadFacts(leadId: string, facts: Partial<Pick<CrmLead, "origin" | "placeId" | "website" | "city" | "category" | "auditId" | "auditScore">>): void {
+  commit((d) => {
+    d.leads = d.leads.map((l) => (l.id === leadId ? { ...l, ...Object.fromEntries(Object.entries(facts).filter(([, v]) => v !== undefined && v !== "")), updatedAt: Date.now() } : l));
   });
 }

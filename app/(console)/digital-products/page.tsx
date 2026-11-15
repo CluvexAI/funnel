@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { MyProducts } from "@/components/digital-products/my-products";
+import { OrdersTable } from "@/components/digital-products/orders-table";
 
 interface Product {
   id: string; name: string; description: string; price: number; compareAtPrice: number | null; currency: string;
@@ -13,13 +15,12 @@ interface PortalRow { id: string; name: string; slug: string; status: string; pr
 const TYPE_LABEL: Record<string, string> = { digital: "Digital", service: "Service", physical: "Physical", menu_item: "Menu item" };
 const money = (n: number, cur: string) => new Intl.NumberFormat("en-IN", { style: "currency", currency: cur || "INR", maximumFractionDigits: 0 }).format(n);
 
-export default function DigitalProductsPage() {
+function ClientStoreProducts() {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [portals, setPortals] = useState<PortalRow[]>([]);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [portalId, setPortalId] = useState("");
-  const [type, setType] = useState("");
   const [status, setStatus] = useState("");
 
   useEffect(() => {
@@ -32,27 +33,21 @@ export default function DigitalProductsPage() {
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return (products ?? []).filter((p) =>
-      (!portalId || p.portalId === portalId) && (!type || p.type === type) && (!status || p.status === status) &&
+      (!portalId || p.portalId === portalId) && (!status || p.status === status) &&
       (!needle || p.name.toLowerCase().includes(needle) || p.portalName.toLowerCase().includes(needle)));
-  }, [products, q, portalId, type, status]);
+  }, [products, q, portalId, status]);
 
   const stats = useMemo(() => {
     const all = products ?? [];
     return [
       { label: "Products", value: String(all.length) },
       { label: "Live", value: String(all.filter((p) => p.status === "live").length) },
-      { label: "Digital", value: String(all.filter((p) => p.type === "digital").length) },
       { label: "Stores", value: String(portals.filter((p) => p.productCount > 0).length) },
     ];
   }, [products, portals]);
 
   return (
     <>
-      <div className="animate-fade-up" style={{ marginBottom: "1.5rem" }}>
-        <h1 className="page-title">Digital Products</h1>
-        <p className="page-subtitle">Every product and service across your client stores. Edit them in each store's Store Studio.</p>
-      </div>
-
       {error ? <div className="card" role="alert">{error}</div> : products === null ? <p style={{ color: "var(--text-muted)" }}>Loading…</p> : (
         <>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "0.75rem", marginBottom: "1.25rem" }}>
@@ -65,10 +60,6 @@ export default function DigitalProductsPage() {
               <option value="">All stores</option>
               {portals.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.productCount})</option>)}
             </select>
-            <select className="input" style={{ width: "auto" }} aria-label="Type" value={type} onChange={(e) => setType(e.target.value)}>
-              <option value="">All types</option>
-              {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
             <select className="input" style={{ width: "auto" }} aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="">Live &amp; draft</option><option value="live">Live</option><option value="draft">Draft</option>
             </select>
@@ -77,7 +68,7 @@ export default function DigitalProductsPage() {
           {products.length === 0 ? (
             <div className="card" style={{ textAlign: "center", padding: "2.5rem" }}>
               <h2 style={{ fontSize: "1rem", fontWeight: 700 }}>No products yet</h2>
-              <p style={{ fontSize: "0.82rem", color: "var(--text-muted)", margin: "0.4rem 0 1rem" }}>Products appear here as soon as a client store has some.</p>
+              <p style={{ fontSize: "0.82rem", color: "var(--text-muted)", margin: "0.4rem 0 1rem" }}>Digital products appear here as soon as a client store has some. A store's services and other items are managed in Client Portals.</p>
               <Link href="/client-portals" className="btn-primary" style={{ fontSize: "0.82rem", textDecoration: "none" }}>Open Client Portals</Link>
             </div>
           ) : shown.length === 0 ? <div className="card"><p style={{ fontSize: "0.85rem" }}>Nothing matches those filters.</p></div> : (
@@ -115,6 +106,27 @@ export default function DigitalProductsPage() {
           )}
         </>
       )}
+    </>
+  );
+}
+
+type Tab = "mine" | "orders" | "stores";
+const TABS: [Tab, string][] = [["mine", "My products"], ["orders", "Orders"], ["stores", "Client store products"]];
+
+export default function DigitalProductsPage() {
+  const [tab, setTab] = useState<Tab>("mine");
+  return (
+    <>
+      <div className="animate-fade-up" style={{ marginBottom: "1.25rem" }}>
+        <h1 className="page-title">Digital Products</h1>
+        <p className="page-subtitle">Sell eBooks and downloads from your Lead Magnet pages: buyers pay, then download. Client-store products are listed in the last tab.</p>
+      </div>
+      <div role="tablist" style={{ display: "flex", gap: 6, marginBottom: "1.25rem", flexWrap: "wrap" }}>
+        {TABS.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "btn-primary" : "btn-secondary"} style={{ fontSize: "0.82rem" }} onClick={() => setTab(id)}>{label}</button>
+        ))}
+      </div>
+      {tab === "mine" ? <MyProducts /> : tab === "orders" ? <OrdersTable /> : <ClientStoreProducts />}
     </>
   );
 }

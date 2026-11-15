@@ -113,7 +113,40 @@ export function payPortal(db: PortalsDb, portalId: string, actorId: string, now:
     now,
   });
   if (!charge.ok) return charge;
+  return { ok: true, billing: startPaidTerm(db, portal.id, actorId, now, pricing, charge.entry.id, charge.existing, `${pricing.credits} credits charged.`) };
+}
 
+/**
+ * Pay a Due / Frozen portal, or renew it, with a VERIFIED MONEY PAYMENT to the platform instead of Build Credits. The state change is
+ * the same as payPortal; no credits are deducted, and one zero-amount ledger entry records it. The idempotency key is the order id,
+ * so a repeated call (browser verify and webhook together) changes nothing the second time.
+ */
+export function payPortalFunded(db: PortalsDb, portalId: string, actorId: string, now: number, orderId: string, paidRupees: number): PayResult & { already?: boolean } {
+  const portal = findPortal(db, portalId);
+  const billing = findBilling(db, portalId);
+  if (!portal || !billing) return { ok: false, error: "Portal not found." };
+  if (billing.state === "cancelled") return { ok: false, error: "Billing is cancelled." };
+  const key = `sub:${orderId}`;
+  const replay = db.creditLedger.find((e) => e.idempotencyKey === key);
+  if (replay) return { ok: true, billing, already: true };
+
+  const pricing = activePricing(db, now);
+  const entry = chargeCredits(db, {
+    agencyId: portal.agencyId, portalId, amount: 0, credit: true, actorId, idempotencyKey: key, now,
+    type: billing.state === "paid" || billing.graceEndsAt != null || billing.state === "frozen" ? "renewal" : "charge",
+  });
+  if (!entry.ok) return entry;
+  const money = `₹${paidRupees.toLocaleString("en-IN")} paid`;
+  return { ok: true, billing: startPaidTerm(db, portal.id, actorId, now, pricing, entry.entry.id, false, money + ".", { paidRupees, orderId }) };
+}
+
+/** The shared state change: paid, a new term (from the current end when renewing early), grace cleared, an audit row and a notification. */
+function startPaidTerm(
+  db: PortalsDb, portalId: string, actorId: string, now: number, pricing: ReturnType<typeof activePricing>,
+  ledgerId: string, replay: boolean, paidText: string, extra: Record<string, unknown> = {},
+): PortalBilling {
+  const portal = findPortal(db, portalId)!;
+  const billing = findBilling(db, portalId)!;
   const wasFrozen = billing.state === "frozen";
   const base = billing.state === "paid" && billing.termEnd > now ? billing.termEnd : now;
   billing.state = "paid";
@@ -121,7 +154,7 @@ export function payPortal(db: PortalsDb, portalId: string, actorId: string, now:
   billing.termEnd = base + pricing.termMonths * 30 * 86_400_000;
   billing.graceEndsAt = null;
   billing.creditsAmount = pricing.credits;
-  billing.lastLedgerId = charge.entry.id;
+  billing.lastLedgerId = ledgerId;
   billing.remindersSent = [];
 
   pushAudit(db, {
@@ -130,7 +163,7 @@ export function payPortal(db: PortalsDb, portalId: string, actorId: string, now:
     actorType: "agency",
     actorId,
     action: wasFrozen ? "billing.renewed" : "billing.charged",
-    details: { credits: pricing.credits, termEnd: billing.termEnd, replay: charge.existing },
+    details: { credits: pricing.credits, termEnd: billing.termEnd, replay, ...extra },
     now,
   });
   pushNotification(db, {
@@ -140,10 +173,10 @@ export function payPortal(db: PortalsDb, portalId: string, actorId: string, now:
     template: "billing_paid",
     recipient: portal.agencyId,
     subject: `Payment received — ${portal.businessName}`,
-    body: `${pricing.credits} credits charged. Service is active until ${new Date(billing.termEnd).toDateString()}.`,
+    body: `${paidText} Service is active until ${new Date(billing.termEnd).toDateString()}.`,
     now,
   });
-  return { ok: true, billing };
+  return billing;
 }
 
 /** Admin-only credit adjustment (§8 — refunds/adjustments are never automatic). */

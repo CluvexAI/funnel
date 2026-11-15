@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { SubscriptionPay } from "@/components/billing/subscription-pay";
 import { DEFAULT_COMMISSION_PLAN } from "@/components/reselling/store";
 
 type Me = { user: { kind: string; accountState: string | null; trialEndsAt: number | null; paidUntil: number | null } | null };
@@ -90,6 +91,11 @@ export function TrialEnded() {
             {line}
           </div>
         ))}
+      </div>
+
+      {/* Pay the platform directly. Shown only once an admin has set the membership price (the server decides); the account unlocks as soon as the payment is verified. */}
+      <div style={{ marginBottom: 14 }}>
+        <SubscriptionPay purpose="reseller" returnTo="trial-ended" hideIfUnavailable title={wasPaid ? "Renew your membership" : "Upgrade your membership"} onPaid={() => window.setTimeout(() => window.location.replace("/"), 1600)} />
       </div>
 
       <a

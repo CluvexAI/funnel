@@ -3,7 +3,8 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { failure, readJson } from "@/lib/auth/http";
 import { guard } from "@/lib/auth/session";
-import { deletePage, updatePage } from "@/lib/link-in-bio/store";
+import { releaseZone } from "@/lib/link-in-bio/domain";
+import { deletePage, getPageById, updatePage } from "@/lib/link-in-bio/store";
 import { ownerRoute } from "@/lib/workspace-guard";
 
 async function PUT_(request: NextRequest, ctx: { params: Promise<{ id: string }> }): Promise<Response> {
@@ -20,7 +21,11 @@ async function DELETE_(request: NextRequest, ctx: { params: Promise<{ id: string
   await connection();
   const g = guard(request, ["admin", "reseller"]);
   if (!g.ok) return failure({ error: g.error, code: "forbidden", status: g.status });
-  return deletePage((await ctx.params).id) ? NextResponse.json({ ok: true }) : failure({ error: "Page not found.", code: "missing", status: 404 });
+  const id = (await ctx.params).id;
+  const domain = getPageById(id)?.domain;
+  const gone = deletePage(id);
+  if (gone) releaseZone(domain); // a name-server domain's zone at the DNS provider goes with the page
+  return gone ? NextResponse.json({ ok: true }) : failure({ error: "Page not found.", code: "missing", status: 404 });
 }
 
 export const PUT = ownerRoute(PUT_);

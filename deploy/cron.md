@@ -7,6 +7,7 @@ Several things are time-based and must not depend on someone having the console 
 2. Billing jobs: renewal reminders (30/7/1 days), freeze after grace, auto-renew
 3. Booking: 24-hour reminders queued, then queued booking emails sent
 4. Portal messages: queued emails sent through InsForge (WhatsApp / in-app are still simulated)
+5. Link in Bio custom domains: daily DNS re-checks (3 misses in a row = lapsed, 7-day grace), HTTPS polling and retries (the heavy part runs about every 15 minutes)
 
 It requires `Authorization: Bearer $CRON_SECRET` and refuses to run (503) if `CRON_SECRET` is not set.
 Response is 200 when every step succeeded, 207 with a `failed` list otherwise. `/api/cron/content-studio` still

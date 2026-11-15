@@ -8,6 +8,7 @@
 import { createElement, useEffect, useRef, useState, type ReactNode } from "react";
 import { submitLead } from "@/components/pipeline/store";
 import { recordLead } from "@/components/funnel/storage";
+import { CheckoutWindow, formatPrice, useProduct } from "@/components/digital-products/checkout";
 import { IMAGE_ACCEPT, isInstagramPostUrl, isVideoFileUrl, placeholderImage, uploadMedia } from "./media";
 import type { ElementTypeName, NodeStyle, Props } from "./model";
 import { sanitizeHtml, sanitizeSvg } from "./sanitize";
@@ -17,7 +18,7 @@ import { progressBarStyle, type ProgressVariant } from "./progress-presets";
 
 // ─── Schema types ─────────────────────────────────────────────────────────────
 
-export type PropType = "text" | "textarea" | "number" | "select" | "toggle" | "list" | "color";
+export type PropType = "text" | "textarea" | "number" | "select" | "toggle" | "list" | "color" | "digitalProduct";
 
 export interface PropField {
   key: string;
@@ -2124,6 +2125,63 @@ function CartWidget({ props }: { props: Props }) {
   );
 }
 
+// ─── Digital Products (sold from this page) ───────────────────────────────────
+// The page only stores the product id. Title, price and cover are read from the server, and the charge is always the server's price.
+
+function DigitalProductWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
+  const productId = String(props.productId ?? "").trim();
+  const state = useProduct(productId);
+  const [open, setOpen] = useState(false);
+  const label = String(props.buttonText ?? "Buy now");
+
+  if (state.status === "idle") return <div style={{ ...CARD_SURFACE, textAlign: "center", color: "var(--text-muted)", fontSize: "0.85rem" }}>{ctx.mode === "editor" ? "Choose a digital product in the settings panel." : null}</div>;
+  if (state.status === "loading") return <div style={{ ...CARD_SURFACE, color: "var(--text-muted)", fontSize: "0.85rem" }}>Loading…</div>;
+  if (state.status === "missing") return <div style={{ ...CARD_SURFACE, textAlign: "center", color: "var(--text-muted)", fontSize: "0.85rem" }}>{ctx.mode === "editor" ? "This product is a draft or no longer exists. Publish it under Digital Products." : "This product isn't available right now."}</div>;
+  const { product } = state;
+  const canBuy = state.buyable || ctx.mode !== "live";
+  return (
+    <div style={{ ...CARD_SURFACE, padding: 0, overflow: "hidden" }}>
+      {props.showCover !== false && product.coverUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={product.coverUrl} alt={product.title} style={{ width: "100%", aspectRatio: "3 / 2", objectFit: "cover", display: "block" }} />
+      ) : null}
+      <div style={{ padding: 16, display: "grid", gap: 8 }}>
+        {product.badge ? <span style={{ justifySelf: "start", fontSize: "0.7rem", fontWeight: 800, padding: "3px 9px", borderRadius: 999, background: "var(--accent)", color: "var(--btn-text)" }}>{product.badge}</span> : null}
+        <div style={{ fontSize: "1.15rem", fontWeight: 900, color: "var(--text)" }}>{product.title}</div>
+        {props.showDescription !== false && product.description ? <div style={{ fontSize: "0.88rem", color: "var(--text-muted)", whiteSpace: "pre-line" }}>{product.description}</div> : null}
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+          <span style={{ fontSize: "1.3rem", fontWeight: 900, color: "var(--accent)" }}>{formatPrice(product.price, product.currency)}</span>
+          {product.compareAtPrice ? <s style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>{formatPrice(product.compareAtPrice, product.currency)}</s> : null}
+        </div>
+        <button type="button" disabled={!canBuy} onClick={() => setOpen(true)} style={{ padding: "12px 18px", borderRadius: "var(--radius)", border: "none", background: "var(--btn-bg)", color: "var(--btn-text)", fontWeight: 900, cursor: canBuy ? "pointer" : "not-allowed", opacity: canBuy ? 1 : 0.6 }}>
+          {canBuy ? label : "Not available yet"}
+        </button>
+      </div>
+      {open ? <CheckoutWindow productId={productId} info={state} mode={ctx.mode} pipelineId={ctx.pipelineId} onClose={() => setOpen(false)} /> : null}
+    </div>
+  );
+}
+
+function BuyButtonWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
+  const productId = String(props.productId ?? "").trim();
+  const state = useProduct(productId);
+  const [open, setOpen] = useState(false);
+  const ready = state.status === "ready";
+  const canBuy = ready && (state.buyable || ctx.mode !== "live");
+  const text = String(props.label ?? "Buy now");
+  const price = ready && props.showPrice !== false ? ` · ${formatPrice(state.product.price, state.product.currency)}` : "";
+  return (
+    <>
+      <button type="button" disabled={ctx.mode === "live" && !canBuy} onClick={() => { if (!productId) { return; } setOpen(true); }}
+        style={{ width: "100%", boxSizing: "border-box", padding: "14px 22px", borderRadius: "var(--radius)", border: "none", background: "var(--btn-bg)", color: "var(--btn-text)", fontWeight: 900, fontSize: "1rem", cursor: "pointer", opacity: ctx.mode === "live" && !canBuy ? 0.6 : 1 }}>
+        {text}{price}
+      </button>
+      {ctx.mode === "editor" && !productId ? <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginTop: 4 }}>Choose a digital product in the settings panel.</div> : null}
+      {open && ready ? <CheckoutWindow productId={productId} info={state} mode={ctx.mode} pipelineId={ctx.pipelineId} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
 function SearchBarWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
   const [query, setQuery] = useState("");
 
@@ -3698,6 +3756,35 @@ export const WIDGETS: Record<ElementTypeName, WidgetDef> = {
     ],
     render: (props, ctx) => <FeaturedProductWidget props={props} ctx={ctx} />,
   },
+  digitalProduct: {
+    type: "digitalProduct",
+    name: "Digital Product",
+    category: "store",
+    icon: "📘",
+    isNew: true,
+    defaultProps: { productId: "", buttonText: "Buy now", showCover: true, showDescription: true },
+    fields: [
+      { key: "productId", label: "Product", type: "digitalProduct", help: "One of your products from Digital Products." },
+      { key: "buttonText", label: "Button text", type: "text" },
+      { key: "showCover", label: "Show cover image", type: "toggle" },
+      { key: "showDescription", label: "Show description", type: "toggle" },
+    ],
+    render: (props, ctx) => <DigitalProductWidget props={props} ctx={ctx} />,
+  },
+  buyButton: {
+    type: "buyButton",
+    name: "Buy Button",
+    category: "store",
+    icon: "🛒",
+    isNew: true,
+    defaultProps: { productId: "", label: "Buy now", showPrice: true },
+    fields: [
+      { key: "productId", label: "Product", type: "digitalProduct", help: "One of your products from Digital Products." },
+      { key: "label", label: "Button text", type: "text" },
+      { key: "showPrice", label: "Show the price on the button", type: "toggle" },
+    ],
+    render: (props, ctx) => <BuyButtonWidget props={props} ctx={ctx} />,
+  },
   divider: {
     type: "divider",
     name: "Divider",
@@ -3861,6 +3948,7 @@ export const QUICK_ADD_GROUPS: Array<{ label: string; types: ElementTypeName[] }
   { label: "Social", types: ["socialIcons"] },
   { label: "Social Widgets", types: ["instagramFeed"] },
   { label: "Order Elements", types: ["orderConfirmation", "orderForm"] },
+  { label: "Digital Products", types: ["digitalProduct", "buyButton"] },
   { label: "Store", types: ["cart", "searchBar", "collectionList", "featuredProducts", "upsell", "featuredProduct"] },
   { label: "Custom", types: ["code", "survey", "quiz", "calendar", "services", "rentals", "map", "svg", "reviews", "numberCounter", "qrCode", "pricingTable"] },
   { label: "Countdown", types: ["countdown", "minuteTimer", "dayTimer"] },

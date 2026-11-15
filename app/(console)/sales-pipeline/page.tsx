@@ -1,105 +1,90 @@
 "use client";
 
-import { useState } from "react";
+// Sales Pipeline. It fills itself: generate an audit report (Lead Finder or AI Audit) and the lead appears in New Leads; send the report and
+// it moves to Report Sent. From there you drag cards across stages, or remove them. It is NOT the Pipeline CRM: that one holds lead-magnet
+// and form leads. See components/pipeline/sales-board.tsx.
+
 import Link from "next/link";
-import { fmtMoney } from "@/components/pipeline/ui";
-import { usePipelineLeads, usePipelines, useLanes } from "@/components/pipeline/store";
+import { useEffect, useState } from "react";
+import { SalesBoard } from "@/components/pipeline/sales-board";
+import { backfillSalesLeads, ensureSalesPipeline, isCrmLoaded, leadsOf, useCrm, type BackfillAudit } from "@/components/pipeline/store";
+import { toast } from "@/components/pipeline/ui";
 import { useNow } from "@/components/reselling/store";
 
-const KIND_BADGE: Record<string, string> = { won: "badge-success", lost: "badge-danger", parked: "badge-neutral", scheduled: "badge-accent", open: "badge-neutral" };
-const DAY = 86_400_000;
+const tile = (bg: string, border?: string): React.CSSProperties => ({ width: 40, height: 40, borderRadius: 12, background: bg, border: border ?? "none", display: "grid", placeItems: "center", fontSize: "1.1rem", flex: "none" });
 
 export default function SalesPipelinePage() {
   // Cache Components forbids reading the clock during render; useNow() supplies it after mount.
   const now = useNow();
-  const pipelines = usePipelines();
-  const allLeads = usePipelineLeads();
-  const [chosen, setChosen] = useState("");
-  const pipelineId = chosen && pipelines.some((p) => p.id === chosen) ? chosen : pipelines[0]?.id ?? "";
-  const lanes = useLanes(pipelineId);
-  const leads = allLeads.filter((l) => l.pipelineId === pipelineId);
+  const db = useCrm();
+  const sales = db.pipelines.find((p) => p.system === "sales") ?? null;
+  const ready = isCrmLoaded();
+  const [howOpen, setHowOpen] = useState(false);
 
-  const won = leads.filter((l) => lanes.find((x) => x.id === l.laneId)?.stageKind === "won");
-  const lost = leads.filter((l) => lanes.find((x) => x.id === l.laneId)?.stageKind === "lost");
-  const open = leads.length - won.length - lost.length;
-  const closed = won.length + lost.length;
-  const winRate = closed ? Math.round((won.length / closed) * 100) : null;
-  const wonValue = won.reduce((s, l) => s + (l.wonAmount ?? 0), 0);
+  // The Sales Pipeline is made the first time it is needed (never before the CRM has loaded, so it cannot overwrite a saved one).
+  useEffect(() => {
+    if (ready && !sales) ensureSalesPipeline();
+  }, [ready, sales]);
 
-  const stats = [
-    { label: "Leads", value: String(leads.length) },
-    { label: "Open", value: String(open) },
-    { label: "Won", value: String(won.length) },
-    { label: "Win rate", value: winRate == null ? "—" : `${winRate}%` },
-    { label: "Won value", value: fmtMoney(wonValue) },
-  ];
+  // One time per workspace: file the audits made before this feature existed. Safe to repeat: one lead per audit and per business.
+  const backfillDone = !!db.salesBackfillAt;
+  useEffect(() => {
+    if (!ready || !sales || backfillDone) return;
+    let alive = true;
+    void fetch("/api/ai-audit", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { audits?: BackfillAudit[] } | null) => {
+        if (!alive || !d?.audits) return;
+        const n = backfillSalesLeads(d.audits);
+        if (n > 0) toast(`${n} earlier audit${n === 1 ? "" : "s"} added to your Sales Pipeline.`, "success");
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [ready, sales, backfillDone]);
+
+  const count = sales ? leadsOf(db, sales.id).length : 0;
+
+  const banner = count === 0 ? (
+    <div role="status" style={{ display: "flex", gap: "0.9rem", alignItems: "flex-start", padding: "1rem 1.1rem", marginBottom: "1.1rem", borderRadius: 18, background: "color-mix(in srgb, var(--accent) 9%, transparent)", border: "1px solid color-mix(in srgb, var(--accent) 30%, transparent)" }}>
+      <span aria-hidden="true" style={tile("color-mix(in srgb, var(--accent) 22%, transparent)")}>📋</span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <b style={{ fontSize: "0.95rem" }}>Your pipeline fills up automatically</b>
+        <p style={{ margin: "0.3rem 0 0.7rem", fontSize: "0.82rem", color: "var(--text-secondary)", lineHeight: 1.6 }}>
+          Leads land in <b>New Leads</b> when you generate an audit report for a business. Head to <b>Lead Finder</b>, find a business, and click <b>Generate Audit Report</b>. From here you can drag leads across stages or remove them.
+        </p>
+        <Link href="/lead-finder" className="btn-secondary" style={{ fontSize: "0.8rem", textDecoration: "none", borderRadius: 12, borderColor: "var(--accent)", color: "var(--accent-light)", fontWeight: 700 }}>Go to Lead Finder</Link>
+      </div>
+    </div>
+  ) : (
+    <div style={{ marginBottom: "0.9rem" }}>
+      <button type="button" className="btn-ghost" style={{ fontSize: "0.74rem" }} aria-expanded={howOpen} onClick={() => setHowOpen((o) => !o)}>{howOpen ? "Hide" : "How this fills"}</button>
+      {howOpen ? <p style={{ fontSize: "0.78rem", color: "var(--text-secondary)", margin: "0.3rem 0 0", maxWidth: 640, lineHeight: 1.6 }}>Generating an audit report adds the business to New Leads. Sending the report moves it to Report Sent. Everything after that is yours: drag cards, or remove them.</p> : null}
+    </div>
+  );
 
   return (
     <>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap", marginBottom: "1.5rem" }} className="animate-fade-up">
+      <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", paddingBottom: "1rem", marginBottom: "1.1rem", borderBottom: "1px solid var(--border)" }} className="animate-fade-up">
+        <Link href="/" className="btn-secondary" style={{ fontSize: "0.8rem", textDecoration: "none", borderRadius: 12 }}>← Back</Link>
+        <span aria-hidden="true" style={tile("color-mix(in srgb, var(--amber-500) 18%, transparent)", "1px solid color-mix(in srgb, var(--amber-500) 35%, transparent)")}>📞</span>
         <div>
-          <h1 className="page-title">Sales Pipeline</h1>
-          <p className="page-subtitle">Where every lead stands, and who is ready to close.</p>
-        </div>
-        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-          {pipelines.length > 1 ? (
-            <select className="input" style={{ width: "auto", fontSize: "0.8rem" }} value={pipelineId} onChange={(e) => setChosen(e.target.value)} aria-label="Pipeline">
-              {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          ) : null}
-          <Link href="/pipeline" className="btn-secondary" style={{ fontSize: "0.8rem", textDecoration: "none" }}>Open board</Link>
-          <Link href="/lead-finder" className="btn-primary" style={{ fontSize: "0.8rem", textDecoration: "none" }}>+ Find leads</Link>
+          <div style={{ fontWeight: 800, fontSize: "0.95rem" }}>Sales Pipeline</div>
+          <div style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>Track every conversation and follow-up to close faster.</div>
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "0.75rem", marginBottom: "1.5rem" }}>
-        {stats.map((s) => (
-          <div key={s.label} className="metric-card"><div className="metric-value" style={{ fontSize: "1.4rem" }}>{s.value}</div><div className="metric-label">{s.label}</div></div>
-        ))}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap", marginBottom: "1.1rem" }} className="animate-fade-up">
+        <div style={{ display: "flex", alignItems: "center", gap: "0.8rem" }}>
+          <span aria-hidden="true" style={tile("color-mix(in srgb, var(--accent) 28%, transparent)")}>📊</span>
+          <div>
+            <h1 className="page-title" style={{ margin: 0, fontSize: "1.45rem" }}>Pipeline</h1>
+            <p className="page-subtitle" style={{ margin: 0 }}>{count} total lead{count === 1 ? "" : "s"} · drag cards to move stages</p>
+          </div>
+        </div>
+        <Link href="/lead-finder" className="btn-secondary" style={{ fontSize: "0.82rem", textDecoration: "none", borderRadius: 14, borderColor: "var(--accent)", color: "var(--accent-light)", fontWeight: 700 }}>+ Find Leads</Link>
       </div>
 
-      {leads.length === 0 ? (
-        <div className="card" style={{ textAlign: "center", padding: "2.5rem" }}>
-          <h2 style={{ fontSize: "1rem", fontWeight: 700 }}>No leads in this pipeline yet</h2>
-          <p style={{ fontSize: "0.82rem", color: "var(--text-muted)", margin: "0.4rem 0 1rem" }}>Find local businesses with Lead Finder, or capture leads from your pages.</p>
-          <Link href="/lead-finder" className="btn-primary" style={{ fontSize: "0.82rem", textDecoration: "none" }}>Open Lead Finder</Link>
-        </div>
-      ) : (
-        <div style={{ display: "flex", gap: "0.9rem", overflowX: "auto", paddingBottom: "0.5rem", alignItems: "flex-start" }}>
-          {lanes.map((lane) => {
-            const inLane = leads.filter((l) => l.laneId === lane.id).sort((a, b) => a.position - b.position);
-            return (
-              <section key={lane.id} className="card" style={{ minWidth: 250, maxWidth: 280, flex: "0 0 auto", padding: "0.85rem" }} aria-label={`${lane.name} stage`}>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.6rem" }}>
-                  <span style={{ width: 8, height: 8, borderRadius: 99, background: lane.color }} />
-                  <b style={{ fontSize: "0.82rem", flex: 1 }}>{lane.name}</b>
-                  <span className={`badge ${KIND_BADGE[lane.stageKind] ?? "badge-neutral"}`} style={{ fontSize: "0.62rem" }}>{inLane.length}</span>
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                  {inLane.length === 0 ? <div style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>Empty</div> : inLane.map((l) => (
-                    <div key={l.id} style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.5rem 0.65rem" }}>
-                      <div style={{ fontWeight: 600, fontSize: "0.8rem" }}>{l.name}</div>
-                      <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>
-                        {[l.phone, l.email].filter(Boolean).join(" · ") || "No contact details"}
-                      </div>
-                      <div style={{ fontSize: "0.68rem", color: "var(--text-muted)", marginTop: 2 }}>
-                        {l.sourceMeta?.pageTitle ?? "Manual"}{now ? ` · ${Math.max(0, Math.floor((now - l.createdAt) / DAY))}d old` : ""}
-                        {l.wonAmount ? ` · ${fmtMoney(l.wonAmount)}` : ""}
-                      </div>
-                      {lane.stageKind !== "won" && lane.stageKind !== "lost" ? (
-                        <div style={{ display: "flex", gap: "0.35rem", marginTop: 6 }}>
-                          <Link href={`/ai-audit?name=${encodeURIComponent(l.name)}&phone=${encodeURIComponent(l.phone)}&leadId=${l.id}`} className="btn-ghost" style={{ fontSize: "0.66rem", padding: "0.2rem 0.45rem", textDecoration: "none" }}>Audit</Link>
-                          <Link href={`/record-sale?lead=${l.id}`} className="btn-secondary" style={{ fontSize: "0.66rem", padding: "0.2rem 0.45rem", textDecoration: "none" }}>Record sale</Link>
-                        </div>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      )}
+      {sales ? <SalesBoard pipeline={sales} now={now} banner={banner} /> : <p style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Setting up your pipeline…</p>}
     </>
   );
 }

@@ -7,6 +7,7 @@ import { runBillingJobs } from "@/lib/client-portals/billing";
 import { flushEmailNotifications, flushNotificationQueue } from "@/lib/client-portals/notifications";
 import { runContentStudioTick } from "@/lib/content-studio/tick";
 import { runDueAgentSchedules } from "@/lib/agents/schedule";
+import { runBioDomainTick } from "@/lib/link-in-bio/domain";
 import { purgeExpired } from "@/lib/files/private-store";
 import { eraseExpiredKyc } from "@/lib/kyc/store";
 import { cleanupVisitorState } from "@/lib/visitor/store";
@@ -31,6 +32,7 @@ export interface TickReport {
   visitorCleanup: StepResult;
   retention: StepResult;
   agentSchedules: StepResult;
+  bioDomains: StepResult;
 }
 
 export async function runPlatformTick(now: number = Date.now()): Promise<TickReport> {
@@ -54,5 +56,7 @@ export async function runPlatformTick(now: number = Date.now()): Promise<TickRep
   const retention = await step(async () => ({ files: await purgeExpired(now), kyc: await eraseExpiredKyc(now) }));
   // Admin → AI agents: scheduled agent tasks (test runs, learning from data) that are due this minute.
   const agentSchedules = await step(() => runDueAgentSchedules(now));
-  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules };
+  // Link in Bio custom domains: daily DNS re-checks, HTTPS polling and retries (the heavy part runs about every 15 minutes).
+  const bioDomains = await step(() => runBioDomainTick(now));
+  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, bioDomains };
 }

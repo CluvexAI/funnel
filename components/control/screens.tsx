@@ -47,6 +47,46 @@ export function PortalsScreen() {
   );
 }
 
+// ─── Link in Bio domains ────────────────────────────────────────────────────
+
+interface DomainRow { ws: string; pageId: string; page: string; slug: string; hostname: string; published: boolean; method: string; status: string; ssl: string; state: string; suspended: boolean; lastCheckedAt: number | null; failedChecks: number; owner: string; cap: number }
+
+export function DomainsScreen() {
+  const { data, error, reload } = useApi<{ domains: DomainRow[] }>("/api/control/domains");
+  const go = async (d: DomainRow, action: string) => {
+    const reason = await askReason(`${action} ${d.hostname}`, false);
+    if (reason !== null && (await act("/api/control/domains", { ws: d.ws, pageId: d.pageId, action, reason }, "Done."))) reload();
+  };
+  const cap = async (d: DomainRow) => {
+    const v = window.prompt(`How many domains may ${d.owner} connect?`, String(d.cap || 3));
+    if (v !== null && (await act("/api/control/domains", { ws: d.ws, action: "cap", cap: Number(v) }, "Limit saved."))) reload();
+  };
+  return (
+    <>
+      <PageHead title="Domains" subtitle="Every custom domain connected to a Link in Bio page. Re-check DNS, mark HTTPS active, pause or remove one." />
+      {error ? <div className="card" role="alert">{error}</div> : null}
+      <DataTable head={["Domain", "Owner", "DNS", "HTTPS", "Last check", ""]} empty={data && data.domains.length === 0 ? "No domains connected yet." : undefined}>
+        {data?.domains.map((d) => (
+          <tr key={d.pageId}>
+            <td style={tdStrong}>{d.hostname}<div style={{ fontWeight: 400, fontSize: "0.72rem", color: "var(--text-muted)" }}>{d.page} · /bio/{d.slug} · {d.published ? "published" : "draft"} · {d.method === "nameservers" ? "name servers" : "DNS records"}</div></td>
+            <td style={td}>{d.owner}</td>
+            <td style={td}><StatusBadge value={d.suspended ? "paused" : d.status} />{d.failedChecks ? <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>{d.failedChecks} missed</div> : null}</td>
+            <td style={td}><StatusBadge value={d.ssl} /></td>
+            <td style={td}>{d.lastCheckedAt ? fmtDate(d.lastCheckedAt) : "Never"}</td>
+            <td style={{ ...td, whiteSpace: "nowrap" }}>
+              <button className="btn-secondary" style={btn} onClick={() => go(d, "recheck")}>Re-check</button>{" "}
+              {d.status !== "pending" && d.ssl !== "active" ? <><button className="btn-secondary" style={btn} onClick={() => go(d, "ssl-active")}>Mark HTTPS active</button>{" "}</> : null}
+              {d.suspended ? <button className="btn-secondary" style={btn} onClick={() => go(d, "resume")}>Resume</button> : <button className="btn-secondary" style={btn} onClick={() => go(d, "suspend")}>Pause</button>}{" "}
+              <button className="btn-ghost" style={btn} onClick={() => cap(d)}>Limit</button>{" "}
+              <button className="btn-ghost" style={btn} onClick={() => go(d, "remove")}>Remove</button>
+            </td>
+          </tr>
+        ))}
+      </DataTable>
+    </>
+  );
+}
+
 // ─── Courses ────────────────────────────────────────────────────────────────
 
 interface AcademyRow { id: string; name: string; slug: string; status: string; courseCount: number; enrollmentCount: number; studentCount: number; ws: string; owner: string; held: "paused" | "blocked" | null }

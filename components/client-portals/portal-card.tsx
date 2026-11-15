@@ -18,6 +18,7 @@ import {
 import { badgeFor, copyToClipboard, fmtDate, fmtDateTime, statusColor } from "./helpers";
 import type { PortalCard } from "@/lib/client-portals/types";
 import { qrImageUrl } from "@/lib/client-portals/pwa";
+import { SubscriptionPay } from "@/components/billing/subscription-pay";
 
 const SHOP_HELPER =
   "Buyers only see the shop & checkout — never orders, customers or business data. Installs as the shop app.";
@@ -40,6 +41,12 @@ export function PortalCardView({
   const [codeModal, setCodeModal] = useState<"change" | "reset" | "delete" | null>(null);
   const [newCode, setNewCode] = useState("");
   const [qrOpen, setQrOpen] = useState(false);
+  // Pay this portal's subscription with money, to the platform (the other way is Build Credits). Opens by itself when the buyer returns from Stripe / PayPal.
+  const [moneyOpen, setMoneyOpen] = useState(false);
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    if (p.get("sub_portal") === card.id && (p.get("sub_session") || p.get("sub_paypal") || p.get("sub_cancelled"))) setMoneyOpen(true);
+  }, [card.id]);
   const hideTimer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -134,6 +141,15 @@ export function PortalCardView({
           >
             Pay {card.billing.creditsAmount.toLocaleString("en-IN")} · 1 year
           </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ fontSize: "0.7rem", padding: "0.42rem 0.85rem" }}
+            disabled={busy != null}
+            onClick={() => setMoneyOpen(true)}
+          >
+            Pay with card / UPI
+          </button>
         </div>
       ) : null}
 
@@ -165,6 +181,15 @@ export function PortalCardView({
             }
           >
             Pay {card.billing.creditsAmount.toLocaleString("en-IN")} · 1 year
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ fontSize: "0.7rem", padding: "0.42rem 0.85rem" }}
+            disabled={busy != null}
+            onClick={() => setMoneyOpen(true)}
+          >
+            Pay with card / UPI
           </button>
         </div>
       ) : null}
@@ -483,6 +508,11 @@ export function PortalCardView({
       ) : null}
 
       {/* QR modal */}
+      {moneyOpen ? (
+        <Modal title="Pay with card / UPI" subtitle={card.businessName} onClose={() => setMoneyOpen(false)} width={460}>
+          <SubscriptionPay purpose="portal" portalId={card.id} returnTo="portals" title={`${card.businessName} subscription`} onPaid={() => window.setTimeout(() => window.location.reload(), 1600)} />
+        </Modal>
+      ) : null}
       {qrOpen ? (
         <Modal id="qr-modal" title={`Shop QR — ${card.businessName}`} subtitle="Print it on tables, posters and packaging" onClose={() => setQrOpen(false)} width={380}>
           <div style={{ display: "grid", placeItems: "center", gap: "0.75rem" }}>

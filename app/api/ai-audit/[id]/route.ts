@@ -5,6 +5,8 @@ import { NextResponse } from "next/server";
 import { failure, readJson, str } from "@/lib/auth/http";
 import { guard } from "@/lib/auth/session";
 import { deleteAudit, getAudit, markSent, refreshContact, saveManualFigures } from "@/lib/ai-audit/store";
+import { appendInternal } from "@/lib/crm/store";
+import { NEW_LEADS, REPORT_SENT } from "@/lib/crm/events";
 import { ownerRoute } from "@/lib/workspace-guard";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -39,8 +41,13 @@ async function PATCH_(request: NextRequest, ctx: Ctx): Promise<Response> {
   if (str(r.body.action) !== "sent") return failure({ error: "Unknown action.", code: "action", status: 400 });
   const phone = str(r.body.phone).replace(/[^\d+]/g, "");
   if (phone.replace(/\D/g, "").length < 8) return failure({ error: "Enter a valid WhatsApp number.", code: "invalid", status: 400 });
-  const audit = markSent((await ctx.params).id, phone);
-  return audit ? NextResponse.json({ ok: true }) : failure({ error: "Audit not found.", code: "missing", status: 404 });
+  const id = (await ctx.params).id;
+  const audit = markSent(id, phone);
+  if (!audit) return failure({ error: "Audit not found.", code: "missing", status: 404 });
+  // "Sent" is recorded when the reseller presses Send on WhatsApp. Move the lead to Report Sent, but only from New Leads: a card
+  // the reseller already moved further is left where it is.
+  try { appendInternal(currentWorkspace(), { kind: "lead_stage", system: "sales", auditId: id, toStage: REPORT_SENT, onlyFrom: [NEW_LEADS] }); } catch { /* never fail the send */ }
+  return NextResponse.json({ ok: true });
 }
 
 async function DELETE_(request: NextRequest, ctx: Ctx): Promise<Response> {

@@ -9,7 +9,9 @@
 
 import { randomBytes } from "node:crypto";
 import { workspaceOfPage } from "@/lib/sync/store";
+import { resellerWorkspaces } from "@/lib/workspace";
 import { workspaceDoc } from "@/lib/workspace-doc";
+import { sameEvent, sanitizeEvent, type InternalEvent } from "./events";
 import { pageKeyFor, recordRecent } from "./recent";
 
 export interface CrmEnvelope { version: 1; rev: number; doc: unknown | null; updatedAt: number }
@@ -17,8 +19,10 @@ export interface CrmEnvelope { version: 1; rev: number; doc: unknown | null; upd
 export interface CaptureItem {
   id: string;
   receivedAt: number;
-  /** Sanitised CaptureInput (components/pipeline/store.ts). */
+  /** Sanitised CaptureInput (components/pipeline/store.ts). Empty for an internal event. */
   input: Record<string, unknown>;
+  /** Set only by appendInternal(): an event from trusted server code (see ./events.ts). A public form can never produce one. */
+  event?: InternalEvent;
 }
 interface InboxDb { version: 1; items: CaptureItem[] }
 
@@ -135,4 +139,36 @@ export function appendCapture(raw: unknown, now = Date.now()): CaptureResult {
   const meta = (input.sourceMeta ?? {}) as { url?: string };
   recordRecent(pageKeyFor(input.sourcePageId, meta.url), String(input.name), now);
   return { ok: true };
+}
+
+// ─── Internal events (server code only) ─────────────────────────────────────
+
+export type AppendResult = { ok: true; deduped: boolean } | { ok: false; status: 400 | 503; error: string };
+
+/**
+ * Puts an event in a workspace's CRM inbox for the console to file (the CRM still has ONE writer, the browser store). Not reachable
+ * from /api/crm/capture: that route only ever calls appendCapture(). The event is cleaned here, an identical one that is still
+ * waiting is dropped (so a retried request never files twice), and the inbox cap applies.
+ */
+export function appendInternal(ws: string | null, raw: unknown, now = Date.now()): AppendResult {
+  const event = sanitizeEvent(raw);
+  if (!event) return { ok: false, status: 400, error: "That is not a usable event." };
+  const items = readInbox(ws);
+  if (items.some((i) => i.event && sameEvent(i.event, event))) return { ok: true, deduped: true };
+  if (items.length >= MAX_INBOX) return { ok: false, status: 503, error: "Too many items are waiting. Try again shortly." };
+  items.push({ id: `evt_${randomBytes(9).toString("base64url")}`, receivedAt: now, input: {}, event });
+  writeInbox(items, ws);
+  return { ok: true, deduped: false };
+}
+
+/**
+ * A client portal was created: its business has converted. Queues a "lead_won" event for the workspace that owns the portal, so the
+ * console moves the matching Sales Pipeline lead to Won. The portal's agency id is the reseller's workspace; anything else is the agency's.
+ */
+export function queuePortalWon(portal: { id: string; agencyId: string; businessName: string; phone?: string; email?: string; website?: string; city?: string; googlePlaceId?: string | null }, now = Date.now()): AppendResult {
+  const ws = resellerWorkspaces().includes(portal.agencyId) ? portal.agencyId : null;
+  return appendInternal(ws, {
+    kind: "lead_won", system: "sales", portalId: portal.id,
+    business: { name: portal.businessName, phone: portal.phone ?? "", email: portal.email ?? "", website: portal.website ?? "", city: portal.city ?? "", placeId: portal.googlePlaceId ?? "" },
+  }, now);
 }

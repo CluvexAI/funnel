@@ -8,6 +8,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getPortalsDb } from "@/lib/client-portals/store";
 import { findPortalByStorefrontHost } from "@/lib/client-portals/storefront";
+import { ensureHostIndex } from "@/lib/link-in-bio/domain";
+import { lookupHost } from "@/lib/link-in-bio/hosts";
+import { decideCustomHost } from "@/lib/link-in-bio/serving";
 import { resolveSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { TWO_STEP_REQUIRED_MESSAGE, needsEmailVerification, needsTwoStepSetup } from "@/lib/auth/policy";
 import { authActive, getAuthDb } from "@/lib/auth/store";
@@ -194,7 +197,19 @@ export function proxy(request: NextRequest): NextResponse | undefined {
   if (!host || host.startsWith("localhost") || host.startsWith("127.0.0.1")) return gateConsole(request);
 
   const portal = findPortalByStorefrontHost(getPortalsDb(), host);
-  if (!portal) return gateConsole(request);
+  if (!portal) {
+    // A Link in Bio custom domain shows its one page and what that page needs. The index answers without opening any workspace.
+    ensureHostIndex();
+    const entry = lookupHost(host);
+    if (!entry) return gateConsole(request);
+    const d = decideCustomHost(request.nextUrl.pathname, entry, heldKind(entry.ws || null));
+    if (d.kind === "pass") return undefined;
+    if (d.kind === "unavailable") return new NextResponse("This page is unavailable.", { status: 503 });
+    if (d.kind === "notfound") return new NextResponse("Not found", { status: 404 });
+    const url = request.nextUrl.clone();
+    url.pathname = d.path;
+    return d.kind === "redirect" ? NextResponse.redirect(url, 308) : NextResponse.rewrite(url);
+  }
   if (heldKind(portal.agencyId) === "blocked") return new NextResponse("This store is unavailable.", { status: 503 });
 
   const { pathname } = request.nextUrl;

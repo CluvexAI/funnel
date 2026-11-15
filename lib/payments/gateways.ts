@@ -200,3 +200,20 @@ export function paypalMatches(r: PaypalResult, expect: { referenceId: string; am
   return r.status === "COMPLETED" && r.captureStatus === "COMPLETED" && r.referenceId === expect.referenceId.slice(0, 256)
     && Math.abs(r.amount - expect.amount) < 0.005 && r.currency.toUpperCase() === expect.currency.toUpperCase();
 }
+
+/**
+ * Stripe webhook signature: the Stripe-Signature header is "t=<unix seconds>,v1=<hex>" where v1 = HMAC-SHA256(secret, "<t>.<raw body>").
+ * Events older than toleranceSec are refused (replay protection).
+ */
+export function verifyStripeWebhook(raw: string, header: string, secret: string, nowMs = Date.now(), toleranceSec = 300): boolean {
+  if (!secret || !header) return false;
+  const parts = Object.fromEntries(header.split(",").map((p) => { const i = p.indexOf("="); return [p.slice(0, i).trim(), p.slice(i + 1).trim()]; }));
+  const t = Number(parts.t);
+  if (!Number.isFinite(t) || Math.abs(nowMs / 1000 - t) > toleranceSec) return false;
+  const expected = createHmac("sha256", secret).update(`${parts.t}.${raw}`).digest("hex");
+  // Stripe may send several v1 values (key rotation): any one matching is enough.
+  return header.split(",").map((p) => p.trim()).filter((p) => p.startsWith("v1=")).some((p) => {
+    const sig = p.slice(3);
+    return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+  });
+}

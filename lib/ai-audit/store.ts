@@ -128,6 +128,9 @@ export function sanitizeBusiness(raw: Record<string, unknown>): BusinessInput | 
     category: clean(raw.category, 80) || undefined,
     thumbnail: /^https:\/\//i.test(clean(raw.thumbnail, 600)) ? clean(raw.thumbnail, 600) : undefined,
     phone: clean(raw.phone, 40) || undefined,
+    placeId: clean(raw.placeId, 200) || undefined,
+    mapsUrl: /^https?:\/\//i.test(clean(raw.mapsUrl, 800)) ? clean(raw.mapsUrl, 800) : undefined,
+    email: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean(raw.email, 200)) ? clean(raw.email, 200) : undefined,
     rating: rating != null && rating >= 0 && rating <= 5 ? rating : null,
     reviews: reviews != null && reviews >= 0 ? Math.floor(reviews) : null,
   };

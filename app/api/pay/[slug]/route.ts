@@ -5,13 +5,20 @@
 import { NextResponse, connection } from "next/server";
 import type { NextRequest } from "next/server";
 import { capturePaypalOrder, createPaypalOrder, createRazorpayOrder, createStripeSession, fetchRazorpayOrder, paypalMatches, retrieveStripeSession, verifyRazorpaySignature } from "@/lib/payments/gateways";
-import { availableMethods, pickGateway, toMinor, toPublicLink, type PayLink } from "@/lib/payments/shared";
+import { availableMethods, payLinkUnavailable, pickGateway, toMinor, toPublicLink, type PayLink } from "@/lib/payments/shared";
 import { findPendingManual, getGatewaySettings, getLinkBySlug, recordTransaction } from "@/lib/payments/store";
+import { currentWorkspace } from "@/lib/workspace-context";
 import { publicRoute } from "@/lib/workspace-guard";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const bad = (error: string, status = 400) => NextResponse.json({ ok: false, error }, { status });
 type Ctx = { params: Promise<{ slug: string }> };
+
+/**
+ * A reseller's own gateway collects landing-page payments only. Links of any other kind (made before this rule) are refused here,
+ * before any gateway is looked at, so they can no longer charge through the reseller's keys. The platform's own workspace is exempt.
+ */
+const unavailable = (link: PayLink | null): boolean => payLinkUnavailable(link, currentWorkspace());
 
 function gatewaysFor(link: PayLink) {
   const s = getGatewaySettings();
@@ -23,7 +30,7 @@ async function GET_(_r: NextRequest, { params }: Ctx): Promise<Response> {
   await connection();
   const { slug } = await params;
   const link = getLinkBySlug(slug);
-  if (!link || !link.active) return bad("This payment link isn't available.", 404);
+  if (!link || unavailable(link)) return bad("This payment link isn't available.", 404);
   const { s, choices } = gatewaysFor(link);
   const preferred = pickGateway(s, link.gateway === "auto" ? undefined : link.gateway);
   return NextResponse.json({ ok: true, link: toPublicLink(link), gateways: choices, cod: s.cod.enabled ? { label: s.cod.label, instructions: s.cod.instructions } : null, defaultGateway: preferred && choices.includes(preferred) ? preferred : choices[0] ?? null });
@@ -33,7 +40,7 @@ async function POST_(request: NextRequest, { params }: Ctx): Promise<Response> {
   await connection();
   const { slug } = await params;
   const link = getLinkBySlug(slug);
-  if (!link || !link.active) return bad("This payment link isn't available.", 404);
+  if (!link || unavailable(link)) return bad("This payment link isn't available.", 404);
   const { s, choices } = gatewaysFor(link);
 
   let b: Record<string, unknown> = {};

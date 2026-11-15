@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Suspense, use } from "react";
 import { useSearchParams } from "next/navigation";
-import { usePipelines } from "@/components/pipeline/store";
+import { useCrm } from "@/components/pipeline/store";
 import { PipelineBoard } from "@/components/pipeline/board";
 
 export default function PipelineBoardPage({ params }: { params: Promise<{ id: string }> }) {
@@ -24,7 +24,7 @@ function BoardShell({ params }: { params: Promise<{ id: string }> }) {
 }
 
 function BoardInner({ id }: { id: string }) {
-  const pipelines = usePipelines();
+  const pipelines = useCrm().pipelines; // every pipeline, so a Sales Pipeline lead can still be opened here
   const search = useSearchParams();
   const pipeline = pipelines.find((p) => p.id === id);
 

@@ -39,6 +39,25 @@ export const PAYMENT_KINDS: { id: PaymentKind; label: string }[] = [
   { id: "other", label: "Other" },
 ];
 
+/**
+ * Who a payment is paid TO. A reseller's own gateway ("reseller" scope) takes landing-page payments only. Everything a reseller owes
+ * the platform (the membership, a client-portal subscription, Build Credits) is paid to the platform's own account ("platform" scope).
+ * The server picks the scope from the purpose; the browser never says which account to use.
+ */
+export type PaymentScope = "reseller" | "platform";
+export type PlatformPurpose = "reseller_subscription" | "portal_subscription" | "credits";
+export const PLATFORM_PURPOSES: PlatformPurpose[] = ["reseller_subscription", "portal_subscription", "credits"];
+export const scopeOf = (purpose: "landing" | PlatformPurpose): PaymentScope => (purpose === "landing" ? "reseller" : "platform");
+
+export const LANDING_ONLY_MESSAGE = "Your payment gateways collect payments made on your landing pages only. Choose “Landing page”. (Your membership and client-portal subscriptions are paid to the platform, not here.)";
+export const isLandingLink = (l: Pick<PayLink, "kind">): boolean => l.kind === "landing";
+
+/**
+ * Can this public pay link take a payment? A reseller workspace (`ws` set) takes landing-page payments only, so a link of any other
+ * kind (made before the rule) is unavailable and never reaches a gateway. The platform's own workspace (`ws` null) is not restricted.
+ */
+export const payLinkUnavailable = (link: Pick<PayLink, "kind" | "active"> | null, ws: string | null): boolean => !link || !link.active || (ws !== null && !isLandingLink(link));
+
 export const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "AUD", "CAD", "SGD"] as const;
 export type Currency = (typeof CURRENCIES)[number];
 export const CURRENCY_SYMBOL: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: "£", AED: "AED ", AUD: "A$", CAD: "C$", SGD: "S$" };
@@ -227,7 +246,7 @@ export function cleanAmount(v: unknown): number | undefined {
 
 const httpsOnly = (u: string) => (/^https:\/\/[^\s]+$/i.test(u) ? u : "");
 
-export function sanitizeLinkPatch(input: unknown): { patch: Partial<PayLink>; error?: string } {
+export function sanitizeLinkPatch(input: unknown, opts: { landingOnly?: boolean } = {}): { patch: Partial<PayLink>; error?: string } {
   const o = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const p: Partial<PayLink> = {};
   const title = str(o.title, 120);
@@ -240,6 +259,11 @@ export function sanitizeLinkPatch(input: unknown): { patch: Partial<PayLink>; er
   }
   if ((CURRENCIES as readonly string[]).includes(o.currency as string)) p.currency = o.currency as Currency;
   if (PAYMENT_KINDS.some((k) => k.id === o.kind)) p.kind = o.kind as PaymentKind;
+  // A reseller's gateway collects landing-page payments only: any other purpose is refused, and a new link defaults to landing.
+  if (opts.landingOnly) {
+    if (o.kind !== undefined && o.kind !== "landing") return { patch: p, error: LANDING_ONLY_MESSAGE };
+    p.kind = "landing";
+  }
   if (o.gateway === "auto" || o.gateway === "razorpay" || o.gateway === "stripe" || o.gateway === "paypal") p.gateway = o.gateway;
   if (typeof o.active === "boolean") p.active = o.active;
   const msg = str(o.successMessage, 300); if (msg !== undefined) p.successMessage = msg;

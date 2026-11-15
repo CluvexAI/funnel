@@ -8,6 +8,7 @@
 import { useRef, useState } from "react";
 import { DEVICES, effectiveStyle, isOverridden, propsOf, type AnyNode, type DeviceKey, type NodeStyle, type PageDoc, type Props } from "./model";
 import { widgetOf, type PropField } from "./registry";
+import { ProductPicker } from "@/components/digital-products/product-picker";
 import { IMAGE_ACCEPT, isSelfHostedUrl, uploadMedia, VIDEO_ACCEPT } from "./media";
 import {
   elementPositionOf,
@@ -579,6 +580,12 @@ export function Inspector({
                         value={String(value ?? "")}
                         onChange={(e) => onPatchProps({ [field.key]: e.target.value })}
                       />
+                    </Row>
+                  );
+                case "digitalProduct":
+                  return (
+                    <Row key={field.key} label={label}>
+                      <ProductPicker value={String(value ?? "")} onChange={(id) => onPatchProps({ [field.key]: id })} style={inputStyle} />
                     </Row>
                   );
                 case "toggle":

@@ -28,6 +28,13 @@ export function cnameTarget(): string {
 export function isReservedHostname(host: string): boolean {
   const base = shopsBaseDomain();
   const target = cnameTarget();
+  // The app's own address (APP_ORIGIN) and everything under it can never be a customer's domain.
+  for (const origin of [process.env.APP_ORIGIN, process.env.NEXT_PUBLIC_APP_ORIGIN]) {
+    try {
+      const app = origin ? new URL(origin).hostname.toLowerCase() : "";
+      if (app && (host === app || host.endsWith(`.${app}`))) return true;
+    } catch { /* an unparsable origin reserves nothing */ }
+  }
   return (
     host === "localhost" ||
     host.endsWith(".localhost") ||

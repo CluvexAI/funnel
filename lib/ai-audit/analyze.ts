@@ -28,6 +28,10 @@ export interface BusinessInput {
   category?: string;
   /** A Google photo of the place (https only). */
   thumbnail?: string;
+  /** Lead Finder: the Google place id, the Maps link and the email found on the website. They let the Sales Pipeline recognise the same business again. */
+  placeId?: string;
+  mapsUrl?: string;
+  email?: string;
 }
 
 export interface PageFacts {

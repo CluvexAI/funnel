@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 const dir = mkdtempSync(path.join(os.tmpdir(), "agents-"));
 process.env.AGENT_CONFIG_STORE_PATH = path.join(dir, "config.json");
 process.env.AGENT_RUNS_STORE_PATH = path.join(dir, "runs.json");
+process.env.ADMIN_AUDIT_PATH = path.join(dir, "audit.json"); // the admin audit log: never the real one
 
 const { cronMatches, isValidCron } = await import("../cron");
 const { validateAgentFile } = await import("../files");

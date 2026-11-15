@@ -1,4 +1,5 @@
-// GET /api/digital-products — every product / service across all client stores, for the agency-wide view.
+// GET /api/digital-products — the digital products (type "digital") across all client stores, for the agency-wide view.
+// A client store's other items (services, menu items, physical goods) belong to that store only: they are managed in its Store Studio under Client Portals and never listed here.
 // The signed-in account's own stores only. Read-only: products are edited in each store's Store Studio (owner workspace).
 
 import { connection } from "next/server";
@@ -20,7 +21,7 @@ async function GET_(request: NextRequest): Promise<Response> {
   const agencyId = await currentAgencyId();
   const live = new Map(db.portals.filter((p) => p.status !== "deleted" && p.agencyId === agencyId).map((p) => [p.id, p]));
   const products = db.products
-    .filter((p) => live.has(p.portalId))
+    .filter((p) => live.has(p.portalId) && p.type === "digital")
     .map((p) => {
       const portal = live.get(p.portalId)!;
       return {
@@ -30,7 +31,7 @@ async function GET_(request: NextRequest): Promise<Response> {
         price: p.price,
         compareAtPrice: p.compareAtPrice ?? null,
         currency: p.currency,
-        type: p.type ?? "physical",
+        type: "digital" as const,
         status: p.status ?? "live",
         source: p.source ?? "manual",
         isAvailable: p.isAvailable,

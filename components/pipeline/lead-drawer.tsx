@@ -576,6 +576,15 @@ function InfoTab({
 
       {/* source snapshot */}
       <Section title="Source">
+        {lead.auditId ? (
+          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", fontSize: "0.74rem", marginBottom: "0.2rem" }}>
+            <span style={{ color: "var(--text-muted)", minWidth: 90 }}>AI Audit</span>
+            {lead.auditScore != null ? <span className={`badge ${lead.auditScore >= 65 ? "badge-success" : lead.auditScore >= 40 ? "badge-warning" : "badge-danger"}`} style={{ fontSize: "0.62rem" }}>Score {lead.auditScore}</span> : null}
+            <a href={`/ai-audit/${lead.auditId}`} style={{ color: "var(--accent-light)" }}>View report</a>
+            {lead.sourceMeta?.url ? <a href={lead.sourceMeta.url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-light)" }}>Maps</a> : null}
+          </div>
+        ) : null}
+        {lead.origin ? <KV k="Origin" v={lead.origin === "lead_finder" ? "Lead Finder" : lead.origin === "ai_audit" ? "AI Audit" : lead.origin === "form" ? "Form" : "Manual"} /> : null}
         {lead.sourceMeta?.pageTitle ? <KV k="Page" v={lead.sourceMeta.pageTitle} /> : null}
         {lead.sourceMeta?.url ? <KV k="URL" v={lead.sourceMeta.url} /> : null}
         {lead.sourceMeta?.referrer ? <KV k="Referrer" v={lead.sourceMeta.referrer} /> : null}

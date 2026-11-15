@@ -7,11 +7,10 @@ import { toast } from "@/components/pipeline/ui";
 import { auditBusiness, saveForAudit } from "@/components/lead-finder/run-audit";
 import { BusinessDetails, ResultFilters, useResultFilters } from "@/components/lead-finder/business-details";
 import { LeadSearchForm, useLeadSearch } from "@/components/lead-finder/search-panel";
-import { captureLead, usePipelines } from "@/components/pipeline/store";
+import { captureLead, ensureSalesPipeline, patchLeadFacts } from "@/components/pipeline/store";
 import type { FoundBusiness } from "@/lib/lead-finder/search";
 
 export default function LeadFinderPage() {
-  const pipelines = usePipelines();
   const router = useRouter();
   const search = useLeadSearch();
   const [auditing, setAuditing] = useState<string | null>(null);
@@ -20,30 +19,32 @@ export default function LeadFinderPage() {
   const shown = filters.apply(found);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [added, setAdded] = useState<Map<string, string>>(new Map()); // placeId -> CRM lead id
-  const [pipelineId, setPipelineId] = useState("");
-
-  const targetPipeline = pipelineId || pipelines[0]?.id || "";
 
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   const addSelected = () => {
-    if (!targetPipeline) return toast("Create a pipeline in Pipeline CRM first.", "error");
+    // Lead Finder leads belong to the Sales Pipeline (New Leads). Pipeline CRM is for lead-magnet and form leads.
+    const into = ensureSalesPipeline().id;
     let n = 0, dup = 0;
     const nextAdded = new Map(added);
     for (const b of found.filter((x) => picked.has(x.placeId) && !added.has(x.placeId))) {
       const { lead, duplicate } = captureLead({
-        pipelineId: targetPipeline,
+        pipelineId: into,
         name: b.name,
         email: b.email ?? "",
         phone: b.phone,
         sourceMeta: { pageTitle: "Lead Finder", referrer: "lead-finder", url: b.mapsUrl },
         dedupeWindowHours: 24 * 365,
       });
-      if (lead) { nextAdded.set(b.placeId, lead.id); duplicate ? dup++ : n++; }
+      if (lead) {
+        nextAdded.set(b.placeId, lead.id);
+        if (!duplicate) patchLeadFacts(lead.id, { origin: "lead_finder", placeId: b.placeId, website: b.website, city: b.city, category: b.category });
+        duplicate ? dup++ : n++;
+      }
     }
     setAdded(nextAdded);
     setPicked(new Set());
-    toast(`${n} lead${n === 1 ? "" : "s"} added to your pipeline${dup ? ` (${dup} already existed)` : ""}.`, "success");
+    toast(`${n} lead${n === 1 ? "" : "s"} added to Sales Pipeline → New Leads${dup ? ` (${dup} already existed)` : ""}.`, "success");
   };
 
   const saveForLater = async () => {
@@ -54,8 +55,12 @@ export default function LeadFinderPage() {
 
   const audit = async (b: FoundBusiness) => {
     setAuditing(b.placeId);
-    const r = await auditBusiness(b, added.get(b.placeId));
+    const known = added.get(b.placeId);
+    const r = await auditBusiness(b, known === "audit" ? undefined : known);
     if ("error" in r) { setAuditing(null); return toast(r.error, "error"); }
+    // The server files the lead in the Sales Pipeline (New Leads) once the report exists. Show it here too.
+    setAdded((m) => (m.has(b.placeId) ? m : new Map(m).set(b.placeId, "audit")));
+    toast("Added to Sales Pipeline → New Leads.", "success");
     router.push(`/ai-audit/${r.id}`);
   };
 
@@ -83,11 +88,7 @@ export default function LeadFinderPage() {
           <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap", marginBottom: "0.75rem" }}>
             <b style={{ fontSize: "0.85rem" }}>{found.length} businesses</b>
             <span style={{ flex: 1 }} />
-            <label style={{ fontSize: "0.78rem" }}>Add to pipeline{" "}
-              <select className="input" style={{ width: "auto", fontSize: "0.78rem" }} value={targetPipeline} onChange={(e) => setPipelineId(e.target.value)}>
-                {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </label>
+            <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>Added to Sales Pipeline → New Leads</span>
             <button className="btn-primary" style={{ fontSize: "0.8rem" }} disabled={picked.size === 0} onClick={addSelected}>Add {picked.size || ""} selected</button>
             <button className="btn-secondary" style={{ fontSize: "0.8rem" }} disabled={picked.size === 0} onClick={() => void saveForLater()}>Save {picked.size || ""} for AI Audit</button>
           </div>
@@ -116,8 +117,8 @@ export default function LeadFinderPage() {
                       <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)" }}>{b.opportunities.join(" · ")}</span>
                     </td>
                     <td style={{ padding: "0.5rem 0.4rem", whiteSpace: "nowrap" }}>
-                      {added.has(b.placeId) ? <span className="badge badge-accent" style={{ fontSize: "0.62rem" }}>in pipeline</span> : null}{" "}
-                      <button type="button" className="btn-secondary" style={{ fontSize: "0.68rem", padding: "0.25rem 0.55rem" }} disabled={auditing !== null} onClick={() => void audit(b)}>{auditing === b.placeId ? "Auditing… (up to 30s)" : "Audit"}</button>
+                      {added.has(b.placeId) ? <span className="badge badge-accent" style={{ fontSize: "0.62rem" }}>{added.get(b.placeId) === "audit" ? "in Sales Pipeline" : "in pipeline"}</span> : null}{" "}
+                      <button type="button" className="btn-secondary" style={{ fontSize: "0.68rem", padding: "0.25rem 0.55rem" }} disabled={auditing !== null} onClick={() => void audit(b)}>{auditing === b.placeId ? "Generating… (up to 30s)" : "Generate Audit Report"}</button>
                     </td>
                   </tr>
                 ))}

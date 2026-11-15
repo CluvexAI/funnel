@@ -86,3 +86,70 @@ describe("public capture inbox", () => {
     expect(store.appendCapture({ pipelineId: "pl1", name: "Late" })).toMatchObject({ ok: false, status: 503 });
   });
 });
+
+describe("internal events (the Sales Pipeline auto-fill)", () => {
+  const event = (auditId = "aud_1") => ({ kind: "audit_lead", system: "sales", auditId, score: 61, business: { name: "Asha Cafe", placeId: "p1", mapsUrl: "https://maps.google.com/?cid=1", phone: "99999" } });
+
+  it("queues a cleaned event for the console, and drops an identical one that is still waiting", () => {
+    expect(store.appendInternal(null, event())).toEqual({ ok: true, deduped: false });
+    expect(store.appendInternal(null, event())).toEqual({ ok: true, deduped: true });
+    expect(store.appendInternal(null, event("aud_2"))).toEqual({ ok: true, deduped: false });
+    const items = store.readInbox();
+    expect(items).toHaveLength(2);
+    expect(items[0].event).toMatchObject({ kind: "audit_lead", auditId: "aud_1", score: 61, business: { name: "Asha Cafe", placeId: "p1" } });
+    expect(items[0].input).toEqual({});
+    // a "report sent" move is a different event for the same audit, and one move is queued once
+    const move = { kind: "lead_stage", system: "sales", auditId: "aud_1", toStage: "Report Sent", onlyFrom: ["New Leads"] };
+    expect(store.appendInternal(null, move)).toEqual({ ok: true, deduped: false });
+    expect(store.appendInternal(null, move)).toEqual({ ok: true, deduped: true });
+    expect(store.readInbox()).toHaveLength(3);
+  });
+
+  it("refuses anything that is not a usable event", () => {
+    for (const bad of [null, "x", {}, { kind: "audit_lead" }, { ...event(), system: "other" }, { ...event(), auditId: "" }, { ...event(), business: { name: "" } }, { kind: "delete_everything", system: "sales", auditId: "a" }, { kind: "lead_stage", system: "sales", auditId: "a", toStage: "" }]) {
+      expect(store.appendInternal(null, bad)).toMatchObject({ ok: false, status: 400 });
+    }
+    expect(store.readInbox()).toHaveLength(0);
+  });
+
+  it("cannot be created through the public capture path: a visitor who sends an event gets an ordinary lead and no event", () => {
+    store.writeCrm(doc(), 0, []);
+    const forged = { pipelineId: "pl1", name: "Visitor", event: event(), kind: "audit_lead", system: "sales", auditId: "aud_x" };
+    expect(store.appendCapture(forged)).toEqual({ ok: true });
+    expect(store.sanitizeCapture(forged)).not.toHaveProperty("event");
+    const [item] = store.readInbox();
+    expect(item.event).toBeUndefined();
+    expect(item.input.name).toBe("Visitor");
+  });
+
+  it("respects the inbox cap", () => {
+    writeFileSync(inboxFile, JSON.stringify({ version: 1, items: Array.from({ length: store.MAX_INBOX }, (_, i) => ({ id: `c${i}`, receivedAt: 0, input: {} })) }));
+    expect(store.appendInternal(null, event())).toMatchObject({ ok: false, status: 503 });
+  });
+
+  it("goes to the workspace it was addressed to", () => {
+    process.env.CRM_INBOX_PATH_RS_9 = path.join(dir, "inbox-rs9.json");
+    process.env.CRM_STORE_PATH_RS_9 = path.join(dir, "crm-rs9.json");
+    expect(store.appendInternal("rs-9", event())).toEqual({ ok: true, deduped: false });
+    expect(store.readInbox("rs-9")).toHaveLength(1);
+    expect(store.readInbox(null)).toHaveLength(0);
+  });
+});
+
+describe("a client portal was created (lead_won)", () => {
+  const portal = { id: "cp_1", agencyId: "agency_demo", businessName: "Asha Cafe", phone: "98765", email: "a@x.in", website: "asha.in", city: "Pune", googlePlaceId: "p1" };
+
+  it("queues a won event for the agency, once per portal", () => {
+    expect(store.queuePortalWon(portal)).toEqual({ ok: true, deduped: false });
+    expect(store.queuePortalWon(portal)).toEqual({ ok: true, deduped: true });
+    const [item] = store.readInbox();
+    expect(item.event).toMatchObject({ kind: "lead_won", portalId: "cp_1", business: { name: "Asha Cafe", placeId: "p1", email: "a@x.in" } });
+    expect(store.queuePortalWon({ ...portal, id: "cp_2" })).toEqual({ ok: true, deduped: false });
+    expect(store.readInbox()).toHaveLength(2);
+  });
+
+  it("refuses a won event with no portal or business", () => {
+    expect(store.appendInternal(null, { kind: "lead_won", system: "sales", portalId: "", business: { name: "x" } })).toMatchObject({ ok: false });
+    expect(store.appendInternal(null, { kind: "lead_won", system: "sales", portalId: "cp_9", business: { name: "" } })).toMatchObject({ ok: false });
+  });
+});

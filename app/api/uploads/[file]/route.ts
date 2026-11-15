@@ -40,6 +40,8 @@ export async function GET(
   { params }: { params: Promise<{ file: string }> },
 ): Promise<Response> {
   const { file } = await params;
+  // Files a buyer pays for ("dp-" names) are only ever served through /api/dp/download.
+  if (file?.startsWith("dp-")) return notFound();
   if (!file || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(file) || file.includes("..")) {
     return notFound();
   }

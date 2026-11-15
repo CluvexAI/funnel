@@ -43,7 +43,7 @@ export function GatewayConnections() {
     <div className="animate-fade-up" style={{ display: "grid", gap: "1rem", maxWidth: 760 }}>
       <div>
         <h2 style={{ fontSize: "0.9375rem", fontWeight: 700, margin: 0 }}>Payment Gateways</h2>
-        <p style={{ ...hint, marginTop: 4 }}>Connect Razorpay, Stripe and/or PayPal once, or accept manual payments (COD). Courses, payment links (landing pages, webinars, products, services) and checkout all collect money through these accounts — straight into your own account.</p>
+        <p style={{ ...hint, marginTop: 4 }}>Connect Razorpay, Stripe and/or PayPal once, or accept manual payments (COD). Your gateways collect payments made on your landing pages, straight into your own account. Your membership and client-portal subscriptions are paid to the platform, not through these accounts.</p>
       </div>
       <GatewayCard
         id="razorpay" title="Razorpay" icon="₹" blurb="UPI, cards, netbanking and wallets — best for India (INR)."
@@ -210,13 +210,14 @@ function CodCard({ view, save }: { view: GatewayView["cod"]; save: (body: Record
 // ─── Payments: links + transactions ──────────────────────────────────────────
 
 interface Draft { id?: string; title: string; amount: string; currency: Currency; kind: PaymentKind; gateway: "auto" | GatewayId; description: string; successMessage: string; redirectUrl: string }
-const blankDraft = (): Draft => ({ title: "", amount: "", currency: "INR", kind: "service", gateway: "auto", description: "", successMessage: "Thank you! Your payment was received.", redirectUrl: "" });
+const blankDraft = (): Draft => ({ title: "", amount: "", currency: "INR", kind: "landing", gateway: "auto", description: "", successMessage: "Thank you! Your payment was received.", redirectUrl: "" });
 
 export function PaymentsHub({ onGoIntegrations }: { onGoIntegrations?: () => void }) {
   const [links, setLinks] = useState<PayLink[]>([]);
   const [tx, setTx] = useState<Transaction[]>([]);
   const [totals, setTotals] = useState<{ count: number; byCurrency: Record<string, number> }>({ count: 0, byCurrency: {} });
   const [view, setView] = useState<GatewayView | null>(null);
+  const [landingOnly, setLandingOnly] = useState(true);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [err, setErr] = useState("");
   const [copied, setCopied] = useState("");
@@ -224,7 +225,7 @@ export function PaymentsHub({ onGoIntegrations }: { onGoIntegrations?: () => voi
 
   const load = useCallback(async () => {
     const [a, b, c] = await Promise.all([fetchJson("/api/settings/payments/links"), fetchJson("/api/settings/payments/transactions"), fetchJson("/api/settings/payments")]);
-    if (a.ok) setLinks(a.d.links);
+    if (a.ok) { setLinks(a.d.links); setLandingOnly(a.d.landingOnly !== false); }
     if (b.ok) { setTx(b.d.transactions); setTotals(b.d.totals); }
     if (c.ok) setView(c.d.settings);
   }, []);
@@ -267,7 +268,7 @@ export function PaymentsHub({ onGoIntegrations }: { onGoIntegrations?: () => voi
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div style={{ flex: 1, minWidth: 220 }}>
             <h2 style={{ fontSize: "0.9375rem", fontWeight: 700, margin: 0 }}>Payment links</h2>
-            <p style={hint}>Collect a fixed payment for a service, product, webinar or landing page. Share the link, or point a landing-page Cart button at it.</p>
+            <p style={hint}>Collect a fixed payment on a landing page. Share the link, or point a landing-page Cart button at it. Your membership and client-portal subscriptions are paid to the platform, not here.</p>
           </div>
           <button className="btn-primary" onClick={() => { setErr(""); setDraft(blankDraft()); }}>+ New payment link</button>
         </div>
@@ -278,7 +279,7 @@ export function PaymentsHub({ onGoIntegrations }: { onGoIntegrations?: () => voi
               <label style={lbl}>Title<input className="input" value={draft.title} maxLength={120} placeholder="e.g. 1:1 Strategy Call" onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></label>
               <label style={lbl}>Amount<input className="input" type="number" min={1} step="0.01" inputMode="decimal" value={draft.amount} placeholder="499" onChange={(e) => setDraft({ ...draft, amount: e.target.value })} /></label>
               <label style={lbl}>Currency<select className="input" value={draft.currency} onChange={(e) => setDraft({ ...draft, currency: e.target.value as Currency })}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select></label>
-              <label style={lbl}>For<select className="input" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as PaymentKind })}>{PAYMENT_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}</select></label>
+              {landingOnly ? <div style={lbl}>For<span className="badge" style={{ width: "fit-content", padding: "0.45rem 0.7rem", fontSize: "0.78rem" }}>Landing page</span></div> : <label style={lbl}>For<select className="input" value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as PaymentKind })}>{PAYMENT_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}</select></label>}
               <label style={lbl}>Gateway<select className="input" value={draft.gateway} onChange={(e) => setDraft({ ...draft, gateway: e.target.value as Draft["gateway"] })}><option value="auto">Automatic (default)</option><option value="razorpay">Razorpay only</option><option value="stripe">Stripe only</option><option value="paypal">PayPal only</option></select></label>
             </div>
             <label style={lbl}>Description (optional)<textarea className="input" rows={2} value={draft.description} maxLength={600} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></label>
@@ -295,13 +296,13 @@ export function PaymentsHub({ onGoIntegrations }: { onGoIntegrations?: () => voi
         {links.map((l) => (
           <div key={l.id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "10px 12px", opacity: l.active ? 1 : 0.6 }}>
             <div style={{ flex: 1, minWidth: 200 }}>
-              <div style={{ fontWeight: 700, fontSize: "0.88rem" }}>{l.title} <span className="badge" style={{ fontSize: "0.62rem", marginLeft: 6 }}>{PAYMENT_KINDS.find((k) => k.id === l.kind)?.label}</span></div>
+              <div style={{ fontWeight: 700, fontSize: "0.88rem" }}>{l.title} <span className="badge" style={{ fontSize: "0.62rem", marginLeft: 6 }}>{PAYMENT_KINDS.find((k) => k.id === l.kind)?.label}</span>{landingOnly && l.kind !== "landing" ? <span className="badge badge-warning" style={{ fontSize: "0.62rem", marginLeft: 6 }}>Not a landing page: no longer takes payments</span> : null}</div>
               <div style={{ fontSize: "0.72rem", color: "var(--text-muted)", wordBreak: "break-all" }}>{origin}/pay/{l.slug}</div>
             </div>
             <b>{formatMoney(l.amount, l.currency)}</b>
             <button className="btn-secondary" style={{ fontSize: "0.72rem" }} onClick={() => void copy(l)}>{copied === l.id ? "Copied ✓" : "Copy link"}</button>
             <a className="btn-secondary" style={{ fontSize: "0.72rem", textDecoration: "none" }} href={`/pay/${l.slug}`} target="_blank" rel="noopener noreferrer">Open ↗</a>
-            <button className="btn-secondary" style={{ fontSize: "0.72rem" }} onClick={() => { setErr(""); setDraft({ id: l.id, title: l.title, amount: String(l.amount), currency: l.currency, kind: l.kind, gateway: l.gateway, description: l.description, successMessage: l.successMessage, redirectUrl: l.redirectUrl }); }}>Edit</button>
+            <button className="btn-secondary" style={{ fontSize: "0.72rem" }} onClick={() => { setErr(""); setDraft({ id: l.id, title: l.title, amount: String(l.amount), currency: l.currency, kind: landingOnly ? "landing" : l.kind, gateway: l.gateway, description: l.description, successMessage: l.successMessage, redirectUrl: l.redirectUrl }); }}>Edit</button>
             <button className="btn-secondary" style={{ fontSize: "0.72rem" }} onClick={() => void toggle(l)}>{l.active ? "Pause" : "Activate"}</button>
             <button className="btn-secondary" style={{ fontSize: "0.72rem", color: "var(--red-400)" }} onClick={() => void remove(l)}>Delete</button>
           </div>

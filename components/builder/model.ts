@@ -64,6 +64,8 @@ export type ElementTypeName =
   | "featuredProducts"
   | "upsell"
   | "featuredProduct"
+  | "digitalProduct"
+  | "buyButton"
   | "divider"
   | "spacer"
   | "form"
@@ -159,6 +161,8 @@ export const ALLOWED_CHILDREN: Record<string, string[]> = {
     "featuredProducts",
     "upsell",
     "featuredProduct",
+    "digitalProduct",
+    "buyButton",
     "divider",
     "spacer",
     "form",

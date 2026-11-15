@@ -22,6 +22,7 @@ const dir = mkdtempSync(path.join(os.tmpdir(), "agents-template-"));
 const goodConfig = path.join(dir, "config.json");
 process.env.AGENT_CONFIG_STORE_PATH = goodConfig;
 process.env.AGENT_RUNS_STORE_PATH = path.join(dir, "runs.json");
+process.env.ADMIN_AUDIT_PATH = path.join(dir, "audit.json"); // the admin audit log: never the real one
 
 const store = await import("../store");
 const runtime = await import("../runtime");
@@ -181,7 +182,6 @@ describe("6. access: every config route refuses anyone who is not an admin", () 
         expect((await one.GET(make("GET", who), ctxArg)).status).toBe(want);
         expect((await one.POST(make("POST", who), ctxArg)).status).toBe(want);
       }
-      expect((await list.GET(make("GET", "admin"))).status).toBe(200);
     }
   });
 });

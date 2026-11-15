@@ -3,7 +3,7 @@
 // (§7 data model, §19.9 CRM additions) as client-side collections.
 
 export type Channel = "sms" | "call" | "email";
-export type PresetKey = "standard" | "sales_temperature" | "task" | "blank";
+export type PresetKey = "standard" | "sales_temperature" | "task" | "blank" | "audit_outreach";
 export type PipelineType = "opportunity" | "task";
 export type StageKind = "open" | "scheduled" | "won" | "lost" | "parked";
 export type AgentGoal = "book_meeting" | "sell" | "verify_only";
@@ -191,6 +191,8 @@ export interface Pipeline {
   createdAt: number;
   preset: PresetKey;
   type: PipelineType;
+  /** "sales" marks the one automatic Sales Pipeline per workspace (filled by audit reports). Its first two stages cannot be deleted or renamed. */
+  system?: "sales";
 }
 
 export interface OnEnterAction {
@@ -210,6 +212,8 @@ export interface Lane {
   requireAmount: boolean;
   wipLimit: number | null;
   onEnter: OnEnterAction[];
+  /** One helper line shown under the stage name on the Sales Pipeline board. */
+  hint?: string;
 }
 
 export interface PresetDef {
@@ -223,6 +227,7 @@ export interface PresetDef {
     requireReason?: boolean;
     requireDatetime?: boolean;
     requireAmount?: boolean;
+    hint?: string;
   }[];
 }
 
@@ -260,6 +265,19 @@ export const STAGE_PRESETS: PresetDef[] = [
       { name: "To Do", color: "#6366F1", stageKind: "open" },
       { name: "Doing", color: "#F59E0B", stageKind: "open" },
       { name: "Done", color: "#10B981", stageKind: "won" },
+    ],
+  },
+  {
+    key: "audit_outreach",
+    name: "Audit outreach",
+    desc: "New Leads → Report Sent → Meeting Booked → Not Interested → Won → Lost",
+    stages: [
+      { name: "New Leads", color: "#6366F1", stageKind: "open", hint: "Fresh leads land here when you generate an audit report." },
+      { name: "Report Sent", color: "#0EA5E9", stageKind: "open", hint: "You've sent the audit report. Follow up to start a conversation." },
+      { name: "Meeting Booked", color: "#22C55E", stageKind: "scheduled", requireDatetime: true, hint: "A meeting is scheduled with this lead. Prepare and show up!" },
+      { name: "Not Interested", color: "#64748B", stageKind: "parked", requireReason: true, hint: "Lead declined. Archive or revisit later." },
+      { name: "Won", color: "#10B981", stageKind: "won", requireAmount: true, hint: "They became a client." },
+      { name: "Lost", color: "#71717A", stageKind: "lost", requireReason: true, hint: "Did not work out." },
     ],
   },
   {
@@ -357,6 +375,18 @@ export interface CrmLead {
   nextTaskDueAt?: number;
   flags: string[];
   tagIds: string[];
+  /** Where the lead came from. Leads made by the Sales Pipeline automation are "ai_audit" or "lead_finder". */
+  origin?: "lead_finder" | "ai_audit" | "form" | "manual";
+  /** The Google place id, the business's site and its place: used to recognise the same business again (no duplicates). */
+  placeId?: string;
+  website?: string;
+  city?: string;
+  category?: string;
+  /** The AI Audit made for this lead (link: /ai-audit/<auditId>) and its overall score. */
+  auditId?: string;
+  auditScore?: number;
+  /** The client portal created for this lead (it converted). */
+  portalId?: string;
 }
 
 // ─── CRM activity ────────────────────────────────────────────────────────────
@@ -1038,6 +1068,8 @@ import type {
 
 export interface CrmDb {
   version: 1;
+  /** When the one-time "file my older audits as leads" pass ran (the Sales Pipeline backfill); absent until it has. */
+  salesBackfillAt?: number | null;
   pipelines: Pipeline[];
   lanes: Lane[];
   leads: CrmLead[];

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/auth/use-me";
+import { MembershipCard } from "@/components/reselling/membership-card";
 import {
   confirmDialog,
   Field,
@@ -462,6 +463,8 @@ export default function ResellingPage() {
           <button className="btn-primary" style={{ fontSize: "0.8rem" }} id="signup-link-btn" onClick={copySignupLink}>🔗 {scopeId ? "Reseller Link" : "Signup Link"}</button>
         </div>
       </div>
+
+      <MembershipCard />
 
       {/* Metrics */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "1rem", marginBottom: "2rem" }}>

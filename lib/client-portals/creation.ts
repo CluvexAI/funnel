@@ -7,6 +7,7 @@
 
 import { encrypt } from "./crypto";
 import { generateCode, hashCode, ALLOWED_CODE_DIGITS, DEFAULT_CODE_DIGITS } from "./codes";
+import { queuePortalWon } from "@/lib/crm/store";
 import { chargeCredits, initBilling } from "./billing";
 import { pushAudit } from "./audit";
 import { queuePortalNotifications } from "./notifications";
@@ -251,6 +252,8 @@ export function createPortal(db: PortalsDb, input: CreatePortalInput): CreateRes
 
   db.idempotency[input.idempotencyKey] = { portalId: portal.id, createdAt: now };
 
+  // The business has converted: a Sales Pipeline lead for it moves to Won (the console files the event). Never fails a creation.
+  try { queuePortalWon({ id: portal.id, agencyId: portal.agencyId, businessName: portal.businessName, phone: portal.phone, email: portal.email, website: portal.website, city: portal.city, googlePlaceId: portal.googlePlaceId }, now); } catch { /* the portal is created either way */ }
   return {
     ok: true,
     portal,

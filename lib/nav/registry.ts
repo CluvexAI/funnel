@@ -5,7 +5,7 @@
 // the sidebar. Facts come from the CRM (leads) and the audit store (audits); see useUnlockFacts.
 
 export type NavGroupLabel = "Control Center" | "Platform" | "Engagement" | "Business" | "Agency" | "Settings";
-export type UnlockRule = "always" | "leads" | "audits";
+export type UnlockRule = "always" | "leads" | "audits" | "leads_or_audits";
 
 export interface UnlockFacts { leads: number; audits: number }
 
@@ -37,7 +37,7 @@ export const APPS: AppEntry[] = [
   { id: "t9", key: "evergreen-webinar", name: "Evergreen Webinar", category: "growth", emoji: "📡", unlock: "always", href: "/webinars", description: "Automated 'live' webinars that start on every visitor's own countdown, with chat, reactions and timed offers." },
   { id: "t10", key: "courses", name: "Courses", category: "growth", emoji: "🎓", unlock: "always", href: "/courses", description: "Host paid or free courses with a clean, branded player." },
   { id: "t11", key: "link-in-bio", name: "Link in Bio", category: "growth", emoji: "🔗", unlock: "always", href: "/link-in-bio", description: "One branded page for all your links — shareable URL with click tracking." },
-  { id: "t12", key: "digital-products", name: "Digital Products", category: "growth", emoji: "🛍️", unlock: "always", href: "/digital-products", description: "Every product and service across all your client stores, in one place." },
+  { id: "t12", key: "digital-products", name: "Digital Products", category: "growth", emoji: "🛍️", unlock: "always", href: "/digital-products", description: "The digital products across all your client stores, in one place." },
   { id: "t8", key: "payments", name: "Payments & Billing", category: "growth", emoji: "💳", unlock: "always", href: "/settings", description: "Connect PayPal, Adyen, Cybersource. Manage subscriptions and refunds." },
 
   // — Agency track (sequential unlock) —
@@ -45,13 +45,14 @@ export const APPS: AppEntry[] = [
   { id: "a2", key: "ai-audit", name: "AI Audit", category: "agency", stepOrder: 2, emoji: "🛡️", unlock: "leads", unlockReason: "Add at least 1 lead (Lead Finder or a form)", href: "/ai-audit", description: "Generate a branded AI-powered audit report for any prospect's digital presence." },
   { id: "a3", key: "outreach", name: "Outreach", category: "agency", stepOrder: 3, emoji: "📣", unlock: "audits", unlockReason: "Complete an AI Audit", comingSoon: true, description: "Automated multi-channel outreach sequences — email, WhatsApp, and call scripts." },
   { id: "a4", key: "record-sale", name: "Record Sale", category: "agency", stepOrder: 4, emoji: "🎯", unlock: "leads", unlockReason: "Add at least 1 lead (Lead Finder or a form)", href: "/record-sale", description: "Log client conversions, generate commission ledger entries, and trigger onboarding." },
-  { id: "a6", key: "sales-pipeline", name: "Sales Pipeline", category: "agency", stepOrder: 5, emoji: "💼", unlock: "leads", unlockReason: "Add at least 1 lead (Lead Finder or a form)", href: "/sales-pipeline", description: "Where every lead stands: stage counts, win rate and one-click sale recording." },
+  { id: "a6", key: "sales-pipeline", name: "Sales Pipeline", category: "agency", stepOrder: 5, emoji: "💼", unlock: "leads_or_audits", unlockReason: "Generate your first audit report or add a lead", href: "/sales-pipeline", description: "Where every lead stands: stage counts, win rate and one-click sale recording." },
   { id: "a5", key: "client-portal", name: "Client Portals", category: "agency", stepOrder: 6, emoji: "🏛️", unlock: "always", href: "/client-portals", description: "Branded client dashboards with their own analytics, funnels, and communication tools." },
 ];
 
 export function isUnlocked(app: AppEntry, facts: UnlockFacts): boolean {
   if (app.unlock === "leads") return facts.leads >= 1;
   if (app.unlock === "audits") return facts.audits >= 1;
+  if (app.unlock === "leads_or_audits") return facts.leads >= 1 || facts.audits >= 1;
   return true;
 }
 
@@ -111,10 +112,12 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/control", icon: "overview", label: "Overview" },
   { href: "/control/accounts", icon: "users", label: "Accounts" },
   { href: "/control/portals", icon: "portal", label: "Client Portals" },
+  { href: "/control/domains", icon: "portal", label: "Domains" },
   { href: "/control/courses", icon: "course", label: "Courses" },
   { href: "/control/webinars", icon: "webinar", label: "Webinars" },
   { href: "/control/tools", icon: "box", label: "Apps and tools" },
   { href: "/control/credits", icon: "money", label: "Credits" },
+  { href: "/control/payments", icon: "money", label: "Payments" },
   { href: "/control/plans", icon: "settings", label: "Plans and limits" },
   { href: "/control/support", icon: "headset", label: "Support inbox" },
   { href: "/control/notifications", icon: "bell", label: "Notifications" },
