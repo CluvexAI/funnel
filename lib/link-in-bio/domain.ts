@@ -19,6 +19,7 @@ import { nameserversAvailable, zoneProviderFromEnv, zoneTarget, checkDelegation,
 import { probeTls, provisionerFromEnv, requestedProvisioner, type DomainProvisioner } from "./provision";
 import { LAPSE_AFTER_MISSES, LAPSE_GRACE_MS, dnsHolds, domainServes, sslOf, type BioDomain, type BioPage } from "./shared";
 import { getPageById, listPages, saveDomain } from "./store";
+import { siteHostEntries } from "@/lib/websites/store";
 
 export interface BioRecord { type: "CNAME" | "A" | "TXT"; name: string; value: string; purpose: string }
 export type DomainState = "waiting" | "verified" | "securing" | "live" | "attention";
@@ -40,7 +41,7 @@ export interface DomainView extends BioDomain {
 
 /** A resolver for tests: any lookup it doesn't define comes back empty. */
 type AnyResolver = Partial<DnsResolver> & Partial<NsResolver>;
-interface Deps { resolver?: AnyResolver; zones?: DnsZoneProvider; probe?: (host: string) => Promise<boolean> }
+export interface Deps { resolver?: AnyResolver; zones?: DnsZoneProvider; probe?: (host: string) => Promise<boolean> }
 
 const platformIpv4 = (): string => (process.env.BIO_PLATFORM_IPV4 ?? "").trim();
 
@@ -90,6 +91,8 @@ export function rebuildHostIndex(): number {
       }
     });
   }
+  // Websites with a domain too, so a rebuild never drops them.
+  for (const [k, e] of Object.entries(siteHostEntries())) hosts[k] = e;
   replaceIndex(hosts);
   return Object.keys(hosts).length;
 }
@@ -116,7 +119,7 @@ export function allowDomainCall(ws: string | null, now = Date.now()): boolean {
 }
 
 /** Has another page (or a store) already PROVEN this host? Pending claims never count. */
-function provenElsewhere(hostname: string, pageId: string): boolean {
+export function provenElsewhere(hostname: string, pageId: string): boolean {
   ensureHostIndex();
   const hit = allHosts()[hostKey(hostname)];
   if (hit && hit.pageId !== pageId) return true;
@@ -124,7 +127,7 @@ function provenElsewhere(hostname: string, pageId: string): boolean {
 }
 
 /** Every pending claim of this host on other pages goes away once one page has proven it. */
-function clearOtherClaims(hostname: string, keepPageId: string): void {
+export function clearOtherClaims(hostname: string, keepPageId: string): void {
   for (const ws of allWorkspaces()) {
     runInWorkspace(ws, () => {
       for (const p of listPages()) if (p.id !== keepPageId && p.domain?.hostname === hostname && p.domain.status === "pending") { releaseZone(p.domain); saveDomain(p.id, null); }
@@ -147,10 +150,10 @@ const audit = (action: string, hostname: string, details?: Record<string, unknow
   recordAudit({ actorId: actorId(), actorEmail: userOfReseller(actorId())?.email ?? "", action: `bio-domain.${action}`, targetType: "bio-domain", targetId: hostname, reason: action, details });
 
 /** Tell the reseller in the app, and by email when email is set up. Never throws: a failed notice must not undo the change. */
-export async function notifyOwner(ws: string | null, title: string, body: string, level: "info" | "success" | "warning" = "info"): Promise<void> {
+export async function notifyOwner(ws: string | null, title: string, body: string, level: "info" | "success" | "warning" = "info", link = "/link-in-bio"): Promise<void> {
   if (!ws) return;
   try {
-    sendNotification({ title, body, level, audience: [ws], link: "/link-in-bio" }, "system");
+    sendNotification({ title, body, level, audience: [ws], link }, "system");
     const to = userOfReseller(ws)?.email;
     if (to && emailConfigured()) await sendEmail({ to, subject: title, text: `${body}\n\nOpen Link in Bio in your account to see it.` });
   } catch { /* best effort */ }
@@ -240,7 +243,7 @@ export async function checkBioDns(hostname: string, token: string, resolver?: Dn
 }
 
 /** One check for either method: records (TXT proof + CNAME/A) or name servers (delegated to the assigned pair and the zone still exists). */
-async function checkDomain(d: BioDomain, deps: Deps): Promise<{ ok: boolean; problems: string[] }> {
+export async function checkDomain(d: BioDomain, deps: Deps): Promise<{ ok: boolean; problems: string[] }> {
   if (d.method === "nameservers") {
     const provider = deps.zones ?? zoneProviderFromEnv();
     let zone;
@@ -254,7 +257,7 @@ async function checkDomain(d: BioDomain, deps: Deps): Promise<{ ok: boolean; pro
 }
 
 /** Start HTTPS. Records method: the chosen provisioner. Name servers: the provider's zone issues it; we only prepare the zone. */
-async function secureHost(d: BioDomain, deps: Deps & { provisioner?: DomainProvisioner }): Promise<{ ssl: BioDomain["ssl"]; failed: boolean }> {
+export async function secureHost(d: BioDomain, deps: Deps & { provisioner?: DomainProvisioner }): Promise<{ ssl: BioDomain["ssl"]; failed: boolean }> {
   try {
     if (d.method === "nameservers") { await (deps.zones ?? zoneProviderFromEnv()).prepare(d.zoneId ?? ""); return { ssl: "issuing", failed: false }; }
     return { ssl: await (deps.provisioner ?? provisionerFromEnv()).register(d.hostname), failed: false };
@@ -262,7 +265,7 @@ async function secureHost(d: BioDomain, deps: Deps & { provisioner?: DomainProvi
 }
 
 /** Where is HTTPS? Name servers: the zone is active and the host answers HTTPS with a valid certificate. */
-async function httpsStatus(d: BioDomain, deps: Deps & { provisioner?: DomainProvisioner }): Promise<NonNullable<BioDomain["ssl"]>> {
+export async function httpsStatus(d: BioDomain, deps: Deps & { provisioner?: DomainProvisioner }): Promise<NonNullable<BioDomain["ssl"]>> {
   if (d.method !== "nameservers") return (deps.provisioner ?? provisionerFromEnv()).status(d.hostname);
   const zone = d.zoneId ? await (deps.zones ?? zoneProviderFromEnv()).getZone(d.zoneId) : null;
   if (!zone) return "failed";

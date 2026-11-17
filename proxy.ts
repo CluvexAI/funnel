@@ -16,12 +16,13 @@ import { TWO_STEP_REQUIRED_MESSAGE, needsEmailVerification, needsTwoStepSetup } 
 import { authActive, getAuthDb } from "@/lib/auth/store";
 import { toolsBlockedReason } from "@/lib/workspace-guard";
 import { accessRefusal, heldKind } from "@/lib/admin/access";
+import { CLIENT_DENIED_PAGES } from "@/lib/white-label/tools";
 
 /** Console (owner/admin) pages. Everything else is public: storefronts, checkout, booking, course player, webhooks. */
 const CONSOLE_PREFIXES = [
   "/ai-ads", "/analytics", "/automation", "/calendar", "/client-portals", "/contacts", "/courses",
   "/inbox", "/lead-magnets", "/pipeline", "/reselling", "/settings", "/tasks", "/webinars", "/account",
-  "/lead-finder", "/ai-audit", "/sales-pipeline", "/record-sale", "/digital-products", "/online-store", "/link-in-bio", "/coming-soon", "/apps", "/control", "/support", "/notifications",
+  "/lead-finder", "/ai-audit", "/sales-pipeline", "/record-sale", "/digital-products", "/online-store", "/link-in-bio", "/coming-soon", "/apps", "/control", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker",
 ];
 /** What non-admin accounts may open. Admins may open every console page. */
 export const KIND_HOME: Record<string, { home: string; allow: string[] }> = {
@@ -35,7 +36,7 @@ export const KIND_HOME: Record<string, { home: string; allow: string[] }> = {
     allow: [
       "/", "/apps", "/reselling", "/account", "/coming-soon", "/lead-magnets", "/pipeline", "/inbox", "/contacts", "/client-portals",
       "/courses", "/webinars", "/link-in-bio", "/calendar", "/digital-products", "/online-store", "/ai-audit", "/lead-finder", "/ai-ads", "/analytics",
-      "/tasks", "/automation", "/record-sale", "/sales-pipeline", "/settings", "/support", "/notifications",
+      "/tasks", "/automation", "/record-sale", "/sales-pipeline", "/settings", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker",
     ],
   },
   client: { home: "/account", allow: ["/account"] },
@@ -72,9 +73,16 @@ function gateConsole(request: NextRequest): NextResponse | undefined {
   // Trial (or paid year) over: the only page is "Free Trial Ended". Support stays open so they can ask to upgrade.
   if (r.user.kind === "reseller" && r.user.accountState === "expired" && pathname !== "/support" && !pathname.startsWith("/support/")) {
     const ended = request.nextUrl.clone();
-    ended.pathname = "/trial-ended";
+    ended.pathname = r.user.clientOf ? "/account-paused" : "/trial-ended";
     ended.search = "";
     return NextResponse.redirect(ended);
+  }
+  // A white-label client (Tool Library) lands on its Apps page, and never sees the reseller's own program, Client Portals or the Tool Library itself.
+  if (r.user.kind === "reseller" && r.user.clientOf && (pathname === "/" || CLIENT_DENIED_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`)))) {
+    const home = request.nextUrl.clone();
+    home.pathname = "/apps";
+    home.search = "";
+    return NextResponse.redirect(home);
   }
   // A tool the admin switched off for this reseller shows "Coming soon", also when the address is typed by hand.
   if (r.user.kind === "reseller" && pathname !== "/coming-soon" && accessRefusal(r.user.resellerId, r.user.accountState, pathname)) {
@@ -171,6 +179,7 @@ const GLOBAL_PREFIXES = [
   "/book/",
   "/bio/",
   "/s/",
+  "/site/",
   "/audit/",
   "/signup",
   "/login",

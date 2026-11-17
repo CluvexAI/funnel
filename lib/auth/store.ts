@@ -53,6 +53,8 @@ export interface AuthUser {
   inProgram?: boolean;
   /** Who invited them: a reseller id, or null for the Company. */
   sponsorId?: string | null;
+  /** White-label client account (Tool Library): the reseller workspace that sold it. Its own `resellerId` is the client's own workspace. */
+  clientOf?: string | null;
 }
 
 export interface AuthSession {

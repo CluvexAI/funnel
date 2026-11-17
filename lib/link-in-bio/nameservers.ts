@@ -8,6 +8,7 @@
 
 import { promises as dns } from "node:dns";
 import { cnameTarget } from "@/lib/client-portals/domains";
+import { withStoredCredentials } from "./dns-settings";
 
 export interface ZoneInfo { zoneId: string; name: string; status: string; nameServers: string[] }
 
@@ -72,7 +73,8 @@ export function cloudflareProvider(env: NodeJS.ProcessEnv = process.env, fetchIm
   };
 }
 
-export const zoneProviderFromEnv = (env: NodeJS.ProcessEnv = process.env): DnsZoneProvider => cloudflareProvider(env);
+// Credentials from the server settings, or the ones an admin saved in Control Center → Domains.
+export const zoneProviderFromEnv = (env: NodeJS.ProcessEnv = process.env): DnsZoneProvider => cloudflareProvider(withStoredCredentials(env));
 /** Is the Name Server option available at all? */
 export const nameserversAvailable = (provider: DnsZoneProvider = zoneProviderFromEnv()): boolean => provider.configured();
 export const zoneTarget = (): string => (process.env.BIO_NS_TARGET ?? "").trim().toLowerCase() || cnameTarget();

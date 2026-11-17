@@ -19,6 +19,8 @@ export async function GET(request: NextRequest): Promise<Response> {
   await connection();
   const g = guard(request, ["admin", "reseller"]);
   if (!g.ok) return failure({ error: g.error, code: "forbidden", status: g.status });
+  // A white-label client (Tool Library) is not in the Reselling Program.
+  if (g.user?.kind === "reseller" && g.user.clientOf) return failure({ error: "You don't have access to this.", code: "forbidden", status: 403 });
   const env = readReselling();
   const known = request.nextUrl.searchParams.get("rev");
   if (known !== null && Number(known) === env.rev) return NextResponse.json({ ok: true, unchanged: true, rev: env.rev }, { headers: noStore });

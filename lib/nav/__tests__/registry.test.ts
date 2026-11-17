@@ -11,6 +11,12 @@ describe("registry", () => {
     expect(new Set(hrefs).size).toBe(hrefs.length);
   });
 
+  it("puts Tool Library right below Apps in the Platform group", () => {
+    const platform = NAV.filter((n) => n.group === "Platform").map((n) => n.label);
+    expect(platform.indexOf("Tool Library")).toBe(platform.indexOf("Apps") + 1);
+    expect(NAV.find((n) => n.label === "Tool Library")?.href).toBe("/tool-library");
+  });
+
   it("every sidebar entry points at a real app or route", () => {
     for (const n of NAV) {
       if (n.appKey) expect(appByKey(n.appKey), n.label).toBeDefined();

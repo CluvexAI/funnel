@@ -1069,7 +1069,7 @@ function pruneOldArtifacts(appId: string): void {
   if (doomed.length === 0) return;
   for (const artifact of doomed) {
     try {
-      rmSync(/*turbopackIgnore: true*/ path.join(process.cwd(), artifact.storageKey), { force: true });
+      rmSync(path.join(/*turbopackIgnore: true*/ process.cwd(), artifact.storageKey), { force: true });
     } catch {
       /* best effort */
     }

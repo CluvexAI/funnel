@@ -8,6 +8,7 @@ import { flushEmailNotifications, flushNotificationQueue } from "@/lib/client-po
 import { runContentStudioTick } from "@/lib/content-studio/tick";
 import { runDueAgentSchedules } from "@/lib/agents/schedule";
 import { runBioDomainTick } from "@/lib/link-in-bio/domain";
+import { runSiteDomainTick } from "@/lib/websites/domain";
 import { purgeExpired } from "@/lib/files/private-store";
 import { eraseExpiredKyc } from "@/lib/kyc/store";
 import { cleanupVisitorState } from "@/lib/visitor/store";
@@ -33,6 +34,7 @@ export interface TickReport {
   retention: StepResult;
   agentSchedules: StepResult;
   bioDomains: StepResult;
+  siteDomains: StepResult;
 }
 
 export async function runPlatformTick(now: number = Date.now()): Promise<TickReport> {
@@ -58,5 +60,7 @@ export async function runPlatformTick(now: number = Date.now()): Promise<TickRep
   const agentSchedules = await step(() => runDueAgentSchedules(now));
   // Link in Bio custom domains: daily DNS re-checks, HTTPS polling and retries (the heavy part runs about every 15 minutes).
   const bioDomains = await step(() => runBioDomainTick(now));
-  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, bioDomains };
+  // Website Builder custom domains: the same upkeep.
+  const siteDomains = await step(() => runSiteDomainTick(now));
+  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, bioDomains, siteDomains };
 }

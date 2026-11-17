@@ -18,6 +18,9 @@ const nextConfig: NextConfig = {
     // Keep it above the 200MB video-upload cap so nothing is ever truncated.
     proxyClientMaxBodySize: "220mb",
   },
+  // Opt-in, for trying a fast production build locally while type errors elsewhere are still being fixed (NEXT_IGNORE_TS_ERRORS=1). Never set
+  // it for a real deploy: the build should fail on type errors.
+  typescript: { ignoreBuildErrors: process.env.NEXT_IGNORE_TS_ERRORS === "1" },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

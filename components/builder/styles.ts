@@ -138,8 +138,8 @@ export function globalCss(global: {
   radius: string;
   buttonBg: string;
   buttonText: string;
-}): string {
-  return `:root{--accent:${global.accent};--page-bg:${global.pageBg};--text:${global.text};--muted:${global.muted};--font:${global.font};--radius:${global.radius};--btn-bg:${global.buttonBg};--btn-text:${global.buttonText};}`;
+}, selector = ":root"): string {
+  return `${selector}{--accent:${global.accent};--page-bg:${global.pageBg};--text:${global.text};--muted:${global.muted};--font:${global.font};--radius:${global.radius};--btn-bg:${global.buttonBg};--btn-text:${global.buttonText};}`;
 }
 
 /**

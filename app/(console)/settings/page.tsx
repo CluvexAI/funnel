@@ -7,6 +7,9 @@ import { deniedReason, roleOf } from "@/components/pipeline/permissions";
 import { timeAgo, toast } from "@/components/pipeline/ui";
 import { CalendarSettingsPanel } from "@/components/booking/settings-panel";
 import { DEFAULT_BRAND, readBrand, saveBrand, brandKey } from "@/lib/sync/brand";
+import { DASHBOARD_COLOURS, DEFAULT_BRAND_COLOUR, safeHex, type DashboardColourKey } from "@/lib/dashboard-colour";
+import { useMe } from "@/components/auth/use-me";
+import { BrandingThemePanel } from "@/components/theme/branding-theme-panel";
 import { cleanPhone, validPhone } from "@/lib/ai-audit/contact";
 import { GatewayConnections, PaymentsHub } from "@/components/payments/settings";
 
@@ -16,15 +19,16 @@ const logoKey = remoteKey("agency-logo", LOGO_KEY);
 
 // Browser extensions (e.g. ColorPick Eyedropper) inject nodes next to <input type="color"> before React hydrates,
 // which causes a hydration mismatch. Render the real input only after mount; until then an identical-size swatch.
-function ClientOnlyColorInput() {
+function ClientOnlyColorInput({ value, onChange }: { value: string; onChange: (hex: string) => void }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const box: React.CSSProperties = { width: "2.5rem", height: "2.5rem", borderRadius: "50%", border: "none", flexShrink: 0 };
-  if (!mounted) return <span aria-hidden="true" style={{ ...box, display: "inline-block", background: "var(--accent)" }} />;
-  return <input type="color" defaultValue="#EC4899" style={{ ...box, cursor: "pointer" }} id="primary-color-input" aria-label="Primary accent color" />;
+  if (!mounted) return <span aria-hidden="true" style={{ ...box, display: "inline-block", background: value }} />;
+  return <input type="color" value={value} onChange={(e) => onChange(e.target.value.toUpperCase())} style={{ ...box, cursor: "pointer" }} id="primary-color-input" aria-label="My brand colour" />;
 }
 
 export default function SettingsPage() {
+  const me = useMe();
   const [activeTab, setActiveTab] = useState("branding");
   const tabs = ["Branding", "Integrations", "AI Agents", "Lead Scoring", "Payments", "Calendar"];
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
@@ -69,10 +73,20 @@ export default function SettingsPage() {
       setBrandPerson(b.contactPerson);
       setBrandPhone(b.phone);
       setBrandWhatsapp(b.whatsapp);
+      setBrandColour(b.brandColour);
+      setDashboardColour(b.dashboardColour);
     };
     load();
     return brandKey.subscribe(load);
   }, []);
+
+  const [brandColour, setBrandColour] = useState(DEFAULT_BRAND_COLOUR);
+  const [dashboardColour, setDashboardColour] = useState<DashboardColourKey>("brand");
+  /** Picks the dashboard colour: it is saved at once and the whole console changes live. */
+  const chooseDashboardColour = (key: DashboardColourKey) => {
+    setDashboardColour(key);
+    saveBrand({ ...readBrand(), dashboardColour: key });
+  };
 
   const saveBranding = () => {
     const name = brandName.trim();
@@ -82,7 +96,10 @@ export default function SettingsPage() {
     const phone = cleanPhone(brandPhone), whatsapp = cleanPhone(brandWhatsapp);
     if (phone && !validPhone(phone)) { toast("Enter a valid phone number (8 to 15 digits).", "error"); return; }
     if (whatsapp && !validPhone(whatsapp)) { toast("Enter a valid WhatsApp number (8 to 15 digits).", "error"); return; }
-    saveBrand({ name: name.slice(0, 60), slug: slug.slice(0, 40), contactPerson: brandPerson.trim().slice(0, 60), phone, whatsapp });
+    const colour = safeHex(brandColour);
+    if (!colour) { toast("Enter your brand colour as #RRGGBB, for example #EC4899.", "error"); return; }
+    saveBrand({ name: name.slice(0, 60), slug: slug.slice(0, 40), contactPerson: brandPerson.trim().slice(0, 60), phone, whatsapp, dashboardColour, brandColour: colour });
+    setBrandColour(colour);
     setBrandPhone(phone);
     setBrandWhatsapp(whatsapp);
     setBrandName(name.slice(0, 60));
@@ -237,13 +254,32 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
+          {/* Colours are controlled from the admin dashboard: resellers do not see these. */}
+          {me?.kind === "admin" ? (<>
           <div style={{ marginBottom: "1.25rem" }}>
-            <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", marginBottom: "0.375rem" }}>Primary accent color</label>
+            <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", marginBottom: "0.375rem" }}>My brand colour</label>
             <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-              <ClientOnlyColorInput />
-              <input className="input" defaultValue="var(--accent)" style={{ flex: 1 }} id="primary-color-hex" />
+              <ClientOnlyColorInput value={safeHex(brandColour) || DEFAULT_BRAND_COLOUR} onChange={(hex) => { brandEdited.current = true; setBrandColour(hex); }} />
+              <input className="input" value={brandColour} maxLength={7} style={{ flex: 1 }} id="primary-color-hex" aria-label="Brand colour, #RRGGBB" onChange={(e) => { brandEdited.current = true; setBrandColour(e.target.value); }} />
             </div>
+            <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "0.25rem" }}>Used when the dashboard colour below is &ldquo;My brand colour&rdquo;. Press Save Branding to keep a new one.</p>
           </div>
+          <div style={{ marginBottom: "1.25rem" }} id="dashboard-colour">
+            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.9rem", fontWeight: 700, marginBottom: "0.6rem" }}><span aria-hidden>🎨</span> Dashboard colour</div>
+            <div role="group" aria-label="Dashboard colour" style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+              <button type="button" aria-pressed={dashboardColour === "brand"} onClick={() => chooseDashboardColour("brand")}
+                style={{ padding: "0.5rem 1.1rem", borderRadius: 999, fontSize: "0.82rem", fontWeight: 700, cursor: "pointer", background: "transparent", color: "var(--text-primary)", border: dashboardColour === "brand" ? "2px solid var(--text-primary)" : "1px solid var(--border)" }}>
+                My brand colour
+              </button>
+              {DASHBOARD_COLOURS.map((c) => (
+                <button key={c.key} type="button" title={c.label} aria-label={c.label} aria-pressed={dashboardColour === c.key} onClick={() => chooseDashboardColour(c.key)}
+                  style={{ width: 34, height: 34, borderRadius: "50%", background: c.hex, cursor: "pointer", padding: 0, border: "none", outline: dashboardColour === c.key ? "3px solid var(--text-primary)" : "none", outlineOffset: 2 }} />
+              ))}
+            </div>
+            <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "0.5rem" }}>The accent colour of your dashboard: buttons, highlights and focus rings. It changes as soon as you pick one.</p>
+          </div>
+          </>) : null}
+          <BrandingThemePanel />
           <div style={{ marginBottom: "1.25rem" }}>
             <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", marginBottom: "0.375rem" }}>Custom domain slug</label>
             <input className="input" value={brandSlug} maxLength={40} onChange={(e) => { brandEdited.current = true; setBrandSlug(e.target.value); }} id="domain-slug-input" />

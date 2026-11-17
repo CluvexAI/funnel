@@ -51,6 +51,51 @@ export function PortalsScreen() {
 
 interface DomainRow { ws: string; pageId: string; page: string; slug: string; hostname: string; published: boolean; method: string; status: string; ssl: string; state: string; suspended: boolean; lastCheckedAt: number | null; failedChecks: number; owner: string; cap: number }
 
+interface DnsStatus { configured: boolean; source: "server" | "admin" | "none"; accountLast4: string; savedAt: number | null; savedBy: string }
+
+/** "Change name servers" (main domains) needs a DNS provider. Server settings win; otherwise an admin saves the Cloudflare token here. */
+function DnsProviderCard() {
+  const { data, reload } = useApi<{ status: DnsStatus }>("/api/control/dns-provider");
+  const [token, setToken] = useState("");
+  const [accountId, setAccountId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const s = data?.status;
+  const save = async () => {
+    setBusy(true);
+    const ok = await act("/api/control/dns-provider", { action: "save", token, accountId }, "Saved. Main-domain connection is on.");
+    setBusy(false);
+    if (ok) { setToken(""); setAccountId(""); reload(); }
+  };
+  const clear = async () => {
+    if (!window.confirm("Remove the saved DNS provider? Main-domain connection turns off (domains already connected keep working until they are re-checked).")) return;
+    if (await act("/api/control/dns-provider", { action: "clear" }, "Removed.")) reload();
+  };
+  return (
+    <div className="card" style={{ marginBottom: "1rem" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <strong>Main domains (name servers)</strong>
+        {s ? <StatusBadge value={s.configured ? "active" : "paused"} /> : null}
+        <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
+          {!s ? "" : s.source === "server" ? `On, from the server settings (account …${s.accountLast4}).` : s.source === "admin" ? `On, saved here by ${s.savedBy || "an admin"}${s.savedAt ? ` on ${fmtDate(s.savedAt)}` : ""} (account …${s.accountLast4}).` : "Off. Resellers can only connect subdomains with DNS records."}
+        </span>
+      </div>
+      {s?.source === "server" ? null : (
+        <>
+          <p style={{ fontSize: "0.78rem", color: "var(--text-muted)", margin: "0.6rem 0" }}>
+            Lets a reseller connect a main domain like brand.com by changing its name servers. It uses Cloudflare: create an API token with <strong>Zone → Zone → Edit</strong> and <strong>Zone → DNS → Edit</strong>, then paste it and your account id. The token is checked with Cloudflare, kept encrypted, and never shown again.
+          </p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <label style={{ flex: "1 1 260px", fontSize: "0.74rem" }}>Cloudflare API token<input className="input" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} style={{ width: "100%", boxSizing: "border-box", marginTop: 4 }} /></label>
+            <label style={{ flex: "1 1 260px", fontSize: "0.74rem" }}>Cloudflare account id<input className="input" autoComplete="off" value={accountId} onChange={(e) => setAccountId(e.target.value)} placeholder="32 letters and numbers" style={{ width: "100%", boxSizing: "border-box", marginTop: 4 }} /></label>
+            <button className="btn-primary" style={btn} disabled={busy || !token.trim() || !accountId.trim()} onClick={save}>{busy ? "Checking…" : s?.configured ? "Replace" : "Save and turn on"}</button>
+            {s?.source === "admin" ? <button className="btn-ghost" style={btn} onClick={clear}>Remove</button> : null}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function DomainsScreen() {
   const { data, error, reload } = useApi<{ domains: DomainRow[] }>("/api/control/domains");
   const go = async (d: DomainRow, action: string) => {
@@ -63,7 +108,8 @@ export function DomainsScreen() {
   };
   return (
     <>
-      <PageHead title="Domains" subtitle="Every custom domain connected to a Link in Bio page. Re-check DNS, mark HTTPS active, pause or remove one." />
+      <PageHead title="Domains" subtitle="Every custom domain connected to a Link in Bio page or a website. Re-check DNS, mark HTTPS active, pause or remove one." />
+      <DnsProviderCard />
       {error ? <div className="card" role="alert">{error}</div> : null}
       <DataTable head={["Domain", "Owner", "DNS", "HTTPS", "Last check", ""]} empty={data && data.domains.length === 0 ? "No domains connected yet." : undefined}>
         {data?.domains.map((d) => (

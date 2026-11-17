@@ -58,10 +58,10 @@ function readFileDoc(file: string): unknown | null {
 }
 
 function writeFileDoc(file: string, value: unknown): void {
-  mkdirSync(path.dirname(file), { recursive: true });
+  mkdirSync(/*turbopackIgnore: true*/ path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp`;
-  writeFileSync(tmp, JSON.stringify(value));
-  renameSync(tmp, file);
+  writeFileSync(/*turbopackIgnore: true*/ tmp, JSON.stringify(value));
+  renameSync(/*turbopackIgnore: true*/ tmp, file);
 }
 
 function isDuplicate(error: { code?: string; message?: string } | null | undefined): boolean {

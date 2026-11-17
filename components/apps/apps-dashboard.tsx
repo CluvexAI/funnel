@@ -1,38 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 import { useDashboardMetrics } from "@/components/nav/use-dashboard-metrics";
 import { useUnlockFacts } from "@/components/nav/use-unlock-facts";
+import { useMe } from "@/components/auth/use-me";
 import { BuyCreditsButtons } from "@/components/credits/buy-credits";
 import { formatCredits, useCredits } from "@/components/credits/use-credits";
 import { APPS, isUnlocked, type UnlockFacts } from "@/lib/nav/registry";
-import { ToolIcon, toolTint } from "./tool-visuals";
+import { LockIcon, ToolCard, type Tool } from "./tool-card";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 type ToolCategory = "all" | "growth" | "agency";
 
-interface Tool {
-  id: string;
-  key: string;
-  name: string;
-  description: string;
-  icon: string;
-  category: "growth" | "agency";
-  stepOrder?: number; // agency track step
-  locked: boolean;
-  unlockReason?: string;
-  href?: string;
-  comingSoon?: boolean;
-}
 
 // ─── Tools (from the shared registry, lib/nav/registry.ts) ─────────────────
 
 function makeTools(facts: UnlockFacts): Tool[] {
-  return APPS.map((a) => ({
+  // Payments & Billing lives under Settings → Payments, not on the Apps page.
+  return APPS.filter((a) => a.key !== "payments").map((a) => ({
     id: a.id,
     key: a.key,
     name: a.name,
@@ -51,12 +39,6 @@ function makeTools(facts: UnlockFacts): Tool[] {
 
 // ─── Icons (inline SVG) ───────────────────────────────────────────────────────
 
-const LockIcon = () => (
-  <svg viewBox="0 0 20 20" fill="currentColor" className="lock-icon" aria-hidden="true">
-    <rect x="4" y="9" width="12" height="9" rx="1.5" />
-    <path d="M7 9V7a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" strokeWidth="1.6" />
-  </svg>
-);
 
 const CheckIcon = () => (
   <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: "0.8rem", height: "0.8rem" }}>
@@ -107,83 +89,6 @@ function MetricCard({
 }
 
 // ─── Tool Card ────────────────────────────────────────────────────────────────
-
-function ToolCard({ tool, delay }: { tool: Tool; delay: string }) {
-  const router = useRouter();
-
-  const handleCardClick = () => {
-    if (!tool.locked && tool.href) {
-      router.push(tool.href);
-    }
-  };
-
-  return (
-    <div
-      className={`tool-card${tool.locked ? " locked" : ""} animate-fade-up ${delay}`}
-      role="article"
-      aria-label={tool.name}
-      id={`tool-${tool.key}`}
-      onClick={handleCardClick}
-      style={{
-        cursor: tool.locked ? "not-allowed" : tool.href ? "pointer" : "default",
-        background: `linear-gradient(160deg, color-mix(in srgb, ${toolTint(tool.key)} 9%, var(--bg-panel)), var(--bg-panel) 70%)`,
-        borderColor: `color-mix(in srgb, ${toolTint(tool.key)} 18%, var(--border))`,
-        minHeight: "12rem",
-      }}
-    >
-      {tool.locked && <LockIcon />}
-
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.5rem" }}>
-        <ToolIcon toolKey={tool.key} />
-        <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap", justifyContent: "flex-end" }}>
-          {tool.stepOrder ? (
-            <span className="badge badge-neutral" style={{ fontSize: "0.6rem", color: toolTint(tool.key), background: `color-mix(in srgb, ${toolTint(tool.key)} 12%, transparent)` }}>
-              Step {String(tool.stepOrder).padStart(2, "0")}
-            </span>
-          ) : null}
-          <span className="badge badge-neutral" style={{ fontSize: "0.6rem" }}>{tool.category === "agency" ? "Agency" : "Growth"}</span>
-        </div>
-      </div>
-      <div style={{ minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-          <span className="tool-name" style={{ fontSize: "1.05rem", fontWeight: 700 }}>{tool.name}</span>
-          {tool.locked ? <span className="badge badge-neutral" style={{ fontSize: "0.55rem", letterSpacing: "0.06em" }}>LOCKED</span> : null}
-        </div>
-        <p className="tool-description" style={{ marginTop: "0.35rem" }}>{tool.description}</p>
-      </div>
-
-      {tool.locked ? (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "0.375rem",
-            fontSize: "0.72rem",
-            color: "var(--text-muted)",
-            marginTop: "auto",
-          }}
-        >
-          <LockIcon />
-          {tool.unlockReason}
-        </div>
-      ) : tool.href ? (
-        <div
-          className="tool-open-btn"
-          id={`open-${tool.key}`}
-          style={{
-            color: toolTint(tool.key),
-          }}
-        >
-          Open <span>→</span>
-        </div>
-      ) : (
-        <span className="badge badge-neutral" style={{ alignSelf: "flex-start", marginTop: "auto", fontSize: "0.7rem" }} id={`open-${tool.key}`}>
-          Coming soon
-        </span>
-      )}
-    </div>
-  );
-}
 
 // ─── Agency Track Progress ────────────────────────────────────────────────────
 
@@ -320,13 +225,41 @@ function CreditsWidget() {
   );
 }
 
+// ─── White-label client ──────────────────────────────────────────────────────
+
+interface ClientMe { appKeys: string[]; brand: { name: string; whatsapp: string; phone: string; email: string; website: string } }
+
+function ClientHelp({ brand }: { brand: ClientMe["brand"] }) {
+  const wa = brand.whatsapp.replace(/\D/g, "");
+  const links = [wa ? ["WhatsApp", `https://wa.me/${wa}`] : null, brand.phone ? ["Call", `tel:${brand.phone.replace(/[^\d+]/g, "")}`] : null, brand.email ? ["Email", `mailto:${brand.email}`] : null, brand.website ? ["Website", brand.website] : null].filter((l): l is string[] => !!l);
+  return (
+    <div className="card" style={{ marginTop: "2rem" }}>
+      <div style={{ fontWeight: 700 }}>Need a hand?</div>
+      <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", margin: "0.25rem 0 0.6rem" }}>The {brand.name} team is one message away.</p>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{links.map(([l, h]) => <a key={l} className="btn btn-secondary" href={h} target="_blank" rel="noreferrer">{l}</a>)}</div>
+      <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "0.8rem" }}>© {new Date().getFullYear()} {brand.name}</p>
+    </div>
+  );
+}
+
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function AppsDashboard() {
   const [activeCategory, setActiveCategory] = useState<ToolCategory>("all");
   const facts = useUnlockFacts();
   const METRICS = useDashboardMetrics();
-  const TOOLS = useMemo(() => makeTools(facts), [facts]);
+  const me = useMe();
+  const isClient = !!me?.clientOf;
+  // A white-label client sees only the tools its provider gave it; a reseller sees whether the Tool Library add-on is on for them.
+  const [client, setClient] = useState<ClientMe | null>(null);
+  const [wlEnabled, setWlEnabled] = useState(false);
+  useEffect(() => {
+    if (!me) return;
+    if (me.clientOf) { fetch("/api/wl/me", { cache: "no-store" }).then((r) => r.json()).then((j: { me?: ClientMe }) => setClient(j.me ?? null)).catch(() => undefined); return; }
+    if (me.kind === "reseller") fetch("/api/white-label/overview", { cache: "no-store" }).then((r) => r.json()).then((j: { enabled?: boolean }) => setWlEnabled(j.enabled === true)).catch(() => undefined);
+  }, [me]);
+  const ALL_TOOLS = useMemo(() => makeTools(facts), [facts]);
+  const TOOLS = useMemo(() => (isClient ? ALL_TOOLS.filter((t) => client?.appKeys.includes(t.key)).map((t) => ({ ...t, locked: false, category: "growth" as const, stepOrder: undefined })) : ALL_TOOLS), [isClient, client, ALL_TOOLS]);
 
   const filteredTools =
     activeCategory === "all"
@@ -334,7 +267,7 @@ export default function AppsDashboard() {
       : TOOLS.filter((t) => t.category === activeCategory);
 
   const categories: { id: ToolCategory; label: string; count: number }[] = [
-    { id: "all", label: "All Tools", count: TOOLS.length },
+    { id: "all", label: "All Apps", count: TOOLS.length },
     { id: "growth", label: "Growth", count: TOOLS.filter((t) => t.category === "growth").length },
     { id: "agency", label: "Agency Track", count: TOOLS.filter((t) => t.category === "agency").length },
   ];
@@ -358,7 +291,8 @@ export default function AppsDashboard() {
           marginBottom: "2rem",
         }}
       >
-        {METRICS.map((m, i) => (
+        {/* A client has no reselling earnings: that tile is the reseller's own. */}
+        {METRICS.filter((m) => !(isClient && m.label === "Total Earned")).map((m, i) => (
           <MetricCard
             key={m.label}
             {...m}
@@ -367,11 +301,9 @@ export default function AppsDashboard() {
         ))}
       </div>
 
-      {/* Credits Widget */}
-      <CreditsWidget />
-
-      {/* Agency Track */}
-      <AgencyTrack tools={TOOLS} />
+      {/* Credits and the agency track are the reseller's own: a client has neither. */}
+      {isClient ? null : <CreditsWidget />}
+      {isClient ? null : <AgencyTrack tools={TOOLS} />}
 
       {/* Category Filter + Tools Grid */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1rem", flexWrap: "wrap", gap: "0.75rem" }}>
@@ -422,6 +354,31 @@ export default function AppsDashboard() {
           />
         ))}
       </div>
+
+      {/* Client Accounts: tools for selling to clients under the reseller's own brand. Locked until the ₹59K plan. */}
+      {isClient || me?.kind !== "reseller" ? null : (
+      <section aria-labelledby="client-accounts-title" style={{ marginTop: "2.25rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+          <h2 id="client-accounts-title" style={{ fontSize: "1.25rem", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>Client Accounts</h2>
+          <span className="badge badge-neutral" style={{ fontSize: "0.6rem", letterSpacing: "0.06em", display: "inline-flex", alignItems: "center", gap: 4 }}>
+            {wlEnabled ? null : <span style={{ width: 12, height: 12, display: "inline-flex" }}><LockIcon /></span>} ₹59K PLAN
+          </span>
+        </div>
+        <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", margin: "0.25rem 0 0.9rem" }}>Sell your tools to clients under your own brand.</p>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "1rem" }}>
+          <ToolCard
+            delay="animate-delay-100"
+            tool={{
+              id: "client-tool-library", key: "tool-library", name: "Tool Library", icon: "🧰", category: "agency", locked: false, href: "/tool-library",
+              description: "AI tools coming soon, plus white-label accounts for your clients.",
+              badge: "Clients",
+            }}
+          />
+        </div>
+      </section>
+      )}
+
+      {isClient && client ? <ClientHelp brand={client.brand} /> : null}
 
       {/* Bottom spacer */}
       <div style={{ height: "3rem" }} />

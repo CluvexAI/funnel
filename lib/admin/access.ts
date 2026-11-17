@@ -11,6 +11,9 @@ export const TOOLS = [
   { key: "digital-products", label: "Digital Products" }, { key: "online-store", label: "Online Store" }, { key: "ai-audit", label: "AI Audit" }, { key: "lead-finder", label: "Lead Finder" },
   { key: "ai-ads", label: "AI Ads" }, { key: "analytics", label: "Analytics" }, { key: "tasks", label: "Tasks" },
   { key: "automation", label: "Automation" }, { key: "sales", label: "Record Sale and Sales Pipeline" }, { key: "settings", label: "Settings, payments and phone keys" },
+  { key: "tool-library", label: "Tool Library (white-label client accounts)" },
+  { key: "website-builder", label: "Website Builder" },
+  { key: "logo-maker", label: "Logo Maker" },
 ] as const;
 export type ToolKey = (typeof TOOLS)[number]["key"];
 export const TOOL_KEYS: string[] = TOOLS.map((t) => t.key);
@@ -118,14 +121,14 @@ const PAGE_TOOLS: [string, string][] = [
   ["/lead-magnets", "lead-magnets"], ["/pipeline", "pipeline"], ["/inbox", "inbox"], ["/contacts", "contacts"], ["/client-portals", "client-portals"],
   ["/courses", "courses"], ["/webinars", "webinars"], ["/link-in-bio", "link-in-bio"], ["/calendar", "calendar"], ["/digital-products", "digital-products"], ["/online-store", "online-store"],
   ["/ai-audit", "ai-audit"], ["/lead-finder", "lead-finder"], ["/ai-ads", "ai-ads"], ["/analytics", "analytics"], ["/tasks", "tasks"],
-  ["/automation", "automation"], ["/record-sale", "sales"], ["/sales-pipeline", "sales"], ["/settings", "settings"],
+  ["/automation", "automation"], ["/record-sale", "sales"], ["/sales-pipeline", "sales"], ["/settings", "settings"], ["/website-builder", "website-builder"], ["/logo-maker", "logo-maker"],
 ];
 const API_TOOLS: [string, string][] = [
   ["/api/crm", "pipeline"], ["/api/client-portals", "client-portals"], ["/api/snapshots", "client-portals"], ["/api/courses", "courses"], ["/api/webinars", "webinars"],
   ["/api/booking", "calendar"], ["/api/online-store", "online-store"], ["/api/link-in-bio", "link-in-bio"], ["/api/ai-audit", "ai-audit"], ["/api/lead-finder", "lead-finder"], ["/api/digital-products", "digital-products"],
   ["/api/facebook", "ai-ads"], ["/api/google", "ai-ads"], ["/api/voice-keys", "settings"], ["/api/twilio", "settings"], ["/api/settings", "settings"],
   ["/api/sync/funnels", "lead-magnets"], ["/api/sync/builder-docs", "lead-magnets"], ["/api/sync/builder-installs", "lead-magnets"], ["/api/sync/magnet-slugs", "lead-magnets"],
-  ["/api/sync/ai-ads", "ai-ads"], ["/api/sync/agency-logo", "settings"], ["/api/sync/agency-brand", "settings"],
+  ["/api/websites", "website-builder"], ["/api/logos", "logo-maker"], ["/api/sync/ai-ads", "ai-ads"], ["/api/sync/agency-logo", "settings"], ["/api/sync/agency-brand", "settings"],
 ];
 const hit = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 /** The tool a console page or owner API path belongs to; null = always available (Apps, Account, Reselling, ...). */

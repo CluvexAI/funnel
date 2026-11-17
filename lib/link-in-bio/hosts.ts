@@ -17,6 +17,8 @@ export interface HostEntry {
   ssl?: DomainSsl;
   suspended?: boolean;
   lapsedAt?: number | null;
+  /** "site": a Website Builder website (pageId is the site id). Absent: a Link in Bio page. */
+  kind?: "site";
 }
 interface Db { version: 1; hosts: Record<string, HostEntry>; caps: Record<string, number>; built: boolean }
 
@@ -66,6 +68,16 @@ export function syncHost(ws: string | null, page: BioPage | { id: string }, remo
   const full = "slug" in page ? (page as BioPage) : null;
   const entry = !removed && full ? entryOf(ws, full) : null;
   if (entry && full?.domain) { for (const k of hostKeysOf(full.domain)) db.hosts[k] = entry; changed = true; }
+  if (changed) save(db);
+}
+
+/** The same bookkeeping for a Website Builder site: forget what this id held, record what it holds now (nothing when `entry` is null). */
+export function syncHostFor(ws: string | null, id: string, domain: { hostname: string; method?: string } | null | undefined, entry: HostEntry | null): void {
+  const db = load(true);
+  const key = wsKey(ws);
+  let changed = false;
+  for (const [h, e] of Object.entries(db.hosts)) if (e.pageId === id && e.ws === key) { delete db.hosts[h]; changed = true; }
+  if (entry && domain) { for (const k of hostKeysOf(domain)) db.hosts[k] = entry; changed = true; }
   if (changed) save(db);
 }
 

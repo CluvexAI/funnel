@@ -13,6 +13,10 @@ import { useMe } from "@/components/auth/use-me";
 import { formatCredits, useCredits } from "@/components/credits/use-credits";
 import { AccountMenu, initialOf, signOut } from "@/components/auth/account-menu";
 import { DEFAULT_BRAND, useBrand } from "@/lib/sync/brand";
+import { applyDashboardColour } from "@/lib/dashboard-colour";
+import { ThemeSync } from "@/components/theme/theme-sync";
+import { useClientMe } from "@/components/white-label/use-client-me";
+import { AccountGuard } from "@/components/white-label/account-guard";
 import { NotificationBell } from "@/components/notifications/bell";
 import { TotalIncomeChip } from "@/components/dashboard/reseller-dashboard";
 
@@ -122,6 +126,12 @@ const icons = {
       <path d="M3 6.5 10 10l7-3.5M10 10v7" strokeLinejoin="round" />
     </svg>
   ),
+  toolbox: (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-[18px] h-[18px]">
+      <rect x="2.5" y="7" width="15" height="10" rx="1.8" strokeLinejoin="round" />
+      <path d="M7 7V5.5A1.5 1.5 0 0 1 8.5 4h3A1.5 1.5 0 0 1 13 5.5V7M2.5 11.5h15M9 11v2h2v-2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
   funnel: (
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-[18px] h-[18px]">
       <path d="M3 4h14l-5 6v5l-4 1.5V10L3 4Z" strokeLinejoin="round" />
@@ -196,7 +206,12 @@ function SidebarNav() {
   // Unlock facts live in this browser (CRM leads), so they only apply after mount to keep hydration identical.
   const facts = useUnlockFacts();
   const me = useMe();
-  const navGroups = groupsFor(mounted ? facts : NO_FACTS, me?.kind === "admin");
+  const cm = useClientMe(!!me?.clientOf);
+  // A white-label client sees only its own tools (plus Apps, Support and Settings), never the reseller's program or Client Portals.
+  const allowed = new Set(["/apps", "/support", "/settings", ...(cm?.hrefs ?? [])]);
+  const navGroups = groupsFor(mounted ? facts : NO_FACTS, me?.kind === "admin")
+    .map((g) => (me?.clientOf ? { ...g, items: g.items.filter((i) => allowed.has(i.href)) } : g))
+    .filter((g) => g.items.length > 0);
 
   return (
     <nav className="sidebar-nav">
@@ -258,16 +273,26 @@ function Sidebar() {
   const collapsed = ui.appNavCollapsed;
   const brand = useBrand();
   const me = useMe();
+  // Dashboard colours are controlled from the admin dashboard (Settings → Branding). Only an admin account's own choice applies here; everyone else gets the default look until an admin publishes a theme.
+  const own = me?.kind === "admin";
+  const cm = useClientMe(!!me?.clientOf);
+  // A white-label client's colour is its own, or its provider's.
+  const clientAccent = cm?.accent ?? "";
+  useEffect(() => { applyDashboardColour(document.documentElement, own ? brand.dashboardColour : "brand", own ? brand.brandColour : clientAccent); }, [own, brand.dashboardColour, brand.brandColour, clientAccent]);
   const { info: credits } = useCredits();
-  const custom = brand.name !== DEFAULT_BRAND.name;
+  // A white-label client sees its provider's name, not the platform's.
+  const shownName = cm ? cm.brand.name : brand.name;
+  const custom = !!cm || brand.name !== DEFAULT_BRAND.name;
 
   return (
     <aside className={`sidebar${collapsed ? " collapsed" : ""}`}>
+      <ThemeSync />
+      <AccountGuard />
       {/* Logo / Org Branding */}
       <div className="sidebar-logo">
-        <div className="sidebar-logo-icon">{(brand.name[0] ?? "C").toUpperCase()}</div>
+        <div className="sidebar-logo-icon">{(shownName[0] ?? "C").toUpperCase()}</div>
         <div>
-          <div className="sidebar-logo-text">{custom ? brand.name : "Cluvex Digital"}</div>
+          <div className="sidebar-logo-text">{custom ? shownName : "Cluvex Digital"}</div>
           {custom ? null : <div className="sidebar-logo-sub">Solutions</div>}
         </div>
         <button
@@ -283,7 +308,7 @@ function Sidebar() {
       </div>
 
       {/* Total income (resellers) — opens the Income Breakdown */}
-      <TotalIncomeChip />
+      {me?.clientOf ? null : <TotalIncomeChip />}
 
       {/* Navigation */}
       <Suspense fallback={<SidebarNavFallback />}>
@@ -301,7 +326,7 @@ function Sidebar() {
           gap: "0.625rem",
         }}
       >
-        <div
+        {me?.clientOf ? null : <div
           style={{
             display: "flex",
             alignItems: "center",
@@ -317,7 +342,7 @@ function Sidebar() {
           >
             {formatCredits(credits)}
           </span>
-        </div>
+        </div>}
         <div
           style={{
             display: "flex",
@@ -342,7 +367,7 @@ function Sidebar() {
               {me?.name ?? "Tanmoy"}
             </div>
             <div style={{ fontSize: "0.65rem", color: "var(--text-muted)" }}>
-              {me?.kind === "admin" ? "Admin" : me?.kind === "reseller" ? "Reseller" : "Owner"}
+              {me?.kind === "admin" ? "Admin" : me?.clientOf ? "Client" : me?.kind === "reseller" ? "Reseller" : "Owner"}
             </div>
           </div>
           <button

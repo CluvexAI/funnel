@@ -26,6 +26,8 @@ export interface PublicUser {
   mustVerifyEmail: boolean;
   emailVerified: boolean;
   accountState: AccountState | null; trialEndsAt: number | null; paidUntil: number | null; inProgram: boolean;
+  /** White-label client account: the reseller workspace that sold it, else null. */
+  clientOf: string | null;
   /** No password on this account: it signs in with an emailed code. */
   passwordless: boolean;
   createdAt: number; lastLoginAt: number | null;
@@ -36,7 +38,7 @@ export const toPublic = (u: AuthUser): PublicUser => ({
   totpEnabled: !!u.totp?.enabled, mustChangePassword: u.mustChangePassword,
   mustSetUpTwoStep: needsTwoStepSetup(u), twoStepRequired: u.kind === "admin" && adminTwoStepRequired(),
   mustVerifyEmail: needsEmailVerification(u), emailVerified: u.emailVerifiedAt !== null,
-  accountState: u.accountState ?? null, trialEndsAt: u.trialEndsAt ?? null, paidUntil: u.paidUntil ?? null, inProgram: !!u.inProgram, passwordless: u.passwordHash === "", createdAt: u.createdAt, lastLoginAt: u.lastLoginAt,
+  accountState: u.accountState ?? null, trialEndsAt: u.trialEndsAt ?? null, paidUntil: u.paidUntil ?? null, inProgram: !!u.inProgram, clientOf: u.clientOf ?? null, passwordless: u.passwordHash === "", createdAt: u.createdAt, lastLoginAt: u.lastLoginAt,
 });
 
 type Fail = { ok: false; error: string; code: string; status: number; retryInMs?: number };

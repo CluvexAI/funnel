@@ -78,6 +78,7 @@ export interface NavSpec {
 export const NAV: NavSpec[] = [
   { group: "Platform", label: "Dashboard", icon: "grid", href: "/" },
   { group: "Platform", label: "Apps", icon: "box", href: "/apps" },
+  { group: "Platform", label: "Tool Library", icon: "toolbox", href: "/tool-library" },
   { group: "Platform", label: "Lead Magnets", icon: "magnet", appKey: "lead-magnets" },
   { group: "Platform", label: "Evergreen Webinar", icon: "webinar", appKey: "evergreen-webinar" },
   { group: "Platform", label: "Courses", icon: "course", appKey: "courses" },

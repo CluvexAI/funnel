@@ -41,8 +41,11 @@ const io = docIO("credits", "CREDITS_STORE_PATH", "credits-store.json");
 export const MAX_LEDGER = 20_000;
 
 /** Defaults for the costly actions; editable by the admin. */
-export const DEFAULT_PRICES: Record<string, number> = { "ai-audit": 5, "ai-audit-deep": 15, "lead-finder": 1, "ai-creative": 10, "portal-creation": 20, "app-build": 30, renewal: 50 };
+export const DEFAULT_PRICES: Record<string, number> = { "ai-audit": 5, "ai-audit-deep": 15, "lead-finder": 1, "ai-creative": 10, "portal-creation": 20, "app-build": 30, renewal: 50, "website-ai": 40, "logo-ai": 3 };
 export const ACTION_LABELS: Record<string, string> = {
+  "wl-client-year": "Tool Library client, 1 year",
+  "website-ai": "AI website",
+  "logo-ai": "AI logo ideas",
   "ai-audit": "AI audit", "ai-audit-deep": "Deep AI audit", "lead-finder": "Lead Finder search", "ai-creative": "AI creative", "portal-creation": "Client portal creation", "app-build": "Mobile app build", renewal: "Renewal",
 };
 

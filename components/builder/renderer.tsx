@@ -26,6 +26,8 @@ export interface DocRendererProps {
   selectedId?: string | null;
   /** Active editing device — used for hide-on-device chips and drop rules. */
   device?: DeviceKey;
+  /** Paint the theme variables on this renderer only (not the whole page), so several documents can show side by side. */
+  scopeId?: string;
   /** Container currently highlighted as the drop target (§5.3). */
   dragOverParentId?: string | null;
   onSelect?(id: string | null): void;
@@ -395,9 +397,10 @@ export function DocRenderer(props: DocRendererProps) {
 
   return (
     <>
-      <style>{`${globalCss(props.global)}\n${treeCss(props.tree, (n) => widgetOf(n.type)?.defaultStyles ?? {})}`}</style>
+      <style>{`${globalCss(props.global, props.scopeId ? `[data-doc-scope="${props.scopeId}"]` : ":root")}\n${treeCss(props.tree, (n) => widgetOf(n.type)?.defaultStyles ?? {})}`}</style>
       <div
         data-canvas-root
+        data-doc-scope={props.scopeId}
         style={{
           width: "100%",
           minHeight: "100%",

@@ -159,6 +159,8 @@
 [data-accent="teal"]    { --accent: #06B6D4; --accent-light: #22D3EE; --accent-dark: #0E7490; --accent-glow: rgba(6,182,212,0.35); --border-accent: rgba(6,182,212,0.25); --border-focus: rgba(6,182,212,0.6); }
 [data-accent="blue"]    { --accent: #3B82F6; --accent-light: #60A5FA; --accent-dark: #1D4ED8; --accent-glow: rgba(59,130,246,0.35);  --border-accent: rgba(59,130,246,0.25);  --border-focus: rgba(59,130,246,0.6); }
 [data-accent="violet"]  { --accent: #A855F7; --accent-light: #C084FC; --accent-dark: #7E22CE; --accent-glow: rgba(168,85,247,0.35);  --border-accent: rgba(168,85,247,0.25);  --border-focus: rgba(168,85,247,0.6); }
+[data-accent="amber"]   { --accent: #D97706; --accent-light: #F59E0B; --accent-dark: #B45309; --accent-glow: rgba(217,119,6,0.35);  --border-accent: rgba(217,119,6,0.25);  --border-focus: rgba(217,119,6,0.6); }
+[data-accent="slate"]   { --accent: #64748B; --accent-light: #94A3B8; --accent-dark: #475569; --accent-glow: rgba(100,116,139,0.35); --border-accent: rgba(100,116,139,0.25); --border-focus: rgba(100,116,139,0.6); }
 [data-accent="neutral"] { --accent: #111114; --accent-light: #27272A; --accent-dark: #09090B; --accent-glow: rgba(17,17,20,0.35);   --border-accent: rgba(255,255,255,0.08); --border-focus: rgba(255,255,255,0.2); }
 
 /* ---------- Tailwind v4 theme ---------- */
@@ -914,3 +916,16 @@ path.wf-sim-path {
 .cs-light .badge-warning { color: #92400e; }
 .cs-light .btn-secondary:hover { border-color: rgba(17, 17, 20, 0.3); }
 .cs-light .card:hover { border-color: rgba(17, 17, 20, 0.28); }
+
+/* Admin-published dashboard theme (Settings > Branding): grid lines and aurora glow, driven by variables from lib/theme/engine.ts */
+html[data-console-theme] body {
+  background-color: var(--bg-base);
+  background-image: linear-gradient(var(--grid-line, transparent) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line, transparent) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+html[data-console-theme] body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  opacity: var(--aurora-opacity, 0);
+  background: radial-gradient(60% 50% at 15% 0%, var(--accent) 0%, transparent 70%), radial-gradient(50% 40% at 90% 10%, var(--chart-5, var(--accent)) 0%, transparent 70%);
+}
+@media (prefers-reduced-motion: reduce) { html[data-console-theme] body::before { transition: none; } }

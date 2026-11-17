@@ -211,7 +211,7 @@ export async function renderEdit(file: string, specIn: Partial<EditSpec>, probe:
       out = "out.mp4";
       await mustRun(["-y", "-f", "concat", "-safe", "0", "-i", "list.txt", "-c", "copy", "-movflags", "+faststart", out], dir);
     }
-    return { bytes: await readFile(path.join(dir, out)), width: W, height: H, durationMs: Math.round(total * 1000) };
+    return { bytes: await readFile(path.join(/*turbopackIgnore: true*/ dir, out)), width: W, height: H, durationMs: Math.round(total * 1000) };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
