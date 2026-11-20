@@ -1,0 +1,86 @@
+/* The SEO, AEO & GEO report, in the same look as the public Local Fame Audit (app/audit/audit-public.css): cream paper, black outlines,
+   hard shadows. It reuses those pa- classes and adds a few of its own. Every class here starts with ps- (Tailwind treats .css as global). */
+.ps-page.pa-page { min-height: 0; }
+.ps-embed.pa-page { min-height: 0; border: 3px solid var(--ink); border-radius: 14px; padding: 1.6rem 1rem 2.4rem; }
+.ps-wrap { max-width: 720px; margin: 0 auto; }
+.ps-page .pa-lead { max-width: 560px; }
+
+.ps-initial { width: 44px; height: 44px; border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); background: var(--yellow); display: grid; place-items: center; font-family: var(--pa-display), Impact, sans-serif; font-size: 1.3rem; flex: none; }
+.ps-preview { display: inline-block; margin-left: 0.4rem; background: var(--ink); color: #fff; font-size: 0.5rem; letter-spacing: 0.1em; padding: 1px 5px; vertical-align: middle; }
+
+.ps-scores { display: flex; gap: 0.8rem; flex-wrap: wrap; justify-content: center; margin: 0 0 1.1rem; }
+.ps-sbox { display: flex; border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); background: #fff; }
+.ps-snum { padding: 0.5rem 0.85rem; text-align: center; font-family: var(--pa-display), Impact, sans-serif; font-size: 1.8rem; line-height: 1; min-width: 66px; }
+.ps-snum small { display: block; font-family: var(--pa-body), sans-serif; font-size: 0.55rem; font-weight: 700; margin-top: 3px; }
+.ps-slabel { padding: 0.5rem 0.8rem; display: grid; align-content: center; text-align: left; font-size: 0.58rem; letter-spacing: 0.1em; text-transform: uppercase; color: #444; }
+.ps-slabel b { font-size: 1rem; color: var(--ink); letter-spacing: 0; }
+.ps-pills { display: flex; gap: 0.7rem; flex-wrap: wrap; justify-content: center; align-items: center; }
+.ps-delta { display: inline-block; background: var(--yellow); border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); font-size: 0.68rem; font-weight: 800; padding: 0.4rem 0.8rem; text-transform: uppercase; }
+
+.ps-h2 { font-family: var(--pa-display), Impact, sans-serif; text-transform: uppercase; font-size: clamp(1.25rem, 5vw, 1.8rem); line-height: 1.12; margin: 0 0 0.4rem; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.ps-hl { background: var(--blue); color: #fff; padding: 0 0.25em; }
+.ps-sub { font-size: 0.8rem; line-height: 1.5; font-weight: 500; color: #333; margin: 0 0 1rem; }
+
+/* The phone: how each AI platform rates the site */
+.ps-stage { background: var(--blue); border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); padding: 1.4rem 1rem 1rem; margin-bottom: 1.2rem; }
+.ps-phone { max-width: 360px; margin: 0 auto; background: #fff; border: 6px solid var(--ink); border-radius: 6px; overflow: hidden; }
+.ps-phone-bar { background: var(--yellow); border-bottom: 3px solid var(--ink); padding: 0.55rem 0.7rem; font-size: 0.6rem; font-weight: 800; text-transform: uppercase; display: flex; justify-content: space-between; gap: 0.5rem; align-items: center; }
+.ps-phone-bar span:first-child { overflow-wrap: anywhere; }
+.ps-prow { padding: 0.55rem 0.7rem; border-bottom: 2px solid var(--ink); }
+.ps-prow:last-child { border-bottom: 0; }
+.ps-prow-h { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-size: 0.66rem; font-weight: 800; text-transform: uppercase; margin-bottom: 0.3rem; }
+.ps-chip { color: #fff; font-size: 0.5rem; letter-spacing: 0.08em; font-weight: 800; padding: 2px 6px; text-transform: uppercase; white-space: nowrap; }
+.ps-stage-cap { text-align: center; color: #fff; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; margin-top: 0.9rem; }
+
+.ps-three { display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin-bottom: 0.4rem; }
+.ps-three .pa-card { margin-bottom: 0; }
+
+.ps-sev-low { background: #777; }
+.ps-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.45rem; align-items: center; }
+.ps-tag { display: inline-block; font-size: 0.5rem; letter-spacing: 0.1em; font-weight: 800; padding: 2px 6px; text-transform: uppercase; border: 2px solid var(--ink); background: #fff; color: var(--ink); }
+.ps-tag-quick { background: var(--yellow); }
+.ps-body { flex: 1; min-width: 0; }
+.ps-pick { width: 18px; height: 18px; accent-color: var(--ink); flex: none; margin-top: 2px; }
+
+.ps-bots { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.6rem; }
+.ps-bot { background: #fff; border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); padding: 0.5rem 0.6rem; }
+.ps-bot-h { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; font-weight: 800; font-size: 0.72rem; }
+.ps-bot-d { font-size: 0.62rem; line-height: 1.4; color: #444; margin-top: 0.2rem; }
+
+.ps-code { margin: 0; padding: 0.7rem; background: var(--ink); color: #f5f5f5; font-size: 0.66rem; line-height: 1.5; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 2px solid var(--ink); }
+.ps-btns { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.ps-btn { background: var(--yellow); color: var(--ink); border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); font-family: inherit; font-size: 0.7rem; font-weight: 800; padding: 0.45rem 0.8rem; text-transform: uppercase; cursor: pointer; min-height: 40px; }
+.ps-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+
+.ps-dims { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 0.4rem 0.8rem; margin-top: 0.5rem; }
+.ps-dim-l { display: flex; justify-content: space-between; font-size: 0.52rem; font-weight: 800; text-transform: uppercase; color: #444; margin-bottom: 2px; }
+.ps-pass-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.6rem; }
+.ps-path { font-size: 0.62rem; font-weight: 800; text-transform: uppercase; color: #444; overflow-wrap: anywhere; }
+.ps-quote { font-size: 0.74rem; line-height: 1.5; margin: 0.35rem 0 0; color: #222; }
+
+.ps-sum { cursor: pointer; font-weight: 800; font-size: 0.74rem; text-transform: uppercase; padding: 0.7rem 0.9rem; background: #fff; border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); }
+.ps-sum + .pa-scroll { margin-top: 0.8rem; background: #fff; border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); }
+.ps-page .pa-table th, .ps-page .pa-table td { word-break: break-word; }
+
+@media (max-width: 420px) { .ps-snum { font-size: 1.5rem; min-width: 54px; } .ps-scores { gap: 0.6rem; } }
+@media print { .ps-embed.pa-page { border: 0; padding: 0; } .ps-sum { box-shadow: none; } .ps-btn { display: none; } }
+
+/* The jump link: keep the arrow inside the black tag (the audit's arrow sits below it, which only works for a tag with no background) */
+.ps-page .pa-more { margin-top: 1.4rem; }
+.ps-page .pa-more::after { content: " ↓"; display: inline; color: var(--yellow); margin: 0; }
+
+/* The end of the report: who prepared it */
+.ps-contact-list { list-style: none; margin: 0.9rem auto 0; padding: 0; display: grid; gap: 0.35rem; max-width: 380px; text-align: left; font-size: 0.78rem; }
+.ps-contact-row { display: grid; grid-template-columns: 7.5rem 1fr; gap: 0.6rem; border-top: 1px solid rgba(255, 255, 255, 0.18); padding-top: 0.35rem; }
+.ps-contact-row dt { color: var(--yellow); font-size: 0.58rem; letter-spacing: 0.12em; font-weight: 700; text-transform: uppercase; align-self: center; }
+.ps-contact-row dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.ps-contact-row a { color: #fff; text-decoration: underline; text-underline-offset: 2px; }
+
+/* Printing or saving as PDF straight from this page: keep the colours, keep cards whole, leave the buttons out. */
+@media print {
+  .ps-page, .ps-page * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .ps-noprint, .ps-pick { display: none !important; }
+  .pa-card, .ps-bot, .ps-sbox, .pa-loss, .pa-contact { break-inside: avoid; page-break-inside: avoid; }
+  .ps-stage, .ps-phone, .ps-prow { break-inside: auto !important; overflow: visible !important; }
+  .pa-sec { break-after: avoid; page-break-after: avoid; }
+}

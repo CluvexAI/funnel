@@ -4,6 +4,8 @@
 // touches files or ffmpeg. Without a key a built-in planner picks well-spread shots at scene cuts.
 
 import { openAgentCall, type AgentCall } from "@/lib/agents/use";
+import { modelFetch } from "@/lib/agents/provider";
+import { agentApiKey } from "@/lib/agents/keys";
 import { extractJson } from "./llm";
 import { MAX_OUTPUT_SECONDS, MIN_CLIP_SECONDS, sanitizeSpec, type EditClip } from "./video-edit";
 
@@ -92,7 +94,7 @@ async function askClaude(req: PlanRequest, apiKey: string, call: AgentCall): Pro
       `each about ${req.targetSeconds} seconds long.\nOwner's instruction: ${req.instruction || "Pick the best moments."}\n` +
       `Reply with JSON only, matching: ${SCHEMA}. Times are seconds in the ORIGINAL video.`,
   });
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
+  const res = await modelFetch("content-studio-video-ai")("https://api.anthropic.com/v1/messages", {
     method: "POST",
     signal: AbortSignal.timeout(90_000),
     headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
@@ -138,7 +140,7 @@ export function cleanPlans(raw: unknown, durationSec: number, targetSeconds: num
 }
 
 export async function planEdits(req: PlanRequest): Promise<PlanResult> {
-  const key = process.env.ANTHROPIC_API_KEY?.trim();
+  const key = agentApiKey("content-studio-video-ai");
   if (key) {
     // Prompt additions, model and limit come from the agent's published config (Admin > AI agents); until then, today's values.
     const call = openAgentCall("content-studio-video-ai", { model: process.env.CS_ANTHROPIC_MODEL || "claude-sonnet-4-5", maxTokens: 3000 }, { task: req.businessName ?? "", action: "draft_video_script" });

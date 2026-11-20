@@ -110,7 +110,8 @@ describe("Tool Library", () => {
   });
 
   it("the login page shows the brand and nothing about clients; slugs are unique", async () => {
-    await t.svc.createClient(WS, "Iconik", "r@x.in", base, null);
+    const made = await t.svc.createClient(WS, "Iconik", "r@x.in", base, null);
+    if (!made.ok) throw new Error("create failed");
     expect(t.svc.saveBrand(WS, "Iconik", { slug: "iconik-2", name: "Iconik" }).ok).toBe(true);
     const clash = t.svc.saveBrand(OTHER, "Other", { slug: "iconik-2" });
     expect(!clash.ok && clash.code).toBe("slug_taken");
@@ -118,8 +119,6 @@ describe("Tool Library", () => {
     expect(meta?.name).toBe("Iconik");
     expect(JSON.stringify(meta)).not.toContain("gym.in");
     expect(t.svc.loginMeta("nope")).toBeNull();
-    const made = await t.svc.createClient(WS, "Iconik", "r@x.in", base, null);
-    if (!made.ok) throw new Error("create failed");
     const own = t.svc.loginMeta("iconik-2", made.client.publicId);
     expect(own?.client?.businessName).toBe("Iron Gym");
     expect(t.svc.loginMeta("iconik-2", "wrong")?.client).toBeNull();

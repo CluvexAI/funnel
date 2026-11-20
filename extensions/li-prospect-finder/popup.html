@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Cluvex Prospect Finder</title>
+<style>
+  body { font: 13px system-ui, sans-serif; width: 320px; margin: 12px; }
+  label { display: block; font-weight: 600; margin: 8px 0 3px; }
+  input { width: 100%; box-sizing: border-box; padding: 6px; }
+  button { margin-top: 8px; padding: 8px 10px; width: 100%; cursor: pointer; }
+  #msg { margin-top: 8px; min-height: 2.5em; }
+  small { color: #666; display: block; margin-top: 6px; }
+  hr { border: 0; border-top: 1px solid #ddd; margin: 12px 0; }
+  details { font-size: 12px; margin: 4px 0 6px; }
+  code { background: #f1f1f1; padding: 0 3px; border-radius: 3px; }
+</style>
+<h3 style="margin:0 0 4px">Cluvex Outreach</h3>
+<details>
+  <summary style="cursor:pointer;color:#5b3fd1;font-weight:600">Where do I find these?</summary>
+  <ol style="padding-left:18px;margin:6px 0;line-height:1.5">
+    <li><b>Your Cluvex address</b> is the web address you use to open Cluvex, with nothing after it (for example <code>https://app.yourdomain.com</code>).</li>
+    <li><b>Capture token</b>: in Cluvex open <b>Outreach</b>, then <b>LinkedIn accounts</b>, open <b>Set up the extension</b> and press <b>Make a capture token</b>. Copy it at once: it is shown only once.</li>
+    <li>Paste both here, press <b>Save settings</b> and choose <b>Allow</b> when Chrome asks.</li>
+  </ol>
+</details>
+<label for="server">Your Cluvex address</label>
+<input id="server" placeholder="https://app.yourdomain.com">
+<label for="token">Capture token</label>
+<input id="token" type="password" placeholder="oc_..." autocomplete="off">
+<button id="saveSettings">Save settings</button>
+<hr>
+<button id="capture">Save this page (person, company or search results)</button>
+<hr>
+<strong>LinkedIn account</strong>
+<small id="linked"></small>
+<label for="code">Pairing code (from Outreach, Connect account)</label>
+<input id="code" placeholder="ABCD-2345" autocomplete="off">
+<button id="pair">Link this LinkedIn account</button>
+<small>Sign in to LinkedIn yourself first, open your own profile page, then press the button. No password is shared with Cluvex.</small>
+<button id="run">Send connection requests…</button>
+<div id="msg" role="status"></div>
+<script src="popup.js"></script>

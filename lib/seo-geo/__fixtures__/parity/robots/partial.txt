@@ -1,0 +1,7 @@
+User-agent: *
+Disallow: /admin/
+
+User-agent: ClaudeBot
+Disallow: /private/
+
+Sitemap: https://example.com/sitemap.xml

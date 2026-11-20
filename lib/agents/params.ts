@@ -38,6 +38,12 @@ const themeParams: ParamDef[] = THEME_NAMES.flatMap((t) =>
 );
 
 export const PARAM_SCHEMAS: Record<string, ParamDef[]> = {
+  // The LM Studio search agent (Outreach Search filters). The model name is the agent's own Model field; the server address is on the connector.
+  "outreach-search-lmstudio": [
+    { key: "temperature", label: "Temperature", hint: "Lower is steadier. 0.1 suits turning a sentence into filters.", default: 0.1, min: 0, max: 1, group: "LM Studio" },
+    { key: "timeout_s", label: "Wait for an answer (seconds)", hint: "After this the built-in reader is used instead.", default: 30, min: 5, max: 120, integer: true },
+  ],
+
   "ai-employee-roas": [
     { key: "min_spend", label: "Minimum spend before judging (₹)", hint: "A campaign that has spent less than this is still \"learning\".", default: 500, min: 0, max: 10_000_000, integer: true },
     { key: "min_clicks", label: "Minimum clicks before judging", hint: "A campaign with fewer clicks is still \"learning\".", default: 30, min: 0, max: 1_000_000, integer: true },

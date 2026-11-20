@@ -16,7 +16,7 @@ describe("Tool Library catalogue", () => {
     }
   });
   it("keeps every tool locked except the ones listed as live", () => {
-    const LIVE = ["website-builder", "logo-maker"];
+    const LIVE = ["website-builder", "logo-maker", "seo-aeo-geo"];
     for (const t of LIBRARY_TOOLS) {
       if (LIVE.includes(t.key)) {
         expect(t.status, t.key).toBe("active");
@@ -31,7 +31,7 @@ describe("Tool Library catalogue", () => {
   });
   it("a tool opens only when it is active and has a page", () => {
     const base = LIBRARY_TOOLS[0];
-    expect(isLibraryToolOpen({ ...base, status: "active" })).toBe(false);
+    expect(isLibraryToolOpen({ ...base, href: undefined, status: "active" })).toBe(false);
     expect(isLibraryToolOpen({ ...base, status: "active", href: "/x" })).toBe(true);
   });
 });

@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Cluvex connection requests</title>
+<style>
+  body { font: 14px system-ui, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px; }
+  button { padding: 8px 14px; cursor: pointer; margin-right: 8px; }
+  #log { margin-top: 14px; padding: 10px; background: #f3f4f6; border-radius: 8px; min-height: 160px; max-height: 360px; overflow: auto; white-space: pre-wrap; font-size: 13px; }
+  .warn { background: #fef3c7; border: 1px solid #f59e0b; padding: 10px; border-radius: 8px; font-size: 13px; }
+</style>
+<h2 style="margin-top:0">Cluvex LinkedIn</h2>
+<h3 style="margin-bottom:4px">Send connection requests</h3>
+<p id="who"></p>
+<h3 style="margin-bottom:4px">My network</h3>
+<p style="margin-top:0">Reads the connections page of the LinkedIn account you linked, in a background tab of this browser, and sends the names, headlines and profile links to Cluvex (Outreach, LinkedIn, My network). It scrolls the list a few times and reads only what is on screen. It runs once when you link an account, and again when you press the button.</p>
+<p><button id="sync">Sync my network</button></p>
+<div class="warn">
+  LinkedIn restricts automated activity and can limit or close accounts that do it. This page works only while it stays open, in your own
+  signed-in LinkedIn, one request at a time with a pause of about one to two minutes between them, and it stops at any security check or
+  LinkedIn limit. You can press Stop at any time.
+</div>
+<p><label><input type="checkbox" id="ack"> I understand the risk and want to run today's requests.</label></p>
+<p><button id="start" disabled>Start</button><button id="stop" disabled>Stop</button></p>
+<div id="log" role="log" aria-live="polite"></div>
+<script src="run.js"></script>

@@ -45,11 +45,12 @@ describe("unlock chain and sidebar", () => {
     for (const shown of ["AI Audit", "Sales Pipeline", "Record Sale"]) expect(labels).toContain(shown);
   });
 
-  it("Outreach unlocks after an audit but has no page, so it never appears in the sidebar", () => {
+  it("Outreach is always unlocked: it opens its page and shows in the sidebar with no leads or audits", () => {
     const outreach = appByKey("outreach")!;
-    expect(isUnlocked(outreach, { leads: 1, audits: 1 })).toBe(true);
-    expect(isOpenable(outreach, { leads: 1, audits: 1 })).toBe(false);
-    expect(flat({ leads: 5, audits: 5 })).not.toContain("Outreach");
+    expect(isUnlocked(outreach, none)).toBe(true);
+    expect(isOpenable(outreach, none)).toBe(true);
+    expect(flat(none)).toContain("Outreach");
+    expect(flat({ leads: 5, audits: 5 })).toContain("Outreach");
   });
 
   it("every sidebar link resolves to an href and no group is empty", () => {

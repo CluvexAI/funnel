@@ -67,6 +67,20 @@ describe("tool switches", () => {
     expect(access.accessRefusal(null, null, "/courses")).toBeNull(); // the Company is never limited
   });
 
+  it("opens Outreach only to a workspace holding at least 10,000 credits, on the page and the API, and never limits the Company", () => {
+    const W = "rs-outreach-gate"; // its own workspace, so other credit tests keep their balances
+    credits.adjust(W, 100, "test", "t");
+    expect(access.accessRefusal(W, "trial", "/outreach")).toBe(access.OUTREACH_CREDITS_MESSAGE);
+    expect(access.accessRefusal(W, "trial", "/api/outreach")).toBe(access.OUTREACH_CREDITS_MESSAGE);
+    expect(access.accessRefusal(W, "trial", "/lead-magnets")).toBeNull(); // other tools are not affected
+    credits.adjust(W, 10_000 - credits.balanceOf(W) - 1, "test", "t");
+    expect(access.accessRefusal(W, "trial", "/outreach")).toBe(access.OUTREACH_CREDITS_MESSAGE); // 9,999 is not enough
+    credits.adjust(W, 1, "test", "t");
+    expect(credits.balanceOf(W)).toBe(10_000);
+    expect(access.accessRefusal(W, "trial", "/outreach")).toBeNull();
+    expect(access.accessRefusal(null, null, "/outreach")).toBeNull();
+  });
+
   it("uses the preset for the account state and lets one reseller override it", () => {
     access.savePreset("trial", { tools: { "lead-finder": false } });
     expect(access.resolveAccess("rs-new", "trial").tools["lead-finder"]).toBe(false);

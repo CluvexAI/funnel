@@ -2,6 +2,8 @@
 // Kept apart from create-ad.ts because that file is also imported by browser components and must not pull in node:fs.
 
 import { liveAdRules } from "@/lib/agents/rules-live";
+import { modelFetch } from "@/lib/agents/provider";
+import { agentApiKey } from "@/lib/agents/keys";
 import { gateAction, recordAgentRun, resolveAgent, type Resolved } from "@/lib/agents/runtime";
 import { CTAS, IMAGE_THEMES, builtinAd, clean, fit, trailingEmoji, type Cta, type CreateAdInput, type CreatedAd, type ImageTheme } from "./create-ad";
 import { CREATE_AD_SYSTEM } from "./prompts";
@@ -70,12 +72,12 @@ export async function createAd(input: CreateAdInput, deps: { apiKey?: string; fe
 
   // Paused, over its monthly cap, or the draft action is not allowed to run on its own: the built-in draft answers.
   const stopped = (!resolved.ok && resolved.reason !== "no-config") || !gate.allowed;
-  const apiKey = (deps.apiKey ?? process.env.ANTHROPIC_API_KEY ?? "").trim();
+  const apiKey = (deps.apiKey ?? agentApiKey(AGENT_SLUG)).trim();
   if (!apiKey || stopped) {
     log(fallback, true, null, true);
     return fallback;
   }
-  const asked = await askClaude(input, apiKey, deps.fetchImpl ?? fetch, resolved);
+  const asked = await askClaude(input, apiKey, deps.fetchImpl ?? modelFetch(AGENT_SLUG), resolved);
   const j = asked?.json ?? null;
   if (!j) {
     log(fallback, false, asked, true);

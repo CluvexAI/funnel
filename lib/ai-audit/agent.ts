@@ -6,6 +6,8 @@
 
 import { connectorAllowed } from "@/lib/agents/runtime";
 import { openAgentCall, type AgentCall } from "@/lib/agents/use";
+import { modelFetch } from "@/lib/agents/provider";
+import { agentApiKey } from "@/lib/agents/keys";
 import type { BusinessInput, Finding, Scores } from "./analyze";
 import { gradeFor } from "./analyze";
 import { fameLabel, inr, type Competitor, type LocalFinding, type Metrics, type Scripts } from "./local";
@@ -224,10 +226,10 @@ async function askModel(system: string, user: string, env: NodeJS.ProcessEnv, ca
       problems.push(`OpenCode: ${body?.error?.message ?? `HTTP ${res.status}`}`);
     } catch { problems.push("OpenCode: could not be reached"); }
   }
-  const claude = env.ANTHROPIC_API_KEY?.trim();
+  const claude = env === process.env ? agentApiKey("ai-audit-agent") : env.ANTHROPIC_API_KEY?.trim();
   if (claude) {
     try {
-      const res = await fetch(CLAUDE_API_URL, {
+      const res = await modelFetch("ai-audit-agent")(CLAUDE_API_URL, {
         method: "POST",
         headers: { "content-type": "application/json", "x-api-key": claude, "anthropic-version": "2023-06-01" },
         body: JSON.stringify({ model: call.model, max_tokens: call.maxTokens, system, messages: [{ role: "user", content: user }] }),

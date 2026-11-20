@@ -13,7 +13,8 @@ import type { NextRequest } from "next/server";
 import { done, failure, readJson, str } from "@/lib/auth/http";
 import { adminRoute } from "@/lib/admin/route";
 import { connectorView, registrySummary } from "@/lib/agents/admin";
-import { createAgent, deleteConnector, saveConnector, setAgentStatus, setMasterPause, updateSettings } from "@/lib/agents/store";
+import { saveConnectorWithKey } from "@/lib/agents/keys";
+import { createAgent, deleteConnector, setAgentStatus, setMasterPause, updateSettings } from "@/lib/agents/store";
 
 export const GET = adminRoute(async () => {
   await connection();
@@ -43,7 +44,7 @@ export const POST = adminRoute(async (request: NextRequest, actor) => {
       return out.ok ? done({}) : refuse(out);
     }
     case "save-connector": {
-      const out = saveConnector({ id: b.id, type: b.type, name: b.name, secretRef: b.secretRef, notes: b.notes }, actor);
+      const out = saveConnectorWithKey({ id: b.id, type: b.type, name: b.name, secretRef: b.secretRef, notes: b.notes, baseUrl: b.baseUrl, model: b.model, apiKey: b.apiKey, clearKey: b.clearKey }, actor);
       return out.ok ? done({ connector: connectorView(out.connector) }) : refuse(out);
     }
     case "delete-connector": {

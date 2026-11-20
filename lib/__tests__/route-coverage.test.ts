@@ -69,7 +69,7 @@ describe("the admin control center", () => {
 describe("what a reseller can reach", () => {
   it("only opens tools whose data is separated per workspace; everything else is Coming soon", () => {
     // Every tool now has its own workspace store, so the whole menu is open; this list must grow only with a store behind it.
-    const separated = ["/", "/account", "/apps", "/ai-ads", "/ai-audit", "/analytics", "/automation", "/calendar", "/client-portals", "/coming-soon", "/contacts", "/courses", "/digital-products", "/online-store", "/inbox", "/lead-finder", "/lead-magnets", "/link-in-bio", "/notifications", "/pipeline", "/record-sale", "/reselling", "/sales-pipeline", "/settings", "/support", "/tasks", "/tool-library", "/webinars", "/website-builder", "/logo-maker"];
+    const separated = ["/", "/account", "/apps", "/ai-ads", "/ai-audit", "/analytics", "/automation", "/calendar", "/client-portals", "/coming-soon", "/contacts", "/courses", "/digital-products", "/online-store", "/inbox", "/lead-finder", "/lead-magnets", "/link-in-bio", "/notifications", "/pipeline", "/record-sale", "/reselling", "/sales-pipeline", "/settings", "/support", "/tasks", "/tool-library", "/webinars", "/website-builder", "/logo-maker", "/seo-geo", "/outreach"];
     expect([...KIND_HOME.reseller.allow].sort()).toEqual(separated.sort());
   });
 
@@ -81,7 +81,7 @@ describe("what a reseller can reach", () => {
   });
 
   it("every owner route of those tools is wrapped so it runs in the caller's workspace", () => {
-    const OWNER = ["/api/courses", "/api/webinars", "/api/booking", "/api/voice-keys", "/api/twilio", "/api/settings/payments", "/api/link-in-bio", "/api/ai-audit", "/api/ai-ads", "/api/digital-products", "/api/online-store", "/api/lead-finder", "/api/white-label", "/api/websites", "/api/logos"];
+    const OWNER = ["/api/courses", "/api/webinars", "/api/booking", "/api/voice-keys", "/api/twilio", "/api/settings/payments", "/api/link-in-bio", "/api/ai-audit", "/api/ai-ads", "/api/digital-products", "/api/online-store", "/api/lead-finder", "/api/white-label", "/api/websites", "/api/logos", "/api/seo-geo", "/api/outreach"];
     for (const f of api) {
       const u = urlOf(f);
       if (!OWNER.some((p) => u === p || u.startsWith(`${p}/`))) continue;

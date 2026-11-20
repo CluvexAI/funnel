@@ -7,15 +7,15 @@ describe("audit contact", () => {
   const c = { company: "Cluvex Digital Solutions", person: "Kalki", whatsapp: "98310 12129", phone: "+91 98310 12129" };
 
   it("trims fields and drops a number that is not plausible", () => {
-    expect(cleanContact({ company: "  Acme   Ltd ", person: " Ravi ", whatsapp: "abc", phone: "12" })).toEqual({ company: "Acme Ltd", person: "Ravi", whatsapp: "", phone: "" });
-    expect(cleanContact(null)).toEqual({ company: "", person: "", whatsapp: "", phone: "" });
+    expect(cleanContact({ company: "  Acme   Ltd ", person: " Ravi ", whatsapp: "abc", phone: "12" })).toEqual({ company: "Acme Ltd", person: "Ravi", whatsapp: "", phone: "", website: "" });
+    expect(cleanContact(null)).toEqual({ company: "", person: "", whatsapp: "", phone: "", website: "" });
     expect(cleanContact({ whatsapp: "98310 12129; DROP TABLE" }).whatsapp).toBe("98310 12129");
   });
 
   it("reads the saved branding, falling back to the signed-in user for the contact person", () => {
     const text = JSON.stringify({ name: "Cluvex Digital Solutions", slug: "cluvex", whatsapp: "9831012129", phone: "", contactPerson: "" });
     expect(contactFromBrandText(text, "Kalki")).toMatchObject({ company: "Cluvex Digital Solutions", person: "Kalki", whatsapp: "9831012129", phone: "" });
-    expect(contactFromBrandText(null, "")).toEqual({ company: "", person: "", whatsapp: "", phone: "" });
+    expect(contactFromBrandText(null, "")).toEqual({ company: "", person: "", whatsapp: "", phone: "", website: "" });
     expect(contactFromBrandText("not json", "Kalki").person).toBe("Kalki");
   });
 

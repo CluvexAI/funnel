@@ -9,20 +9,20 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getPortalsDb } from "@/lib/client-portals/store";
 import { findPortalByStorefrontHost } from "@/lib/client-portals/storefront";
 import { ensureHostIndex } from "@/lib/link-in-bio/domain";
-import { lookupHost } from "@/lib/link-in-bio/hosts";
+import { liveSiteHost, lookupHost } from "@/lib/link-in-bio/hosts";
 import { decideCustomHost } from "@/lib/link-in-bio/serving";
 import { resolveSession, SESSION_COOKIE } from "@/lib/auth/session";
 import { TWO_STEP_REQUIRED_MESSAGE, needsEmailVerification, needsTwoStepSetup } from "@/lib/auth/policy";
 import { authActive, getAuthDb } from "@/lib/auth/store";
 import { toolsBlockedReason } from "@/lib/workspace-guard";
-import { accessRefusal, heldKind } from "@/lib/admin/access";
+import { OUTREACH_CREDITS_MESSAGE, accessRefusal, heldKind } from "@/lib/admin/access";
 import { CLIENT_DENIED_PAGES } from "@/lib/white-label/tools";
 
 /** Console (owner/admin) pages. Everything else is public: storefronts, checkout, booking, course player, webhooks. */
 const CONSOLE_PREFIXES = [
   "/ai-ads", "/analytics", "/automation", "/calendar", "/client-portals", "/contacts", "/courses",
   "/inbox", "/lead-magnets", "/pipeline", "/reselling", "/settings", "/tasks", "/webinars", "/account",
-  "/lead-finder", "/ai-audit", "/sales-pipeline", "/record-sale", "/digital-products", "/online-store", "/link-in-bio", "/coming-soon", "/apps", "/control", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker",
+  "/lead-finder", "/ai-audit", "/sales-pipeline", "/record-sale", "/digital-products", "/online-store", "/link-in-bio", "/coming-soon", "/apps", "/control", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker", "/seo-geo", "/outreach",
 ];
 /** What non-admin accounts may open. Admins may open every console page. */
 export const KIND_HOME: Record<string, { home: string; allow: string[] }> = {
@@ -36,7 +36,7 @@ export const KIND_HOME: Record<string, { home: string; allow: string[] }> = {
     allow: [
       "/", "/apps", "/reselling", "/account", "/coming-soon", "/lead-magnets", "/pipeline", "/inbox", "/contacts", "/client-portals",
       "/courses", "/webinars", "/link-in-bio", "/calendar", "/digital-products", "/online-store", "/ai-audit", "/lead-finder", "/ai-ads", "/analytics",
-      "/tasks", "/automation", "/record-sale", "/sales-pipeline", "/settings", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker",
+      "/tasks", "/automation", "/record-sale", "/sales-pipeline", "/settings", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker", "/seo-geo", "/outreach",
     ],
   },
   client: { home: "/account", allow: ["/account"] },
@@ -85,10 +85,11 @@ function gateConsole(request: NextRequest): NextResponse | undefined {
     return NextResponse.redirect(home);
   }
   // A tool the admin switched off for this reseller shows "Coming soon", also when the address is typed by hand.
-  if (r.user.kind === "reseller" && pathname !== "/coming-soon" && accessRefusal(r.user.resellerId, r.user.accountState, pathname)) {
+  const refused = r.user.kind === "reseller" && pathname !== "/coming-soon" ? accessRefusal(r.user.resellerId, r.user.accountState, pathname) : null;
+  if (refused) {
     const off = request.nextUrl.clone();
     off.pathname = "/coming-soon";
-    off.search = "";
+    off.search = refused === OUTREACH_CREDITS_MESSAGE ? "?needs=outreach-credits" : ""; // Outreach is locked by credits, not "coming soon"
     return NextResponse.redirect(off);
   }
   const forcedChange = (r.user.mustChangePassword || needsTwoStepSetup(r.user) || needsEmailVerification(r.user)) && pathname !== "/account";
@@ -181,6 +182,7 @@ const GLOBAL_PREFIXES = [
   "/s/",
   "/site/",
   "/audit/",
+  "/seo-report/",
   "/signup",
   "/login",
   "/signin",
@@ -205,7 +207,22 @@ function gateBlockedStore(request: NextRequest): NextResponse | undefined {
     : new NextResponse("<!doctype html><meta charset=utf-8><title>Unavailable</title><body style=\"font-family:system-ui;text-align:center;padding:4rem\"><h1>This page is unavailable</h1><p>Please check back later.</p>", { status: 503, headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
+/**
+ * A website that is live on its own domain should only be indexed there. Its platform-address pages (/site/<name>...) carry
+ * X-Robots-Tag: noindex, follow, so search engines keep to the domain and the same page is never indexed twice.
+ */
 export function proxy(request: NextRequest): NextResponse | undefined {
+  const res = route(request);
+  const m = /^\/site\/([^/]+)/.exec(request.nextUrl.pathname);
+  if (m && liveSiteHost(m[1].toLowerCase())) {
+    const out = res ?? NextResponse.next();
+    out.headers.set("X-Robots-Tag", "noindex, follow");
+    return out;
+  }
+  return res;
+}
+
+function route(request: NextRequest): NextResponse | undefined {
   const blocked = gateAgencyApi(request) ?? gateBlockedStore(request);
   if (blocked) return blocked;
   const host = (request.headers.get("host") ?? "").toLowerCase();

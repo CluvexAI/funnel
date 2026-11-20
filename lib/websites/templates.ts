@@ -3,6 +3,7 @@
 // TEMPLATES.length, so it is always true.
 
 import type { FunnelDoc } from "@/components/builder/model";
+import { normalizeSeo, normalizeSite } from "@/components/builder/site-seo";
 import { ARCHETYPES, archetypeByKey } from "./design/archetypes";
 import { LOOKS, buildSite } from "./design/build";
 import { NEON_LIME, neonGymDoc } from "./neon-gym-template";
@@ -46,5 +47,12 @@ export const templateByKey = (key: string): WebsiteTemplate | undefined => TEMPL
 
 /** The template's document, with the business name filled in. Facts the owner has not given are plain "Add your ..." placeholders. */
 export function templateDoc(t: WebsiteTemplate, name: string, id: string): FunnelDoc {
-  return t.build(name, id);
+  const doc = t.build(name, id);
+  // Search details written for the template, so a new site never starts without a proper title: "<Business> | <kind of business>" for the
+  // home page, and the business profile with just the name. Descriptions come from the page's own text until the owner writes one.
+  const home = doc.pages.find((p) => p.id === doc.startPageId) ?? doc.pages[0];
+  const businessName = name.trim().slice(0, 80);
+  const site = normalizeSite({ businessName, kind: "local", language: "en", ai: { policy: "allow-all" } });
+  const seo = normalizeSeo({ title: businessName ? `${businessName} | ${t.category}` : "", description: "", image: "", noindex: false });
+  return { ...doc, pages: doc.pages.map((p) => (p.id === home?.id && seo && !p.seo ? { ...p, seo } : p)), ...(site && !doc.site ? { site } : {}) };
 }

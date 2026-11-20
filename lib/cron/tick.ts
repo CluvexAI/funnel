@@ -9,6 +9,9 @@ import { runContentStudioTick } from "@/lib/content-studio/tick";
 import { runDueAgentSchedules } from "@/lib/agents/schedule";
 import { runBioDomainTick } from "@/lib/link-in-bio/domain";
 import { runSiteDomainTick } from "@/lib/websites/domain";
+import { runMonthlyRescans } from "@/lib/seo-geo/store";
+import { runOutreachTick } from "@/lib/outreach/service";
+import { heldKind } from "@/lib/admin/access";
 import { purgeExpired } from "@/lib/files/private-store";
 import { eraseExpiredKyc } from "@/lib/kyc/store";
 import { cleanupVisitorState } from "@/lib/visitor/store";
@@ -35,6 +38,8 @@ export interface TickReport {
   agentSchedules: StepResult;
   bioDomains: StepResult;
   siteDomains: StepResult;
+  seoRescans: StepResult;
+  outreach: StepResult;
 }
 
 export async function runPlatformTick(now: number = Date.now()): Promise<TickReport> {
@@ -62,5 +67,13 @@ export async function runPlatformTick(now: number = Date.now()): Promise<TickRep
   const bioDomains = await step(() => runBioDomainTick(now));
   // Website Builder custom domains: the same upkeep.
   const siteDomains = await step(() => runSiteDomainTick(now));
-  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, bioDomains, siteDomains };
+  // SEO, AEO & GEO Optimizer: monthly re-scans for the scans whose owner turned that on. A held (paused or blocked) workspace is skipped.
+  const seoRescans = await step(() => ({ started: allWorkspaces().reduce((n, ws) => n + (heldKind(ws) ? 0 : runInWorkspace(ws, () => runMonthlyRescans(now).started)), 0) }));
+  // Outreach: due follow-ups and first emails for every running campaign, once per workspace (a held workspace is skipped).
+  const outreach = await step(async () => {
+    let sent = 0, tasks = 0, failed = 0;
+    for (const ws of allWorkspaces()) { if (heldKind(ws)) continue; const r = await runInWorkspace(ws, () => runOutreachTick(now)); sent += r.sent; tasks += r.tasks; failed += r.failed; }
+    return { sent, tasks, failed };
+  });
+  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, bioDomains, siteDomains, seoRescans, outreach };
 }

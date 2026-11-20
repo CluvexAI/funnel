@@ -48,7 +48,7 @@ export const NOT_SELLABLE: readonly string[] = ["client-portals", "client-portal
 /** Console pages a client may open whatever tools they have. */
 export const CLIENT_ALWAYS_PAGES = ["/apps", "/account", "/support", "/notifications", "/coming-soon", "/settings", "/trial-ended"];
 /** Console pages a client may never open: the reseller's own program and Client Portals / Outreach. */
-export const CLIENT_DENIED_PAGES = ["/reselling", "/client-portals", "/tool-library", "/website-builder", "/logo-maker", "/control", "/outreach"];
+export const CLIENT_DENIED_PAGES = ["/reselling", "/client-portals", "/tool-library", "/website-builder", "/logo-maker", "/seo-geo", "/control", "/outreach"];
 
 export const toolByKey = (key: string): WlTool | undefined => WL_TOOLS.find((t) => t.key === key);
 export const isGrantable = (key: string): boolean => !NOT_SELLABLE.includes(key) && toolByKey(key)?.status === "active";
@@ -59,7 +59,7 @@ export const appKeysFor = (granted: readonly string[]): string[] => granted.flat
 /** Every access switch on for these tools. Settings stays on for the client's own payments and brand; everything else is off. */
 export function accessFor(granted: readonly string[]): Record<string, boolean> {
   const on = new Set<string>(["settings", ...granted.flatMap((k) => toolByKey(k)?.access ?? [])]);
-  const all = ["lead-magnets", "pipeline", "inbox", "contacts", "client-portals", "courses", "webinars", "link-in-bio", "calendar", "digital-products", "online-store", "ai-audit", "lead-finder", "ai-ads", "analytics", "tasks", "automation", "sales", "settings", "tool-library", "website-builder", "logo-maker"];
+  const all = ["lead-magnets", "pipeline", "inbox", "contacts", "client-portals", "courses", "webinars", "link-in-bio", "calendar", "digital-products", "online-store", "ai-audit", "lead-finder", "ai-ads", "analytics", "tasks", "automation", "sales", "settings", "tool-library", "website-builder", "logo-maker", "seo-geo", "outreach"];
   const out: Record<string, boolean> = Object.fromEntries(all.map((k) => [k, on.has(k)]));
   out["client-portals"] = false; // never sold here
   out["tool-library"] = false; // a client can't resell

@@ -13,6 +13,8 @@
 import { randomUUID } from "node:crypto";
 import { connectorAllowed } from "@/lib/agents/runtime";
 import { openAgentCall } from "@/lib/agents/use";
+import { modelFetch } from "@/lib/agents/provider";
+import { agentApiKey } from "@/lib/agents/keys";
 import { saveUploadBytes } from "@/lib/uploads/storage";
 import {
   classifyIndustry,
@@ -335,7 +337,7 @@ export async function generateStoreContent(input: {
   products: { name: string; type: string }[];
 }): Promise<ContentCopyDraft> {
   const builtin = builtinStoreContent(input);
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+  const apiKey = agentApiKey("ai-content-agent");
   if (!apiKey) return builtin;
 
   const { system: baseSystem, user } = buildContentPrompt(input);
@@ -345,7 +347,7 @@ export async function generateStoreContent(input: {
   const started = Date.now();
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const response = await fetch(CLAUDE_API_URL, {
+      const response = await modelFetch("ai-content-agent")(CLAUDE_API_URL, {
         method: "POST",
         headers: {
           "content-type": "application/json",

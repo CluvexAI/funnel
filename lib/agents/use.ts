@@ -16,7 +16,7 @@ import type { AgentRun, TierOutcome } from "./types";
 
 /** Agents whose built-in prompt is built from live data: an admin's text is added to it, never replaces it. */
 export const OVERLAY_AGENTS: ReadonlySet<string> = new Set([
-  "ai-audit-agent", "ai-audit-narrative", "ai-product-agent", "ai-content-agent", "business-profile-inference", "content-studio-video-ai",
+  "ai-audit-agent", "ai-audit-narrative", "ai-product-agent", "ai-content-agent", "business-profile-inference", "content-studio-video-ai", "seo-geo-content-judge", "seo-geo-fix-writer", "outreach-writer", "outreach-search-lmstudio",
 ]);
 export const isOverlayAgent = (slug: string): boolean => OVERLAY_AGENTS.has(slug);
 
@@ -35,7 +35,7 @@ export interface AgentCall {
   model: string;
   maxTokens: number;
   /** Records the run against the version that produced it. Never throws. */
-  log: (r: { input: string; output: string; ok: boolean; engine: AgentRun["engine"]; fallback: boolean; tokensIn?: number; tokensOut?: number; latencyMs?: number; outcome?: string }) => void;
+  log: (r: { input: string; output: string; ok: boolean; engine: AgentRun["engine"]; fallback: boolean; tokensIn?: number; tokensOut?: number; latencyMs?: number; outcome?: string; costUsd?: number }) => void;
 }
 
 /** True for the seeded version that no admin has changed (a rollback to it counts too). */

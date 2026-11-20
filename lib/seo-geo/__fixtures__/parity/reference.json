@@ -1,0 +1,422 @@
+{
+ "source": "CluvexAI/geo-seo-claude d5535343743332cb9e34085bf01f07ea54871b20",
+ "html": {
+  "ecommerce": {
+   "blocks": [
+    {
+     "heading": "Cotton Tees",
+     "word_count": 32,
+     "total": 44,
+     "breakdown": {
+      "answer_block_quality": 30,
+      "self_containment": 9,
+      "structural_readability": 5,
+      "statistical_density": 0,
+      "uniqueness_signals": 0
+     },
+     "grade": "D"
+    },
+    {
+     "heading": "Shipping",
+     "word_count": 40,
+     "total": 36,
+     "breakdown": {
+      "answer_block_quality": 15,
+      "self_containment": 9,
+      "structural_readability": 12,
+      "statistical_density": 0,
+      "uniqueness_signals": 0
+     },
+     "grade": "D"
+    },
+    {
+     "heading": "Returns",
+     "word_count": 31,
+     "total": 32,
+     "breakdown": {
+      "answer_block_quality": 15,
+      "self_containment": 9,
+      "structural_readability": 8,
+      "statistical_density": 0,
+      "uniqueness_signals": 0
+     },
+     "grade": "F"
+    }
+   ],
+   "average": 37.3,
+   "has_ssr_content": true,
+   "word_count": 109
+  },
+  "inline-markup": {
+   "blocks": [
+    {
+     "heading": "Inline markup page",
+     "word_count": 30,
+     "total": 49,
+     "breakdown": {
+      "answer_block_quality": 21,
+      "self_containment": 14,
+      "structural_readability": 12,
+      "statistical_density": 2,
+      "uniqueness_signals": 0
+     },
+     "grade": "D"
+    },
+    {
+     "heading": "What is included?",
+     "word_count": 46,
+     "total": 38,
+     "breakdown": {
+      "answer_block_quality": 13,
+      "self_containment": 9,
+      "structural_readability": 16,
+      "statistical_density": 0,
+      "uniqueness_signals": 0
+     },
+     "grade": "D"
+    }
+   ],
+   "average": 43.5,
+   "has_ssr_content": true,
+   "word_count": 98
+  },
+  "js-shell": {
+   "blocks": [],
+   "average": 0,
+   "has_ssr_content": false,
+   "word_count": 1
+  },
+  "local-service": {
+   "blocks": [
+    {
+     "heading": "Smile Dental Clinic in Pune",
+     "word_count": 50,
+     "total": 58,
+     "breakdown": {
+      "answer_block_quality": 30,
+      "self_containment": 14,
+      "structural_readability": 12,
+      "statistical_density": 2,
+      "uniqueness_signals": 0
+     },
+     "grade": "C"
+    },
+    {
+     "heading": "What does a root canal cost in Pune?",
+     "word_count": 97,
+     "total": 62,
+     "breakdown": {
+      "answer_block_quality": 30,
+      "self_containment": 19,
+      "structural_readability": 8,
+      "statistical_density": 5,
+      "uniqueness_signals": 0
+     },
+     "grade": "C"
+    },
+    {
+     "heading": "Opening hours",
+     "word_count": 51,
+     "total": 49,
+     "breakdown": {
+      "answer_block_quality": 20,
+      "self_containment": 17,
+      "structural_readability": 12,
+      "statistical_density": 0,
+      "uniqueness_signals": 0
+     },
+     "grade": "D"
+    }
+   ],
+   "average": 56.3,
+   "has_ssr_content": true,
+   "word_count": 219
+  },
+  "publisher": {
+   "blocks": [
+    {
+     "heading": "How sourdough starter works",
+     "word_count": 123,
+     "total": 70,
+     "breakdown": {
+      "answer_block_quality": 30,
+      "self_containment": 17,
+      "structural_readability": 12,
+      "statistical_density": 3,
+      "uniqueness_signals": 8
+     },
+     "grade": "B"
+    },
+    {
+     "heading": "Why is my starter not rising?",
+     "word_count": 58,
+     "total": 55,
+     "breakdown": {
+      "answer_block_quality": 30,
+      "self_containment": 17,
+      "structural_readability": 8,
+      "statistical_density": 0,
+      "uniqueness_signals": 0
+     },
+     "grade": "C"
+    }
+   ],
+   "average": 62.5,
+   "has_ssr_content": true,
+   "word_count": 196
+  },
+  "saas": {
+   "blocks": [
+    {
+     "heading": "What is Flowboard?",
+     "word_count": 90,
+     "total": 73,
+     "breakdown": {
+      "answer_block_quality": 30,
+      "self_containment": 14,
+      "structural_readability": 12,
+      "statistical_density": 10,
+      "uniqueness_signals": 7
+     },
+     "grade": "B"
+    },
+    {
+     "heading": "How does Flowboard compare to spreadsheets?",
+     "word_count": 59,
+     "total": 56,
+     "breakdown": {
+      "answer_block_quality": 30,
+      "self_containment": 12,
+      "structural_readability": 9,
+      "statistical_density": 0,
+      "uniqueness_signals": 5
+     },
+     "grade": "C"
+    }
+   ],
+   "average": 64.5,
+   "has_ssr_content": true,
+   "word_count": 162
+  },
+  "ssr-framework": {
+   "blocks": [
+    {
+     "heading": "Acme Software",
+     "word_count": 500,
+     "total": 38,
+     "breakdown": {
+      "answer_block_quality": 9,
+      "self_containment": 15,
+      "structural_readability": 12,
+      "statistical_density": 2,
+      "uniqueness_signals": 0
+     },
+     "grade": "D"
+    }
+   ],
+   "average": 38.0,
+   "has_ssr_content": true,
+   "word_count": 504
+  }
+ },
+ "robots": {
+  "gptbot-block": {
+   "status": {
+    "GPTBot": "BLOCKED",
+    "OAI-SearchBot": "ALLOWED_BY_DEFAULT",
+    "ChatGPT-User": "ALLOWED_BY_DEFAULT",
+    "ClaudeBot": "ALLOWED_BY_DEFAULT",
+    "anthropic-ai": "ALLOWED_BY_DEFAULT",
+    "PerplexityBot": "ALLOWED_BY_DEFAULT",
+    "CCBot": "BLOCKED",
+    "Bytespider": "ALLOWED_BY_DEFAULT",
+    "cohere-ai": "ALLOWED_BY_DEFAULT",
+    "Google-Extended": "ALLOWED_BY_DEFAULT",
+    "GoogleOther": "ALLOWED_BY_DEFAULT",
+    "Applebot-Extended": "ALLOWED_BY_DEFAULT",
+    "FacebookBot": "ALLOWED_BY_DEFAULT",
+    "Amazonbot": "ALLOWED_BY_DEFAULT"
+   },
+   "sitemaps": [
+    "https://example.com/sitemap.xml"
+   ]
+  },
+  "no-sitemap": {
+   "status": {
+    "GPTBot": "ALLOWED_BY_DEFAULT",
+    "OAI-SearchBot": "ALLOWED_BY_DEFAULT",
+    "ChatGPT-User": "ALLOWED_BY_DEFAULT",
+    "ClaudeBot": "ALLOWED_BY_DEFAULT",
+    "anthropic-ai": "ALLOWED_BY_DEFAULT",
+    "PerplexityBot": "BLOCKED",
+    "CCBot": "ALLOWED_BY_DEFAULT",
+    "Bytespider": "ALLOWED_BY_DEFAULT",
+    "cohere-ai": "ALLOWED_BY_DEFAULT",
+    "Google-Extended": "ALLOWED_BY_DEFAULT",
+    "GoogleOther": "ALLOWED_BY_DEFAULT",
+    "Applebot-Extended": "ALLOWED_BY_DEFAULT",
+    "FacebookBot": "ALLOWED_BY_DEFAULT",
+    "Amazonbot": "ALLOWED_BY_DEFAULT"
+   },
+   "sitemaps": []
+  },
+  "open": {
+   "status": {
+    "GPTBot": "ALLOWED_BY_DEFAULT",
+    "OAI-SearchBot": "ALLOWED_BY_DEFAULT",
+    "ChatGPT-User": "ALLOWED_BY_DEFAULT",
+    "ClaudeBot": "ALLOWED_BY_DEFAULT",
+    "anthropic-ai": "ALLOWED_BY_DEFAULT",
+    "PerplexityBot": "ALLOWED_BY_DEFAULT",
+    "CCBot": "ALLOWED_BY_DEFAULT",
+    "Bytespider": "ALLOWED_BY_DEFAULT",
+    "cohere-ai": "ALLOWED_BY_DEFAULT",
+    "Google-Extended": "ALLOWED_BY_DEFAULT",
+    "GoogleOther": "ALLOWED_BY_DEFAULT",
+    "Applebot-Extended": "ALLOWED_BY_DEFAULT",
+    "FacebookBot": "ALLOWED_BY_DEFAULT",
+    "Amazonbot": "ALLOWED_BY_DEFAULT"
+   },
+   "sitemaps": [
+    "https://example.com/sitemap.xml"
+   ]
+  },
+  "partial": {
+   "status": {
+    "GPTBot": "ALLOWED_BY_DEFAULT",
+    "OAI-SearchBot": "ALLOWED_BY_DEFAULT",
+    "ChatGPT-User": "ALLOWED_BY_DEFAULT",
+    "ClaudeBot": "PARTIALLY_BLOCKED",
+    "anthropic-ai": "ALLOWED_BY_DEFAULT",
+    "PerplexityBot": "ALLOWED_BY_DEFAULT",
+    "CCBot": "ALLOWED_BY_DEFAULT",
+    "Bytespider": "ALLOWED_BY_DEFAULT",
+    "cohere-ai": "ALLOWED_BY_DEFAULT",
+    "Google-Extended": "ALLOWED_BY_DEFAULT",
+    "GoogleOther": "ALLOWED_BY_DEFAULT",
+    "Applebot-Extended": "ALLOWED_BY_DEFAULT",
+    "FacebookBot": "ALLOWED_BY_DEFAULT",
+    "Amazonbot": "ALLOWED_BY_DEFAULT"
+   },
+   "sitemaps": [
+    "https://example.com/sitemap.xml"
+   ]
+  },
+  "wildcard-block": {
+   "status": {
+    "GPTBot": "BLOCKED_BY_WILDCARD",
+    "OAI-SearchBot": "BLOCKED_BY_WILDCARD",
+    "ChatGPT-User": "BLOCKED_BY_WILDCARD",
+    "ClaudeBot": "BLOCKED_BY_WILDCARD",
+    "anthropic-ai": "BLOCKED_BY_WILDCARD",
+    "PerplexityBot": "BLOCKED_BY_WILDCARD",
+    "CCBot": "BLOCKED_BY_WILDCARD",
+    "Bytespider": "BLOCKED_BY_WILDCARD",
+    "cohere-ai": "BLOCKED_BY_WILDCARD",
+    "Google-Extended": "BLOCKED_BY_WILDCARD",
+    "GoogleOther": "BLOCKED_BY_WILDCARD",
+    "Applebot-Extended": "BLOCKED_BY_WILDCARD",
+    "FacebookBot": "BLOCKED_BY_WILDCARD",
+    "Amazonbot": "BLOCKED_BY_WILDCARD"
+   },
+   "sitemaps": []
+  },
+  "none": {
+   "status": {
+    "GPTBot": "NO_ROBOTS_TXT",
+    "OAI-SearchBot": "NO_ROBOTS_TXT",
+    "ChatGPT-User": "NO_ROBOTS_TXT",
+    "ClaudeBot": "NO_ROBOTS_TXT",
+    "anthropic-ai": "NO_ROBOTS_TXT",
+    "PerplexityBot": "NO_ROBOTS_TXT",
+    "CCBot": "NO_ROBOTS_TXT",
+    "Bytespider": "NO_ROBOTS_TXT",
+    "cohere-ai": "NO_ROBOTS_TXT",
+    "Google-Extended": "NO_ROBOTS_TXT",
+    "GoogleOther": "NO_ROBOTS_TXT",
+    "Applebot-Extended": "NO_ROBOTS_TXT",
+    "FacebookBot": "NO_ROBOTS_TXT",
+    "Amazonbot": "NO_ROBOTS_TXT"
+   },
+   "sitemaps": []
+  }
+ },
+ "llms": {
+  "comprehensive": {
+   "exists": true,
+   "format_valid": true,
+   "has_title": true,
+   "has_description": true,
+   "has_sections": true,
+   "has_links": true,
+   "section_count": 3,
+   "link_count": 11,
+   "issues": [],
+   "full": true
+  },
+  "good": {
+   "exists": true,
+   "format_valid": true,
+   "has_title": true,
+   "has_description": true,
+   "has_sections": true,
+   "has_links": true,
+   "section_count": 2,
+   "link_count": 5,
+   "issues": [],
+   "full": false
+  },
+  "malformed": {
+   "exists": true,
+   "format_valid": false,
+   "has_title": false,
+   "has_description": false,
+   "has_sections": false,
+   "has_links": false,
+   "section_count": 0,
+   "link_count": 0,
+   "issues": [
+    "Missing title (should start with '# Site Name')",
+    "Missing description (use '> Brief description')",
+    "No sections found (use '## Section Name')",
+    "No page links found (use '- [Page Title](url): Description')"
+   ],
+   "full": false
+  },
+  "minimal": {
+   "exists": true,
+   "format_valid": true,
+   "has_title": true,
+   "has_description": true,
+   "has_sections": true,
+   "has_links": true,
+   "section_count": 1,
+   "link_count": 2,
+   "issues": [],
+   "full": false
+  },
+  "title-only": {
+   "exists": true,
+   "format_valid": false,
+   "has_title": true,
+   "has_description": false,
+   "has_sections": false,
+   "has_links": false,
+   "section_count": 0,
+   "link_count": 0,
+   "issues": [
+    "Missing description (use '> Brief description')",
+    "No sections found (use '## Section Name')",
+    "No page links found (use '- [Page Title](url): Description')"
+   ],
+   "full": false
+  },
+  "absent": {
+   "exists": false,
+   "format_valid": false,
+   "issues": [
+    "llms.txt returned status 404"
+   ]
+  }
+ }
+}

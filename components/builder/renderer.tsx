@@ -46,6 +46,8 @@ export interface DocRendererProps {
 
 interface RenderScope extends DocRendererProps {
   parentOf(id: string): AnyNode | null;
+  /** One main heading per page: the first headline on a published page is the H1, later ones become H2. */
+  h1: { taken: boolean };
 }
 
 const toolbarBtn: CSSProperties = {
@@ -358,6 +360,7 @@ function renderNode(node: AnyNode, scope: RenderScope): ReactNode {
     onEditText: (propKey: string, value: string) => scope.onEditText?.(node.id, propKey, value),
     onPatchProps: (patch: Props) => scope.onPatchProps?.(node.id, patch),
     pipelineId: scope.pipelineId ?? null,
+    claimH1: () => { if (scope.h1.taken) return false; scope.h1.taken = true; return true; },
   };
 
   let content: ReactNode;
@@ -382,6 +385,7 @@ function renderNode(node: AnyNode, scope: RenderScope): ReactNode {
 export function DocRenderer(props: DocRendererProps) {
   const scope: RenderScope = {
     ...props,
+    h1: { taken: false },
     parentOf: (id: string) => {
       const walk = (nodes: AnyNode[], parent: AnyNode | null): AnyNode | null => {
         for (const n of nodes) {

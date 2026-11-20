@@ -15,6 +15,8 @@ export interface Narrative {
 }
 
 import { openAgentCall } from "@/lib/agents/use";
+import { modelFetch } from "@/lib/agents/provider";
+import { agentApiKey } from "@/lib/agents/keys";
 
 const CLAUDE_API_URL = "https://api.anthropic.com/v1/messages";
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-4-5";
@@ -59,14 +61,14 @@ function buildPrompt(biz: BusinessInput, findings: Finding[], scores: Scores) {
 
 export async function generateNarrative(biz: BusinessInput, findings: Finding[], scores: Scores): Promise<Narrative> {
   const builtin = builtinNarrative(biz, findings, scores);
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+  const apiKey = agentApiKey("ai-audit-narrative");
   if (!apiKey) return builtin;
   const { system, user } = buildPrompt(biz, findings, scores);
   const call = openAgentCall("ai-audit-narrative", { model: CLAUDE_MODEL, maxTokens: 1024 }, { task: biz.name, action: "write_narrative" });
   if (call.stopped) return builtin;
   const started = Date.now();
   try {
-    const res = await fetch(CLAUDE_API_URL, {
+    const res = await modelFetch("ai-audit-narrative")(CLAUDE_API_URL, {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({ model: call.model, max_tokens: call.maxTokens, system: call.system(system), messages: [{ role: "user", content: user }] }),

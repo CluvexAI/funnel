@@ -282,7 +282,7 @@ export async function crawlSite(startUrl: string, opts: { maxPages?: number; max
 }
 
 /** robots.txt, sitemap, llms.txt, redirects and a made-up page, all at once. Never throws. */
-export async function checkTechnical(homeUrl: string, apiKey = process.env.PAGESPEED_API_KEY): Promise<TechnicalResult> {
+export async function checkTechnical(homeUrl: string, apiKey = process.env.PAGESPEED_API_KEY, withSpeed = true): Promise<TechnicalResult> {
   const out: TechnicalResult = { robots: { found: false }, sitemap: { found: false, urls: 0, isIndex: false, lastmodNewest: null, listUrls: [] }, llmsTxt: false, httpToHttps: null, hostsAgree: null, missingPageStatus: null, speed: null };
   let u: URL;
   try { u = normalizePublicUrl(homeUrl); } catch { return out; }
@@ -297,6 +297,7 @@ export async function checkTechnical(homeUrl: string, apiKey = process.env.PAGES
     tryFetch(`${u.protocol}//${alt}/`, { maxBytes: 20_000 }),
     tryFetch(`${origin}/zz-audit-check-${Date.now().toString(36)}`, { maxBytes: 20_000 }),
     (async (): Promise<PageSpeed | null> => {
+      if (!withSpeed) return null;
       try {
         const q = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(u.toString())}&strategy=mobile&category=performance${apiKey ? `&key=${encodeURIComponent(apiKey)}` : ""}`;
         const r = await fetch(q, { signal: AbortSignal.timeout(55_000), cache: "no-store" });

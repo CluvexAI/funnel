@@ -41,11 +41,12 @@ const io = docIO("credits", "CREDITS_STORE_PATH", "credits-store.json");
 export const MAX_LEDGER = 20_000;
 
 /** Defaults for the costly actions; editable by the admin. */
-export const DEFAULT_PRICES: Record<string, number> = { "ai-audit": 5, "ai-audit-deep": 15, "lead-finder": 1, "ai-creative": 10, "portal-creation": 20, "app-build": 30, renewal: 50, "website-ai": 40, "logo-ai": 3 };
+export const DEFAULT_PRICES: Record<string, number> = { "ai-audit": 5, "ai-audit-deep": 15, "lead-finder": 1, "ai-creative": 10, "portal-creation": 20, "app-build": 30, renewal: 50, "website-ai": 40, "logo-ai": 3, "seo-geo-scan": 5, "seo-geo-scan-deep": 15, "seo-geo-fix": 10, "seo-geo-content": 8, "seo-geo-page": 2, "seo-geo-techcheck": 2, "seo-geo-keywords": 5, "outreach-ai": 3, "outreach-email-find": 1, "outreach-phone": 5, "outreach-verify": 1 };
 export const ACTION_LABELS: Record<string, string> = {
   "wl-client-year": "Tool Library client, 1 year",
   "website-ai": "AI website",
   "logo-ai": "AI logo ideas",
+  "seo-geo-scan": "SEO, AEO & GEO scan", "seo-geo-scan-deep": "Full SEO, AEO & GEO scan", "seo-geo-fix": "SEO, AEO & GEO fixes", "seo-geo-content": "SEO content draft (AI)", "seo-geo-page": "Page Optimizer check", "seo-geo-techcheck": "Technical check (robots.txt, bots)", "seo-geo-keywords": "Keyword data (volumes, cost, difficulty)", "outreach-ai": "Outreach AI writing", "outreach-email-find": "Outreach email reveal", "outreach-phone": "Outreach phone reveal", "outreach-verify": "Outreach email verification (per 100)",
   "ai-audit": "AI audit", "ai-audit-deep": "Deep AI audit", "lead-finder": "Lead Finder search", "ai-creative": "AI creative", "portal-creation": "Client portal creation", "app-build": "Mobile app build", renewal: "Renewal",
 };
 

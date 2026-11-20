@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "extension:embed": "node scripts/embed-extension.mjs",
     "engine:start": "node scripts/engine.mjs start",
     "engine:stop": "node scripts/engine.mjs stop",
     "engine:status": "node scripts/engine.mjs status",

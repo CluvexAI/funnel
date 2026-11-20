@@ -70,7 +70,7 @@ describe("judge and redact", () => {
 });
 
 describe("registry, gate and versions", () => {
-  it("seeds the 12 agents (the 13th unit, the Content Studio LLM factory, is a shared connector)", () => {
+  it("seeds the 14 agents (the 13th unit, the Content Studio LLM factory, is a shared connector)", () => {
     expect(store.listAgents().length).toBeGreaterThanOrEqual(12);
     expect(store.listConnectors().some((c) => c.type === "anthropic")).toBe(true);
     expect(store.getAgent("ai-ads-create-ad")?.wired).toBe(true);

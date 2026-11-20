@@ -4,6 +4,7 @@
  * All operations are pure functions so undo/redo is trivial (plan §5.13).
  */
 
+import { normalizeSeo, normalizeSite, type PageSeo, type SiteProfile } from "./site-seo";
 import { EMPTY_TRACKING, normalizeTracking, type TrackingCode } from "./tracking";
 
 export const SCHEMA_VERSION = 1;
@@ -224,6 +225,8 @@ export interface PageDoc {
   tree: AnyNode[];
   /** Popups on this page — list order is the priority order (z-index). */
   popups: PopupDoc[];
+  /** Search and share details of this page (websites). Missing = derived from the page's own text. */
+  seo?: PageSeo;
 }
 
 export interface GlobalStyles {
@@ -249,6 +252,8 @@ export interface FunnelDoc {
   /** Facebook/Google Ads snippets injected on published pages (plan §5.11). */
   tracking: TrackingCode;
   updatedAt: number;
+  /** The business behind a website: name, address, profiles and the AI-crawler policy. Feeds structured data and the crawl files. */
+  site?: SiteProfile;
 }
 
 // ─── Ids ──────────────────────────────────────────────────────────────────────
@@ -718,6 +723,7 @@ export function migrateDoc(raw: unknown): FunnelDoc | null {
       isSystem: p.isSystem,
       tree: p.tree,
       popups: normalizePopups(p.popups),
+      ...(normalizeSeo(p.seo) ? { seo: normalizeSeo(p.seo) } : {}),
     }));
 
   const startPageId = pages.some((p) => p.id === input.startPageId) ? (input.startPageId as string) : pages[0].id;
@@ -733,5 +739,6 @@ export function migrateDoc(raw: unknown): FunnelDoc | null {
     startPageId,
     tracking: normalizeTracking(input.tracking),
     updatedAt: input.updatedAt ?? Date.now(),
+    ...(normalizeSite(input.site) ? { site: normalizeSite(input.site) } : {}),
   };
 }

@@ -3,6 +3,7 @@
 
 import { docIO } from "@/lib/insforge/doc-store";
 import type { AccountState } from "@/lib/auth/store";
+import { balanceOf, hasBalanceRecord } from "@/lib/credits/store";
 
 export const TOOLS = [
   { key: "lead-magnets", label: "Lead Magnets" }, { key: "pipeline", label: "Pipeline CRM" }, { key: "inbox", label: "Inbox" },
@@ -14,6 +15,8 @@ export const TOOLS = [
   { key: "tool-library", label: "Tool Library (white-label client accounts)" },
   { key: "website-builder", label: "Website Builder" },
   { key: "logo-maker", label: "Logo Maker" },
+  { key: "seo-geo", label: "SEO, AEO & GEO Optimizer" },
+  { key: "outreach", label: "Outreach (email and LinkedIn sequences)" },
 ] as const;
 export type ToolKey = (typeof TOOLS)[number]["key"];
 export const TOOL_KEYS: string[] = TOOLS.map((t) => t.key);
@@ -36,8 +39,8 @@ interface Db { version: 1; presets: { trial: Preset; active: Preset }; records: 
 const allOn = (): Record<string, boolean> => Object.fromEntries(TOOL_KEYS.map((k) => [k, true]));
 /** The daily limits that used to live in code are the Trial preset's default quotas, so nothing changes for anyone. */
 export const DEFAULT_PRESETS = (): Db["presets"] => ({
-  trial: { tools: allOn(), quotas: [{ tool: "lead-finder", limit: 100, period: "day" }, { tool: "ai-audit", limit: 10, period: "day" }, { tool: "ai-audit-deep", limit: 3, period: "day" }, { tool: "client-portals", limit: 5, period: "total" }, { tool: "link-in-bio", limit: 3, period: "total" }, { tool: "online-store", limit: 1, period: "total" }], startingCredits: 100, mayTopUp: true },
-  active: { tools: allOn(), quotas: [{ tool: "lead-finder", limit: 100, period: "day" }, { tool: "ai-audit", limit: 10, period: "day" }, { tool: "ai-audit-deep", limit: 3, period: "day" }], startingCredits: 500, mayTopUp: true },
+  trial: { tools: allOn(), quotas: [{ tool: "lead-finder", limit: 100, period: "day" }, { tool: "ai-audit", limit: 10, period: "day" }, { tool: "ai-audit-deep", limit: 3, period: "day" }, { tool: "seo-geo-scan", limit: 10, period: "day" }, { tool: "seo-geo-scan-deep", limit: 3, period: "day" }, { tool: "seo-geo-fix", limit: 10, period: "day" }, { tool: "seo-geo-content", limit: 15, period: "day" }, { tool: "seo-geo-page", limit: 30, period: "day" }, { tool: "seo-geo-techcheck", limit: 30, period: "day" }, { tool: "seo-geo-keywords", limit: 20, period: "day" }, { tool: "client-portals", limit: 5, period: "total" }, { tool: "link-in-bio", limit: 3, period: "total" }, { tool: "online-store", limit: 1, period: "total" }], startingCredits: 100, mayTopUp: true },
+  active: { tools: allOn(), quotas: [{ tool: "lead-finder", limit: 100, period: "day" }, { tool: "ai-audit", limit: 10, period: "day" }, { tool: "ai-audit-deep", limit: 3, period: "day" }, { tool: "seo-geo-scan", limit: 10, period: "day" }, { tool: "seo-geo-scan-deep", limit: 3, period: "day" }, { tool: "seo-geo-fix", limit: 10, period: "day" }, { tool: "seo-geo-content", limit: 15, period: "day" }, { tool: "seo-geo-page", limit: 30, period: "day" }, { tool: "seo-geo-techcheck", limit: 30, period: "day" }, { tool: "seo-geo-keywords", limit: 20, period: "day" }], startingCredits: 500, mayTopUp: true },
 });
 
 const io = docIO("admin-access", "ADMIN_ACCESS_PATH", "admin-access-store.json");
@@ -121,18 +124,22 @@ const PAGE_TOOLS: [string, string][] = [
   ["/lead-magnets", "lead-magnets"], ["/pipeline", "pipeline"], ["/inbox", "inbox"], ["/contacts", "contacts"], ["/client-portals", "client-portals"],
   ["/courses", "courses"], ["/webinars", "webinars"], ["/link-in-bio", "link-in-bio"], ["/calendar", "calendar"], ["/digital-products", "digital-products"], ["/online-store", "online-store"],
   ["/ai-audit", "ai-audit"], ["/lead-finder", "lead-finder"], ["/ai-ads", "ai-ads"], ["/analytics", "analytics"], ["/tasks", "tasks"],
-  ["/automation", "automation"], ["/record-sale", "sales"], ["/sales-pipeline", "sales"], ["/settings", "settings"], ["/website-builder", "website-builder"], ["/logo-maker", "logo-maker"],
+  ["/automation", "automation"], ["/record-sale", "sales"], ["/sales-pipeline", "sales"], ["/settings", "settings"], ["/website-builder", "website-builder"], ["/logo-maker", "logo-maker"], ["/seo-geo", "seo-geo"], ["/outreach", "outreach"],
 ];
 const API_TOOLS: [string, string][] = [
   ["/api/crm", "pipeline"], ["/api/client-portals", "client-portals"], ["/api/snapshots", "client-portals"], ["/api/courses", "courses"], ["/api/webinars", "webinars"],
   ["/api/booking", "calendar"], ["/api/online-store", "online-store"], ["/api/link-in-bio", "link-in-bio"], ["/api/ai-audit", "ai-audit"], ["/api/lead-finder", "lead-finder"], ["/api/digital-products", "digital-products"],
   ["/api/facebook", "ai-ads"], ["/api/google", "ai-ads"], ["/api/voice-keys", "settings"], ["/api/twilio", "settings"], ["/api/settings", "settings"],
   ["/api/sync/funnels", "lead-magnets"], ["/api/sync/builder-docs", "lead-magnets"], ["/api/sync/builder-installs", "lead-magnets"], ["/api/sync/magnet-slugs", "lead-magnets"],
-  ["/api/websites", "website-builder"], ["/api/logos", "logo-maker"], ["/api/sync/ai-ads", "ai-ads"], ["/api/sync/agency-logo", "settings"], ["/api/sync/agency-brand", "settings"],
+  ["/api/websites", "website-builder"], ["/api/logos", "logo-maker"], ["/api/seo-geo", "seo-geo"], ["/api/outreach", "outreach"], ["/api/sync/ai-ads", "ai-ads"], ["/api/sync/agency-logo", "settings"], ["/api/sync/agency-brand", "settings"],
 ];
 const hit = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 /** The tool a console page or owner API path belongs to; null = always available (Apps, Account, Reselling, ...). */
 export const toolForPath = (pathname: string): string | null => [...PAGE_TOOLS, ...API_TOOLS].find(([p]) => hit(pathname, p))?.[1] ?? null;
+
+/** Outreach is open only to a reseller workspace that holds at least this many credits (the Company is never limited). */
+export const OUTREACH_MIN_CREDITS = 10_000;
+export const OUTREACH_CREDITS_MESSAGE = `Outreach needs at least ${OUTREACH_MIN_CREDITS.toLocaleString("en-US")} credits. Top up your credits to use it.`;
 
 /** Reason a reseller workspace may not use this path, or null. Only meaningful for resellers. */
 export function accessRefusal(ws: string | null, state: AccountState | null | undefined, pathname: string): string | null {
@@ -141,5 +148,6 @@ export function accessRefusal(ws: string | null, state: AccountState | null | un
   if (a.hold) return a.hold.kind === "blocked" ? "This account is blocked." : "This account is paused.";
   const tool = toolForPath(pathname);
   if (tool && a.tools[tool] === false) return "This tool is switched off for your account.";
+  if (tool === "outreach" && (hasBalanceRecord(ws) ? balanceOf(ws) : a.startingCredits) < OUTREACH_MIN_CREDITS) return OUTREACH_CREDITS_MESSAGE;
   return null;
 }

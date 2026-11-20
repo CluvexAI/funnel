@@ -89,6 +89,7 @@ import {
   type ZoomKey,
 } from "@/components/builder/ui-state";
 import { saveBuilderDoc, useBuilderDoc } from "@/components/builder/storage";
+import { SeoPanel } from "@/components/websites/seo-panel";
 import { getMagnetSlug, setMagnetSlug, useFunnel } from "@/components/funnel/storage";
 import { SLUG_BY_ID, slugify } from "@/components/funnel/presets";
 
@@ -613,6 +614,9 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
   const [showSectionPicker, setShowSectionPicker] = useState(false);
   const [sectionPickerTarget, setSectionPickerTarget] = useState<string | null>(null);
   const [showTracking, setShowTracking] = useState(false);
+  const [showSeo, setShowSeo] = useState(false);
+  // How ready the working copy is for search and AI (the "SEO" badge by the Publish button). Worked out on the server from the document alone.
+  const [seoBadge, setSeoBadge] = useState<{ geo: number | null; open: number; top: string[] } | null>(null);
   const [trackingTab, setTrackingTab] = useState<"header" | "footer">("header");
   const [trackingDraft, setTrackingDraft] = useState<TrackingCode>(EMPTY_TRACKING);
   // Popups (per page): drawer view + which popup is being edited on the canvas.
@@ -1114,6 +1118,17 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
     setToast({ message: "Store removed — the store pages were deleted.", undo });
   };
 
+  useEffect(() => {
+    if (!site) return;
+    const t = window.setTimeout(() => {
+      fetch("/api/seo-geo/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ doc, name: doc.title, slug: site.pathBase.replace(/^\/site\//, "") }) })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j: { scores?: { geo: number | null }; open?: number; top?: { title: string }[] } | null) => { if (j?.scores) setSeoBadge({ geo: j.scores.geo, open: j.open ?? 0, top: (j.top ?? []).map((x) => x.title) }); })
+        .catch(() => { /* the badge is a convenience */ });
+    }, 2500);
+    return () => window.clearTimeout(t);
+  }, [doc, site]);
+
   // Tracking code (Header / Footer snippets) — plan §5.11.
   const openTracking = () => {
     setTrackingDraft(normalizeTracking(doc.tracking));
@@ -1428,6 +1443,20 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
         >
           {"</>"}
         </button>
+        {site && (
+          <button
+            type="button"
+            onClick={() => setShowSeo(true)}
+            title={seoBadge ? `Search & AI readiness ${seoBadge.geo ?? "not measured"} out of 100.${seoBadge.top.length ? ` To improve: ${seoBadge.top.join(", ")}.` : ""} Click to edit page titles, descriptions and business details.` : "Search & AI visibility: page title, description, business details"}
+            aria-label={seoBadge && seoBadge.geo !== null ? `Search and AI visibility, readiness ${seoBadge.geo} out of 100` : "Search and AI visibility"}
+            style={{ padding: "5px 10px", borderRadius: 8, border: "1px solid var(--border)", background: "transparent", color: "var(--text-secondary)", cursor: "pointer", fontSize: "0.72rem", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6 }}
+          >
+            SEO
+            {seoBadge && seoBadge.geo !== null ? (
+              <span style={{ padding: "1px 7px", borderRadius: 999, fontSize: "0.68rem", color: "#0B0B0B", background: seoBadge.geo >= 75 ? "#22C55E" : seoBadge.geo >= 60 ? "#EAB308" : seoBadge.geo >= 40 ? "#F97316" : "#EF4444" }}>{seoBadge.geo}</span>
+            ) : null}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setPopupDrawer(popupDrawer === "closed" ? "list" : "closed")}
@@ -2685,6 +2714,17 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
             </div>
           )}
         </div>
+      )}
+
+      {showSeo && site && (
+        <SeoPanel
+          doc={doc}
+          pageId={page.id}
+          origin={typeof window !== "undefined" ? window.location.origin : ""}
+          slug={site.pathBase.replace(/^\/site\//, "")}
+          onSave={(next) => { applyDoc(next); setToast({ message: "Search & AI settings saved. Publish to make them live.", undo }); }}
+          onClose={() => setShowSeo(false)}
+        />
       )}
 
       {/* ── Tracking Code panel: Header / Footer snippets (plan §5.11) ── */}

@@ -24,7 +24,7 @@ const admin = { id: "a1", email: "admin@example.com" };
 const SLUGS = AGENT_SEEDS.map((s) => s.slug);
 
 describe("every agent starts with a SKILL.md and a MEMORY.md", () => {
-  it("covers all 12 agents", () => {
+  it("covers every agent", () => {
     expect(Object.keys(SEED_FILES).sort()).toEqual([...SLUGS].sort());
   });
 

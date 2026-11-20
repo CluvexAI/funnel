@@ -149,10 +149,10 @@ function AddAgent({ onDone }: { onDone: () => void }) {
 }
 
 function ConnectorLibrary({ connectors, reload }: { connectors: Conn[]; reload: () => void }) {
-  const [edit, setEdit] = useState<Partial<Conn> | null>(null);
-  const save = async () => {
+  const [edit, setEdit] = useState<(Partial<Conn> & { apiKey?: string }) | null>(null);
+  const save = async (extra: { clearKey?: boolean } = {}) => {
     if (!edit) return;
-    const r = await api("/api/control/agents", { action: "save-connector", ...edit });
+    const r = await api("/api/control/agents", { action: "save-connector", ...edit, ...extra });
     if (!r.ok) return toast(String(r.error ?? "Could not save."), "error");
     toast("Connector saved.", "success");
     setEdit(null);
@@ -167,8 +167,8 @@ function ConnectorLibrary({ connectors, reload }: { connectors: Conn[]; reload: 
     <div style={{ marginTop: "1.5rem" }}>
       <Panel
         title="Shared connector library"
-        subtitle="Tools and data sources agents can be allowed to use. Each points at a secret by NAME (an environment variable); the key itself is never stored here or sent to the browser. The Content Studio model layer (Claude, OpenAI, Gemini) is a connector here, not an agent."
-        action={<button className="btn-secondary" style={{ fontSize: "0.74rem" }} onClick={() => setEdit({ type: "other", name: "", secretRef: "", notes: "" })}>+ Add connector</button>}
+        subtitle="Tools and data sources agents can be allowed to use. A connector can point at a secret by NAME (an environment variable) and/or hold an API key typed into the API key box: that key is encrypted, never shown again (only its last four characters) and shared by every agent that uses the connector. LM Studio's server address and model are set on its connector."
+        action={<button className="btn-secondary" style={{ fontSize: "0.74rem" }} onClick={() => setEdit({ type: "other", name: "", secretRef: "", notes: "", baseUrl: "", model: "" })}>+ Add connector</button>}
       >
         <DataTable head={["Connector", "Type", "Secret reference", "Health", ""]} empty={connectors.length ? undefined : "No connectors."}>
           {connectors.map((c) => (
@@ -176,7 +176,7 @@ function ConnectorLibrary({ connectors, reload }: { connectors: Conn[]; reload: 
               <td style={tdStrong}>{c.name}<div style={{ fontSize: "0.68rem", fontWeight: 400, color: "var(--text-muted)" }}>{c.notes}</div></td>
               <td style={td}>{c.type}</td>
               <td style={td}><code>{c.secretRef || "—"}</code></td>
-              <td style={td}>{c.secretRef ? <span className={`badge ${c.configured ? "badge-success" : "badge-danger"}`}>{c.configured ? "key is set" : "key missing"}</span> : <span className="badge badge-neutral">no secret</span>}</td>
+              <td style={td}>{c.hasKey ? <span className="badge badge-success">key saved (ends in {c.last4})</span> : c.secretRef ? <span className={`badge ${c.configured ? "badge-success" : "badge-danger"}`}>{c.configured ? "key is set" : "key missing"}</span> : <span className="badge badge-neutral">no secret</span>}{c.baseUrl ? <div style={{ fontSize: "0.68rem", color: "var(--text-muted)" }}>{c.baseUrl}</div> : null}</td>
               <td style={{ ...td, whiteSpace: "nowrap" }}>
                 <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.55rem", marginRight: 6 }} onClick={() => setEdit(c)}>Edit</button>
                 <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.55rem", color: "var(--red-400)" }} onClick={() => void remove(c.id)}>Delete</button>
@@ -188,10 +188,21 @@ function ConnectorLibrary({ connectors, reload }: { connectors: Conn[]; reload: 
           <div style={{ marginTop: "1rem", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0 1rem" }}>
             <Field label="Name"><input className="input" value={edit.name ?? ""} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
             <Field label="Type"><select className="input" value={edit.type ?? "other"} onChange={(e) => setEdit({ ...edit, type: e.target.value as Conn["type"] })}>{CONNECTOR_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select></Field>
-            <Field label="Secret reference" hint="The NAME of the environment variable, like ANTHROPIC_API_KEY."><input className="input" value={edit.secretRef ?? ""} onChange={(e) => setEdit({ ...edit, secretRef: e.target.value.toUpperCase() })} /></Field>
+            <Field label="Secret reference (optional)" hint="The NAME of an environment variable, like LMSTUDIO_API_KEY. Not the key itself: type the key in the API key box."><input className="input" value={edit.secretRef ?? ""} onChange={(e) => setEdit({ ...edit, secretRef: e.target.value.toUpperCase() })} /></Field>
+            <Field label={edit.hasKey ? "Replace API key" : "API key"} hint={edit.hasKey ? `A key is saved (ends in ${edit.last4}). Type a new one to replace it, or leave blank to keep it.` : "Paste the key once. It is encrypted and never shown again."}><input className="input" type="password" autoComplete="off" spellCheck={false} value={edit.apiKey ?? ""} onChange={(e) => setEdit({ ...edit, apiKey: e.target.value })} /></Field>
+            {edit.type === "lmstudio" ? (
+              <>
+                <Field label="LM Studio server address" hint="Where LM Studio's local server answers, for example http://localhost:1234/v1. The server running Cluvex must be able to reach it."><input className="input" value={edit.baseUrl ?? ""} placeholder="http://localhost:1234/v1" onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })} /></Field>
+                <Field label="Default model" hint="The model name shown in LM Studio. Used by every agent on LM Studio unless it names its own."><input className="input" value={edit.model ?? ""} placeholder="local-model" onChange={(e) => setEdit({ ...edit, model: e.target.value })} /></Field>
+              </>
+            ) : null}
+            {edit.type === "brightdata" ? (
+              <Field label="SERP API zone" hint="The name of your SERP API zone in Bright Data (Proxies & Scraping > SERP API). Needed for Google results; the LinkedIn profile data needs only the API key."><input className="input" value={edit.model ?? ""} placeholder="serp_api1" onChange={(e) => setEdit({ ...edit, model: e.target.value })} /></Field>
+            ) : null}
             <Field label="Notes"><input className="input" value={edit.notes ?? ""} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} /></Field>
             <div style={{ gridColumn: "1 / -1", display: "flex", gap: "0.5rem" }}>
               <button className="btn-primary" onClick={() => void save()}>Save connector</button>
+              {edit.hasKey ? <button className="btn-secondary" style={{ color: "var(--red-400)" }} onClick={() => void save({ clearKey: true })}>Remove saved key</button> : null}
               <button className="btn-secondary" onClick={() => setEdit(null)}>Cancel</button>
             </div>
           </div>

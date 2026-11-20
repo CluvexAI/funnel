@@ -12,6 +12,8 @@
 
 import { connectorAllowed } from "@/lib/agents/runtime";
 import { openAgentCall } from "@/lib/agents/use";
+import { modelFetch } from "@/lib/agents/provider";
+import { agentApiKey } from "@/lib/agents/keys";
 import { classifyCategory, type CategoryDef, type CategoryId } from "./categories";
 import { searchPlacesFree } from "./places";
 
@@ -238,14 +240,14 @@ export const PROFILE_SYSTEM =
 
 /** Claude reads the raw evidence (GMB + site text) and states what the business really offers. */
 export async function synthesize(i: ResearchInput, gmb: GmbEvidence | null, siteText: string): Promise<WebEvidence | null> {
-  const key = process.env.ANTHROPIC_API_KEY?.trim();
+  const key = agentApiKey(PROFILE_AGENT);
   if (!key || (!gmb && !siteText)) return null;
   // Prompt additions, model and limit come from the agent's published config (Admin > AI agents); until one is published, today's values.
   const call = openAgentCall(PROFILE_AGENT, { model: process.env.CLAUDE_MODEL || "claude-sonnet-4-5", maxTokens: 700 }, { task: i.businessName, action: "infer_profile" });
   if (call.stopped) return null;
   const started = Date.now();
   try {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
+    const res = await modelFetch(PROFILE_AGENT)("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({

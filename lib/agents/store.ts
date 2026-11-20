@@ -38,6 +38,10 @@ interface ConfigDb {
   tiers: Record<string, TierMap>;
   connectors: Connector[];
   agentConnectors: Record<string, AgentConnector[]>;
+  /** Per-agent API keys, encrypted (AES-256-GCM). Only the last four characters are ever shown. See lib/agents/keys.ts. */
+  apiKeys?: Record<string, { enc: string; last4: string; by: string; at: number }>;
+  /** Which model provider each agent calls: "claude" (default) or "lmstudio". Set on the agent's Connectors tab. */
+  providers?: Record<string, "claude" | "lmstudio">;
   memory: Record<string, MemorySettings>;
   schedules: AgentSchedule[];
   tests: TestCase[];
@@ -70,7 +74,9 @@ const DEFAULT_CONNECTORS: Omit<Connector, "id" | "createdAt">[] = [
   { type: "google", name: "Google (Ads, Places)", secretRef: "GOOGLE_CLIENT_SECRET", notes: "Google Ads and Business Profile." },
   { type: "maps", name: "Google Maps / Places", secretRef: "GOOGLE_MAPS_API_KEY", notes: "Business lookup (category, website, hours) for the 360 profile and audits." },
   { type: "search", name: "Perplexity web search", secretRef: "PERPLEXITY_API_KEY", notes: "Web evidence for the business profile (directories, reviews, social)." },
-  { type: "seo", name: "DataForSEO", secretRef: "DATAFORSEO_LOGIN", notes: "Rankings, backlinks and domain strength for audits (also needs DATAFORSEO_PASSWORD)." },
+  { type: "seo", name: "DataForSEO", secretRef: "DATAFORSEO_LOGIN", notes: "Rankings, backlinks and domain strength for audits (also needs DATAFORSEO_PASSWORD). Outreach Google search can use it too: paste the Base64 API credentials (login:password) in the API key box." },
+  { type: "lmstudio", name: "LM Studio (local model)", secretRef: "LMSTUDIO_API_KEY", notes: "A model served by LM Studio on your own machine or network. Used by the LM Studio search agent (Outreach Search filters). The server address and model are set on that agent; its own key can be added there too." },
+  { type: "brightdata", name: "Bright Data (Google results and LinkedIn data)", secretRef: "BRIGHTDATA_API_KEY", notes: "Outreach: Google search results (SERP API) and public LinkedIn profile data. Put the API key in the API key box and the name of your SERP API zone in the model box." },
   { type: "llm", name: "OpenCode (audit model)", secretRef: "OPENCODE_API_KEY", notes: "The model the audit agent tries first; Claude answers when it is not set." },
 ];
 
@@ -91,6 +97,7 @@ export function defaultConnectorTypes(slug: string, cls: AgentClass): ConnectorT
     "ai-content-agent": ["openai", "fal"], "content-studio-video-ai": ["openai", "gemini"], "ai-ads-create-ad": ["facebook", "google"], "ai-ads-promote": [],
     "ai-audit-agent": ["llm", "maps", "seo"], "business-profile-inference": ["maps", "search"],
   };
+  if (slug === "outreach-search-lmstudio") return ["lmstudio"]; // a local model: it does not call Claude
   return ["anthropic", ...(extra[slug] ?? [])];
 }
 
@@ -150,6 +157,25 @@ function load(): ConfigDb {
       }
     }
     db.flags.connectors2 = true;
+    changed = true;
+  }
+  // The LM Studio connector (added with the LM Studio search agent): add it to the library and give that agent it instead of Claude, once.
+  if (!db.flags.connectors3) {
+    if (!db.connectors.some((c) => c.type === "lmstudio")) db.connectors.push({ ...DEFAULT_CONNECTORS.find((c) => c.type === "lmstudio")!, id: newId("con"), createdAt: now });
+    const lm = db.connectors.find((c) => c.type === "lmstudio")!;
+    const claude = db.connectors.find((c) => c.type === "anthropic");
+    const mine = db.agentConnectors["outreach-search-lmstudio"];
+    if (mine) {
+      db.agentConnectors["outreach-search-lmstudio"] = mine.filter((l) => l.connectorId !== claude?.id);
+      if (!db.agentConnectors["outreach-search-lmstudio"].some((l) => l.connectorId === lm.id)) db.agentConnectors["outreach-search-lmstudio"].push({ connectorId: lm.id, access: "write", scope: "" });
+    }
+    db.flags.connectors3 = true;
+    changed = true;
+  }
+  // The Bright Data connector (Outreach search and LinkedIn data), added once to a library that already exists.
+  if (!db.flags.connectors4) {
+    if (!db.connectors.some((c) => c.type === "brightdata")) db.connectors.push({ ...DEFAULT_CONNECTORS.find((c) => c.type === "brightdata")!, id: newId("con"), createdAt: now });
+    db.flags.connectors4 = true;
     changed = true;
   }
   // Starting SKILL.md and MEMORY.md for every agent (lib/agents/seed-files.ts). Added once per file, never over an admin's edit.
@@ -569,14 +595,20 @@ export function setTiers(slug: string, tiers: unknown, actor: Actor): Result {
 
 export const listConnectors = (): Connector[] => load().connectors;
 
-export function saveConnector(input: { id?: unknown; type: unknown; name: unknown; secretRef: unknown; notes?: unknown }, actor: Actor): Result<{ connector: Connector }> {
+export function saveConnector(input: { id?: unknown; type: unknown; name: unknown; secretRef: unknown; notes?: unknown; baseUrl?: unknown; model?: unknown; keyEnc?: string; keyLast4?: string; clearKey?: boolean }, actor: Actor): Result<{ connector: Connector }> {
   const type = input.type as ConnectorType;
   if (!CONNECTOR_TYPES.includes(type)) return fail("Unknown connector type.");
   const name = clip(input.name, 80);
   const secretRef = clip(input.secretRef, 80);
   if (!name) return fail("Give the connector a name.");
   // A reference to a secret, never the secret itself: an environment-variable-style NAME.
-  if (secretRef && !/^[A-Z][A-Z0-9_]{1,79}$/.test(secretRef)) return fail("The secret reference is the NAME of an environment variable (like ANTHROPIC_API_KEY), not the key itself.");
+  if (secretRef && !/^[A-Z][A-Z0-9_]{1,79}$/.test(secretRef)) {
+    return fail(secretRef.length >= 16 || /[a-z-]/.test(secretRef)
+      ? "That looks like an API key. Paste it in the API key box instead; the secret reference is only the NAME of an environment variable (like LMSTUDIO_API_KEY)."
+      : "The secret reference is the NAME of an environment variable (like ANTHROPIC_API_KEY), in capitals with underscores.");
+  }
+  const baseUrl = clip(input.baseUrl, 200).replace(/\/+$/, "");
+  if (baseUrl && !/^https?:\/\/[^\s/]+\S*$/i.test(baseUrl)) return fail("The server address must start with http:// or https://, for example http://localhost:1234/v1.");
   const db = load();
   let c = typeof input.id === "string" ? db.connectors.find((x) => x.id === input.id) : undefined;
   if (c) { c.type = type; c.name = name; c.secretRef = secretRef; c.notes = clip(input.notes, 300); }
@@ -584,8 +616,12 @@ export function saveConnector(input: { id?: unknown; type: unknown; name: unknow
     c = { id: newId("con"), type, name, secretRef, notes: clip(input.notes, 300), createdAt: Date.now() };
     db.connectors.push(c);
   }
+  c.baseUrl = baseUrl || undefined;
+  c.model = clip(input.model, 120) || undefined;
+  if (input.keyEnc) { c.enc = input.keyEnc; c.last4 = input.keyLast4 ?? ""; }
+  else if (input.clearKey) { delete c.enc; delete c.last4; }
   save(db);
-  audit(actor, "connector-save", "*", `${name} (${type})`, { secretRef });
+  audit(actor, "connector-save", "*", `${name} (${type})${input.keyEnc ? ", API key saved" : input.clearKey ? ", API key removed" : ""}`, { secretRef });
   return { ok: true, connector: c };
 }
 
@@ -597,6 +633,40 @@ export function deleteConnector(id: string, actor: Actor): Result {
   for (const k of Object.keys(db.agentConnectors)) db.agentConnectors[k] = db.agentConnectors[k].filter((x) => x.connectorId !== id);
   save(db);
   audit(actor, "connector-delete", "*", c.name);
+  return { ok: true };
+}
+
+export const getProvider = (slug: string): "claude" | "lmstudio" | null => load().providers?.[slug] ?? null;
+
+export function setProvider(slug: string, provider: "claude" | "lmstudio", actor: Actor): Result {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  db.providers = { ...(db.providers ?? {}), [slug]: provider };
+  save(db);
+  audit(actor, "provider-set", slug, `Model provider: ${provider === "lmstudio" ? "LM Studio" : "Claude (Anthropic)"}`);
+  return { ok: true };
+}
+
+export const getKeyRecord = (slug: string): { enc: string; last4: string; by: string; at: number } | null => load().apiKeys?.[slug] ?? null;
+
+/** Stores an already-encrypted key for the agent. The plaintext never reaches this file or the audit log. */
+export function setKeyRecord(slug: string, enc: string, last4: string, actor: Actor): Result {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  db.apiKeys = { ...(db.apiKeys ?? {}), [slug]: { enc, last4, by: actor.email, at: Date.now() } };
+  save(db);
+  audit(actor, "api-key-set", slug, `API key saved (ends in ${last4})`);
+  return { ok: true };
+}
+
+export function clearKeyRecord(slug: string, actor: Actor): Result {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  if (!db.apiKeys?.[slug]) return { ok: true };
+  const { [slug]: _gone, ...rest } = db.apiKeys;
+  db.apiKeys = rest;
+  save(db);
+  audit(actor, "api-key-clear", slug, "API key removed");
   return { ok: true };
 }
 

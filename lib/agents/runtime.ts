@@ -210,6 +210,8 @@ export interface RunInfo {
   fallback?: boolean;
   outcome?: string;
   source?: AgentRun["source"];
+  /** Set for a model that costs nothing per call (a local one); otherwise the price table is used. */
+  costUsd?: number;
 }
 
 /** Records a run against the version that produced it. Never throws: logging must not break an agent. */
@@ -222,7 +224,7 @@ export function recordAgentRun(slug: string, r: RunInfo): AgentRun | null {
     const tokensOut = r.tokensOut ?? 0;
     return recordRun({
       agent: slug, versionId: cfg?.version.id ?? null, versionN: cfg?.version.n ?? null, at: Date.now(), input: r.input, output: r.output, ok: r.ok, engine: r.engine, model,
-      tokensIn, tokensOut, costUsd: costUsd(model, tokensIn, tokensOut), latencyMs: r.latencyMs ?? 0, tierOutcome: r.tierOutcome ?? "n/a", fallback: r.fallback ?? false,
+      tokensIn, tokensOut, costUsd: r.costUsd ?? costUsd(model, tokensIn, tokensOut), latencyMs: r.latencyMs ?? 0, tierOutcome: r.tierOutcome ?? "n/a", fallback: r.fallback ?? false,
       outcome: r.outcome ?? "", source: r.source ?? "run",
     });
   } catch {

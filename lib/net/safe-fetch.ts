@@ -40,11 +40,11 @@ export function normalizePublicUrl(input: string): URL {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new UnsafeUrlError("Only http and https addresses can be checked.");
   if (url.username || url.password) throw new UnsafeUrlError("Addresses with a username or password aren't allowed.");
-  if (url.port && !["80", "443"].includes(url.port)) throw new UnsafeUrlError("Only standard web ports can be checked.");
   const host = url.hostname.replace(/^\[|\]$/g, "");
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || !host.includes(".") && !isIP(host)) {
     throw new UnsafeUrlError("That address isn't a public website.");
   }
+  if (url.port && !["80", "443"].includes(url.port)) throw new UnsafeUrlError("Only standard web ports can be checked.");
   return url;
 }
 
@@ -68,7 +68,7 @@ export interface SafeFetchResult {
 
 export async function safeFetchText(
   input: string,
-  opts: { timeoutMs?: number; maxBytes?: number; accept?: string } = {},
+  opts: { timeoutMs?: number; maxBytes?: number; accept?: string; userAgent?: string } = {},
 ): Promise<SafeFetchResult> {
   const timeoutMs = opts.timeoutMs ?? 10_000;
   const maxBytes = opts.maxBytes ?? 1_500_000;
@@ -81,7 +81,7 @@ export async function safeFetchText(
     const res = await fetch(url, {
       redirect: "manual",
       signal,
-      headers: { "user-agent": "CluvexAuditBot/1.0 (+https://cluvex.in)", accept: opts.accept ?? "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5" },
+      headers: { "user-agent": opts.userAgent ?? "CluvexAuditBot/1.0 (+https://cluvex.in)", accept: opts.accept ?? "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5" },
     });
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
       url = normalizePublicUrl(new URL(res.headers.get("location")!, url).toString());

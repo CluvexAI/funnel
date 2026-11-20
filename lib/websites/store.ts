@@ -52,7 +52,7 @@ export const summaryOf = (s: WebsiteRecord, now = Date.now()): WebsiteSummary =>
 /** What the proxy needs to know about this site's domain. Only a proven domain is ever in the index. */
 export const hostEntryOf = (ws: string | null, s: WebsiteRecord): HostEntry | null =>
   s.domain && s.domain.status !== "pending"
-    ? { ws: wsKey(ws), pageId: s.id, slug: s.slug, published: !!s.published, status: s.domain.status, ssl: s.domain.ssl, suspended: s.domain.suspended, lapsedAt: s.domain.lapsedAt, kind: "site" }
+    ? { ws: wsKey(ws), pageId: s.id, slug: s.slug, published: !!s.published, status: s.domain.status, ssl: s.domain.ssl, suspended: s.domain.suspended, lapsedAt: s.domain.lapsedAt, kind: "site", pages: s.published ? s.published.doc.pages.filter((p) => p.id !== s.published!.doc.startPageId).map((p) => p.slug) : [] }
     : null;
 const syncHost = (s: WebsiteRecord | { id: string; domain?: BioDomain | null }, removed = false): void => {
   const full = "doc" in s ? (s as WebsiteRecord) : null;

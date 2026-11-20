@@ -6,6 +6,7 @@ import { promptForVersion } from "./runtime";
 import { checkAgent } from "./conformance";
 import { PARAM_SCHEMAS } from "./params";
 import { wiringFor } from "./wiring";
+import { keyStatus } from "./keys";
 import { isOverlayAgent } from "./use";
 import { lastPassRate, outcomeCounts, statsByVersion, versionStats } from "./stats";
 import {
@@ -29,21 +30,25 @@ export interface RegistryRow {
   conformance: "pass" | "warn" | "fail"; confFail: number; confWarn: number;
 }
 
-export const connectorView = (c: Connector) => ({ id: c.id, type: c.type, name: c.name, secretRef: c.secretRef, notes: c.notes, configured: c.secretRef ? !!process.env[c.secretRef]?.trim() : false });
+export const connectorView = (c: Connector) => ({ id: c.id, type: c.type, name: c.name, secretRef: c.secretRef, notes: c.notes, configured: !!c.enc || (c.secretRef ? !!process.env[c.secretRef]?.trim() : false), hasKey: !!c.enc, last4: c.last4 ?? "", baseUrl: c.baseUrl ?? "", model: c.model ?? "" });
 
 export function registrySummary(now = Date.now()) {
   const runs = allRuns();
   const schedules = allSchedules();
   const rows: RegistryRow[] = listAgents().map((a) => {
     const mine = runs.filter((r) => r.agent === a.slug && r.source === "run");
+    // Each of these reads files or walks the store, so do it once per agent, not once per field.
+    const wiring = wiringFor(a.slug, a.codePath);
+    const cap = capStatus(a.slug, now);
+    const conf = checkAgent(a.slug);
     return {
       slug: a.slug, name: a.name, cls: a.cls, classLabel: CLASS_LABEL[a.cls], codePath: a.codePath, summary: a.summary, status: a.status, liveVersion: a.liveVersion, hasDraft: !!draftVersion(a.slug),
       owner: a.owner, wired: a.wired, builtin: a.builtin, lastRunAt: mine.length ? Math.max(...mine.map((r) => r.at)) : null, runs30d: mine.filter((r) => now - r.at < 30 * DAY).length,
       pendingApprovals: listApprovals(a.slug, "pending").length, pendingSuggestions: listSuggestions(a.slug, "pending").length, passRate: lastPassRate(listTestRuns(a.slug, 20)),
       spendMonthUsd: spendThisMonth(a.slug, now), monthlyCapUsd: a.monthlyCapUsd,
-      effectiveCapUsd: capStatus(a.slug, now).capUsd, capWarn: capStatus(a.slug, now).warn, capStoppedBy: capStatus(a.slug, now).stoppedBy,
-      filesFound: wiringFor(a.slug, a.codePath).files.filter((f) => f.exists).length, filesTotal: wiringFor(a.slug, a.codePath).files.length, filesConnected: wiringFor(a.slug, a.codePath).connectedFiles,
-      conformance: checkAgent(a.slug)?.status ?? "fail", confFail: checkAgent(a.slug)?.fail ?? 0, confWarn: checkAgent(a.slug)?.warn ?? 0,
+      effectiveCapUsd: cap.capUsd, capWarn: cap.warn, capStoppedBy: cap.stoppedBy,
+      filesFound: wiring.files.filter((f) => f.exists).length, filesTotal: wiring.files.length, filesConnected: wiring.connectedFiles,
+      conformance: conf?.status ?? "fail", confFail: conf?.fail ?? 0, confWarn: conf?.warn ?? 0,
       needsOwner: !a.owner.trim(), schedulesDisabled: schedules.filter((s) => s.agent === a.slug && s.status === "disabled").length,
     };
   });
@@ -63,6 +68,7 @@ export function profilePayload(slug: string, now = Date.now()) {
   return {
     agent: { ...agent, classLabel: CLASS_LABEL[agent.cls], overlay: isOverlayAgent(slug) },
     paramSchema: PARAM_SCHEMAS[slug] ?? [],
+    apiKey: keyStatus(slug),
     wiring: wiringFor(slug, agent.codePath),
     conformance: checkAgent(slug),
     live, draft, versions: listVersions(slug),

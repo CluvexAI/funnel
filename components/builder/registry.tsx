@@ -37,6 +37,8 @@ export interface RenderCtx {
   /** Lets widgets update their own props (e.g. self-hosted image uploads). */
   onPatchProps?(patch: Props): void;
   pipelineId: string | null;
+  /** Published pages only: true for the first headline of the page (it becomes the H1). */
+  claimH1?(): boolean;
 }
 
 export interface WidgetDef {
@@ -2746,7 +2748,7 @@ export const WIDGETS: Record<ElementTypeName, WidgetDef> = {
     defaultProps: { text: "Your big idea, in one line" },
     fields: [{ key: "text", label: "Text", type: "text" }],
     defaultStyles: { fontSize: "clamp(1.9rem, 4.5vw, 3rem)", fontWeight: "800", lineHeight: "1.12", color: "var(--text)" },
-    render: (props, ctx) => <EditableText tag="h1" propKey="text" value={String(props.text ?? "")} ctx={ctx} style={{ margin: 0 }} />,
+    render: (props, ctx) => <EditableText tag={ctx.mode === "editor" || !ctx.claimH1 || ctx.claimH1() ? "h1" : "h2"} propKey="text" value={String(props.text ?? "")} ctx={ctx} style={{ margin: 0 }} />,
   },
   subheadline: {
     type: "subheadline",

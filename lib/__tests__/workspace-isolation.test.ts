@@ -12,6 +12,7 @@ process.env.AUTH_STORE_PATH = f("auth.json");
 process.env.SYNC_PATH_FUNNELS = f("funnels-admin.json");
 process.env.SYNC_PATH_FUNNELS_WS_RS_1 = f("funnels-rs1.json");
 process.env.SYNC_PATH_FUNNELS_WS_RS_2 = f("funnels-rs2.json");
+process.env.SYNC_PATH_FUNNELS_WS_RS_9 = f("funnels-rs9.json"); // every workspace a test writes to needs its own temp file, or the run leaves state behind in .data
 process.env.SYNC_PATH_BUILDER_DOCS = f("bd-admin.json");
 process.env.SYNC_PATH_BUILDER_DOCS_WS_RS_1 = f("bd-rs1.json");
 process.env.SYNC_PATH_BUILDER_DOCS_WS_RS_2 = f("bd-rs2.json");
@@ -71,7 +72,8 @@ describe("lead magnets and builder pages", () => {
   });
 
   it("a refused save names every page name that is taken, so the editor can fix them in one retry", () => {
-    writeSync("funnels", JSON.stringify({ demoA: { title: "agency" }, demoB: { title: "agency" } }), null, null, Date.now(), null);
+    const agency = writeSync("funnels", JSON.stringify({ demoA: { title: "agency" }, demoB: { title: "agency" } }), readSync("funnels", null, null).rev, null, Date.now(), null);
+    expect(agency.ok).toBe(true); // the agency's save must really land, or nothing is "taken" below
     const out = writeSync("funnels", JSON.stringify({ mine2: { title: "R" }, demoA: { title: "r" }, demoB: { title: "r" } }), null, null, Date.now(), "rs-9");
     expect(out).toMatchObject({ ok: false, reason: "invalid" });
     const msg = (out as { error: string }).error;

@@ -1,0 +1,7 @@
+# Acme
+> Acme builds software.
+
+## Pages
+
+- [Home](https://acme.example/): Start here
+- [About](https://acme.example/about): Who we are

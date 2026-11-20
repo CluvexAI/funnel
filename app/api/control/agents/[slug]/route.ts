@@ -10,6 +10,7 @@ import type { Actor } from "@/lib/admin/workspaces";
 import { profilePayload } from "@/lib/agents/admin";
 import { isValidCron } from "@/lib/agents/cron";
 import { hasParamSchema, validateParams } from "@/lib/agents/params";
+import { removeAgentKey, saveAgentKey, setAgentProvider } from "@/lib/agents/keys";
 import { approveSuggestion, learnFromData, rejectSuggestion } from "@/lib/agents/improve";
 import { runTestSuite } from "@/lib/agents/testing";
 import {
@@ -50,6 +51,10 @@ export const POST = adminRoute(async (request: NextRequest, actor: Actor, ctx: C
       }
       return ok(saveDraft(slug, { role: b.role as object, instructions: b.instructions, model: b.model, maxTokens: b.maxTokens, params, note: b.note }, actor));
     }
+    // ── API key (stored encrypted; never returned) ──
+    case "save-key": return ok(saveAgentKey(slug, b.apiKey, actor));
+    case "clear-key": return ok(removeAgentKey(slug, actor));
+    case "set-provider": return ok(setAgentProvider(slug, b.provider, actor));
     case "discard-draft": return ok(discardDraft(slug, actor));
     case "publish": {
       const out = publishDraft(slug, actor, str(b.note));

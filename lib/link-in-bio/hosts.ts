@@ -19,6 +19,8 @@ export interface HostEntry {
   lapsedAt?: number | null;
   /** "site": a Website Builder website (pageId is the site id). Absent: a Link in Bio page. */
   kind?: "site";
+  /** Sites: the slugs of the published inner pages, so the proxy can serve /<page> without opening the site. Absent on entries made before pages had their own addresses. */
+  pages?: string[];
 }
 interface Db { version: 1; hosts: Record<string, HostEntry>; caps: Record<string, number>; built: boolean }
 
@@ -97,6 +99,11 @@ export function lookupHost(host: string): HostEntry | null {
   const h = hostKey(host);
   if (!h || isPlatformHost(h)) return null;
   return load().hosts[h] ?? null;
+}
+/** The domain a website is live on right now, for a site's public name; null when it has none. Answers from the cached index. */
+export function liveSiteHost(slug: string): string | null {
+  for (const [host, e] of Object.entries(load().hosts)) if (e.kind === "site" && e.slug === slug && servesNow(e)) return host;
+  return null;
 }
 export const servesNow = (e: HostEntry, now = Date.now()): boolean => domainServes(e, e.published, now);
 export const mayHaveCertificate = (e: HostEntry, now = Date.now()): boolean => wantsCertificate(e, e.published, now);

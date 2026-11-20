@@ -95,7 +95,7 @@ export const EMPTY_GUARDRAILS: Guardrails = { brandVoice: "", bannedTerms: [], n
 
 export type TierMap = Record<string, { tier: Tier; limit: string }>;
 
-export const CONNECTOR_TYPES = ["anthropic", "openai", "gemini", "fal", "facebook", "google", "maps", "search", "seo", "llm", "whatsapp", "email", "storage", "other"] as const;
+export const CONNECTOR_TYPES = ["anthropic", "openai", "gemini", "fal", "facebook", "google", "maps", "search", "seo", "llm", "lmstudio", "brightdata", "whatsapp", "email", "storage", "other"] as const;
 export type ConnectorType = (typeof CONNECTOR_TYPES)[number];
 export interface Connector {
   id: string;
@@ -105,6 +105,12 @@ export interface Connector {
   secretRef: string;
   notes: string;
   createdAt: number;
+  /** An API key saved in the library (AES-256-GCM envelope, see lib/agents/keys.ts). Never sent to the browser; `last4` is. */
+  enc?: string;
+  last4?: string;
+  /** LM Studio: where its local server answers (for example http://localhost:1234/v1), and the model name to ask for. */
+  baseUrl?: string;
+  model?: string;
 }
 export type ConnectorAccess = "read" | "write";
 export interface AgentConnector { connectorId: string; access: ConnectorAccess; scope: string }
@@ -181,7 +187,7 @@ export interface AgentRun {
   input: string;
   output: string;
   ok: boolean;
-  engine: "claude" | "fallback" | "rules";
+  engine: "claude" | "fallback" | "rules" | "local";
   model: string;
   tokensIn: number;
   tokensOut: number;

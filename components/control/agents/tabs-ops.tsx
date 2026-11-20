@@ -10,12 +10,46 @@ const lines = (s: string): string[] => s.split("\n").map((x) => x.trim()).filter
 
 // ─── Connectors ───────────────────────────────────────────────────────────────────────────────────────────────────
 
+function ApiKeyPanel({ p, a }: P) {
+  const k = p.apiKey;
+  const [key, setKey] = useState("");
+  const noModel = p.agent.cls === "C" || p.live?.model === "—";
+  const where =
+    k.source === "agent" ? `Using this agent's own key (ends in ${k.last4}), saved by ${k.setBy || "an admin"} ${k.at ? fmtTime(k.at) : ""}.`.trim()
+    : k.source === "connector" ? `Using the ${k.providerLabel} key saved in the Shared connector library${k.last4 ? ` (ends in ${k.last4})` : ""}.`
+    : k.source === "shared" ? `Using the shared ${k.providerLabel} key from the server (${k.sharedEnv}).`
+    : k.keyOptional ? "No key is needed unless your LM Studio server asks for one." : `No key: this agent runs on its built-in path until you connect one or the server has ${k.sharedEnv} set.`;
+  return (
+    <Panel title="Model provider and API key" subtitle="Choose which model this agent calls and connect it to its own API key. The key is encrypted when saved, never shown again (only the last four characters) and never written to the run log. Without one the agent uses the key saved in the Shared connector library, then the server's.">
+      <Field label="Model provider" hint="Claude (Anthropic) or a model served by LM Studio. LM Studio's address and model are set on its connector in the Shared connector library (Agents page).">
+        <select className="input" style={{ maxWidth: 320 }} value={k.provider} onChange={(e) => void a.act({ action: "set-provider", provider: e.target.value }, "Model provider changed.")}>
+          <option value="claude">Anthropic (Claude)</option>
+          <option value="lmstudio">LM Studio</option>
+        </select>
+      </Field>
+      <p style={{ fontSize: "0.8rem", margin: "0 0 0.8rem" }}>
+        <span className={`badge ${k.source === "none" && !k.keyOptional ? "badge-danger" : "badge-success"}`} style={{ marginRight: "0.5rem" }}>{k.source === "agent" ? "own key" : k.source === "connector" ? "library key" : k.source === "shared" ? "shared key" : k.keyOptional ? "no key needed" : "no key"}</span>{where}
+      </p>
+      {noModel ? <p style={{ fontSize: "0.76rem", color: "var(--text-muted)", margin: "0 0 0.8rem" }}>This agent runs on rules and does not call a model today, so a key has no effect until it does.</p> : null}
+      <Field label={k.source === "agent" ? "Replace the key" : "API key"} hint={`A ${k.providerLabel} key. Paste it here once.`}>
+        <input className="input" type="password" autoComplete="off" spellCheck={false} value={key} placeholder={k.source === "agent" ? `•••• ${k.last4}` : "Paste the key"} onChange={(e) => setKey(e.target.value)} />
+      </Field>
+      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+        <button className="btn-primary" disabled={!key.trim()} onClick={() => void a.act({ action: "save-key", apiKey: key }, "API key saved.").then(() => setKey(""))}>{k.source === "agent" ? "Replace key" : "Connect with this key"}</button>
+        {k.source === "agent" ? <button className="btn-secondary" style={{ color: "var(--red-400)" }} onClick={() => { if (window.confirm("Remove this agent's own key? It will use the library or shared key.")) void a.act({ action: "clear-key" }, "API key removed."); }}>Remove key</button> : null}
+      </div>
+    </Panel>
+  );
+}
+
 export function ConnectorsTab({ p, a }: P) {
   const [rows, setRows] = useState<AgentConnector[]>(p.agentConnectors);
   const used = new Set(rows.map((r) => r.connectorId));
   const free = p.connectorLibrary.filter((c) => !used.has(c.id));
   const add = (id: string) => id && setRows([...rows, { connectorId: id, access: "read", scope: "" }]);
   return (
+    <>
+    <ApiKeyPanel p={p} a={a} />
     <Panel title="Connectors" subtitle="Which tools and data this agent may use, and whether it can only read or also write. Anything not listed here is off. The credentials live in the shared library (Agents page), by environment-variable name only.">
       <DataTable head={["Connector", "Health", "Access", "Scope", ""]} empty={rows.length ? undefined : "No connectors allowed."}>
         {rows.map((r, i) => {
@@ -44,6 +78,7 @@ export function ConnectorsTab({ p, a }: P) {
         <button className="btn-primary" onClick={() => void a.act({ action: "save-connectors", connectors: rows }, "Connectors saved.")}>Save connectors</button>
       </div>
     </Panel>
+    </>
   );
 }
 

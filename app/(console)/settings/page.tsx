@@ -10,7 +10,7 @@ import { DEFAULT_BRAND, readBrand, saveBrand, brandKey } from "@/lib/sync/brand"
 import { DASHBOARD_COLOURS, DEFAULT_BRAND_COLOUR, safeHex, type DashboardColourKey } from "@/lib/dashboard-colour";
 import { useMe } from "@/components/auth/use-me";
 import { BrandingThemePanel } from "@/components/theme/branding-theme-panel";
-import { cleanPhone, validPhone } from "@/lib/ai-audit/contact";
+import { cleanPhone, cleanWebsite, validPhone } from "@/lib/ai-audit/contact";
 import { GatewayConnections, PaymentsHub } from "@/components/payments/settings";
 
 const LOGO_KEY = "cluvex:branding-logo";
@@ -37,6 +37,7 @@ export default function SettingsPage() {
   const [brandSlug, setBrandSlug] = useState(DEFAULT_BRAND.slug);
   const [brandPerson, setBrandPerson] = useState("");
   const [brandPhone, setBrandPhone] = useState("");
+  const [brandWebsite, setBrandWebsite] = useState("");
   const [brandWhatsapp, setBrandWhatsapp] = useState("");
   const brandEdited = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -72,6 +73,7 @@ export default function SettingsPage() {
       setBrandSlug(b.slug);
       setBrandPerson(b.contactPerson);
       setBrandPhone(b.phone);
+      setBrandWebsite(b.website);
       setBrandWhatsapp(b.whatsapp);
       setBrandColour(b.brandColour);
       setDashboardColour(b.dashboardColour);
@@ -96,12 +98,15 @@ export default function SettingsPage() {
     const phone = cleanPhone(brandPhone), whatsapp = cleanPhone(brandWhatsapp);
     if (phone && !validPhone(phone)) { toast("Enter a valid phone number (8 to 15 digits).", "error"); return; }
     if (whatsapp && !validPhone(whatsapp)) { toast("Enter a valid WhatsApp number (8 to 15 digits).", "error"); return; }
+    const website = brandWebsite.trim() ? cleanWebsite(brandWebsite) : "";
+    if (brandWebsite.trim() && !website) { toast("Enter your website address, for example www.yourcompany.com.", "error"); return; }
     const colour = safeHex(brandColour);
     if (!colour) { toast("Enter your brand colour as #RRGGBB, for example #EC4899.", "error"); return; }
-    saveBrand({ name: name.slice(0, 60), slug: slug.slice(0, 40), contactPerson: brandPerson.trim().slice(0, 60), phone, whatsapp, dashboardColour, brandColour: colour });
+    saveBrand({ name: name.slice(0, 60), slug: slug.slice(0, 40), contactPerson: brandPerson.trim().slice(0, 60), phone, whatsapp, website, dashboardColour, brandColour: colour });
     setBrandColour(colour);
     setBrandPhone(phone);
     setBrandWhatsapp(whatsapp);
+    setBrandWebsite(website);
     setBrandName(name.slice(0, 60));
     setBrandSlug(slug.slice(0, 40));
     brandEdited.current = false;
@@ -286,10 +291,12 @@ export default function SettingsPage() {
             <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "0.25rem" }}>Public pages will be at {brandSlug || "your-slug"}.in/f/…</p>
           </div>
           <div style={{ marginBottom: "1.25rem", paddingTop: "1rem", borderTop: "1px solid var(--border)" }}>
-            <h3 style={{ fontSize: "0.85rem", fontWeight: 700, margin: "0 0 0.25rem" }}>Contact details on AI Audit reports</h3>
-            <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", margin: "0 0 0.75rem" }}>Printed at the end of every report, with Chat on WhatsApp and Call buttons, so the business owner can reach you. The brand name above is the company name.</p>
+            <h3 style={{ fontSize: "0.85rem", fontWeight: 700, margin: "0 0 0.25rem" }}>Contact details on AI Audit and SEO reports</h3>
+            <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", margin: "0 0 0.75rem" }}>Printed at the end of every report, with Chat on WhatsApp and Call buttons, so the business owner can reach you. The brand name above is the company name, and the contact person is the account holder.</p>
             <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", marginBottom: "0.375rem" }} htmlFor="contact-person-input">Contact person</label>
             <input className="input" value={brandPerson} maxLength={60} onChange={(e) => { brandEdited.current = true; setBrandPerson(e.target.value); }} id="contact-person-input" />
+            <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", margin: "0.75rem 0 0.375rem" }} htmlFor="contact-website-input">Website address</label>
+            <input className="input" inputMode="url" placeholder="e.g. www.yourcompany.com" value={brandWebsite} maxLength={120} onChange={(e) => { brandEdited.current = true; setBrandWebsite(e.target.value); }} id="contact-website-input" />
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem", marginTop: "0.75rem" }}>
               <div>
                 <label style={{ display: "block", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-label)", marginBottom: "0.375rem" }} htmlFor="contact-whatsapp-input">WhatsApp number</label>

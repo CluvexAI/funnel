@@ -2,6 +2,7 @@
 // the result. Deterministic: the same plan always gives the same site. Placeholders are written as obvious "Add your ..." text, never
 // as invented facts.
 
+import { normalizeSeo, normalizeSite } from "@/components/builder/site-seo";
 import { SCHEMA_VERSION, createFunnelDoc, uid, type AnyNode, type FunnelDoc, type GlobalStyles, type PageDoc } from "@/components/builder/model";
 import { templateElement as el, templateSection as section } from "@/components/builder/prebuilt";
 import { EMPTY_TRACKING } from "@/components/builder/tracking";
@@ -132,7 +133,12 @@ export function planToDoc(plan: SitePlan, id: string): FunnelDoc {
   const pages: PageDoc[] = keys.map((k) => ({
     id: ids[k], name: PAGE_LABEL[k], slug: k, pageType: "content", tree: [navBar(plan, keys), ...SECTIONS[k](plan, ids), footer(plan)], popups: [],
   }));
-  return { ...base, schemaVersion: SCHEMA_VERSION, title: plan.brief.businessName || "My website", starterDesign: "custom", global: siteGlobal(plan), pipelineId: null, pages, startPageId: ids.home, tracking: { ...EMPTY_TRACKING }, updatedAt: Date.now() };
+  // Search and AI details come only from what the owner gave in the brief: nothing is made up.
+  const b = plan.brief;
+  const site = normalizeSite({ businessName: b.businessName, kind: b.category ? "local" : "other", language: /^[a-z]{2}/i.test(b.language) ? b.language.slice(0, 2).toLowerCase() : "en", phone: b.phone, email: b.email, hours: b.hours, address: { city: b.city }, ai: { policy: "allow-all" } });
+  const homeSeo = normalizeSeo({ title: b.businessName ? [b.businessName, [b.category, b.city && `in ${b.city}`].filter(Boolean).join(" ")].filter(Boolean).join(" | ") : "", description: b.description, image: "", noindex: false });
+  const withSeo = pages.map((pg) => (pg.id === ids.home && homeSeo ? { ...pg, seo: homeSeo } : pg));
+  return { ...base, schemaVersion: SCHEMA_VERSION, title: plan.brief.businessName || "My website", starterDesign: "custom", global: siteGlobal(plan), pipelineId: null, pages: withSeo, startPageId: ids.home, tracking: { ...EMPTY_TRACKING }, updatedAt: Date.now(), ...(site ? { site } : {}) };
 }
 
 /** A blank site: one Home page with a nav bar and one empty section so the "+" inserter shows. */

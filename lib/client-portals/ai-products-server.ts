@@ -2,6 +2,8 @@
 // Kept apart from ai-products.ts because that file is also imported by browser components and must not pull in node:fs.
 
 import { openAgentCall } from "@/lib/agents/use";
+import { modelFetch } from "@/lib/agents/provider";
+import { agentApiKey } from "@/lib/agents/keys";
 import { MAX_ITEMS_PER_RUN, type AiGeneratedProduct, type GeneratedCatalog } from "./ai-products";
 
 // ── Claude engine (used when ANTHROPIC_API_KEY is configured) ────────────────
@@ -83,7 +85,7 @@ export async function generateWithClaude(input: {
   productCategory?: string;
   existingNames?: string[];
 }): Promise<GeneratedCatalog | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+  const apiKey = agentApiKey(AGENT);
   if (!apiKey) return null;
 
   const built = buildClaudePrompt({
@@ -102,7 +104,7 @@ export async function generateWithClaude(input: {
 
   let lastError = "";
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await fetch(CLAUDE_API_URL, {
+    const response = await modelFetch(AGENT)(CLAUDE_API_URL, {
       method: "POST",
       headers: {
         "content-type": "application/json",
