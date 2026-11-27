@@ -8,6 +8,8 @@
 // Config (.env.local): IG_APP_ID, IG_APP_SECRET (Meta app → Instagram → API setup with Instagram login),
 // IG_REDIRECT_URI (default ${APP_ORIGIN}/api/auth/instagram/callback — add it to the app's valid redirect URIs).
 
+import { appKey } from "@/lib/social/app-keys";
+
 export const IG_SCOPES = [
   "instagram_business_basic",
   "instagram_business_manage_comments",
@@ -27,8 +29,8 @@ export interface InstagramConfig {
 export function instagramConfig(): InstagramConfig {
   const appOrigin = (process.env.APP_ORIGIN || "http://localhost:3000").replace(/\/$/, "");
   return {
-    appId: process.env.IG_APP_ID?.trim() || null,
-    appSecret: process.env.IG_APP_SECRET?.trim() || null,
+    appId: appKey("IG_APP_ID") || null,
+    appSecret: appKey("IG_APP_SECRET") || null,
     redirectUri: process.env.IG_REDIRECT_URI?.trim() || `${appOrigin}/api/auth/instagram/callback`,
     appOrigin,
   };

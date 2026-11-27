@@ -16,6 +16,8 @@ export interface Tool {
   locked: boolean;
   unlockReason?: string;
   href?: string;
+  /** Open the tool in a new tab (a tool that lives in its own app, like the AI Video studio). */
+  newTab?: boolean;
   comingSoon?: boolean;
   /** Overrides the Growth / Agency badge. */
   badge?: string;
@@ -35,7 +37,8 @@ export function ToolCard({ tool, delay }: { tool: Tool; delay: string }) {
 
   const handleCardClick = () => {
     if (!tool.locked && tool.href) {
-      router.push(tool.href);
+      if (tool.newTab) window.open(tool.href, "_blank", "noopener,noreferrer");
+      else router.push(tool.href);
     }
   };
 

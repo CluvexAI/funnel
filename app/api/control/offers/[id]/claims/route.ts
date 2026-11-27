@@ -42,6 +42,7 @@ export const GET = adminRoute(async (request: NextRequest, actor: Actor, context
       createdAt: new Date(o.createdAt).toISOString(),
       paidAt: o.paidAt ? new Date(o.paidAt).toISOString() : null,
       reference: o.reference || null,
+      proofUrl: o.proofUrl || null,
       providerPaymentId: o.providerPaymentId || null,
     };
   });
@@ -62,6 +63,7 @@ export const GET = adminRoute(async (request: NextRequest, actor: Actor, context
       "Paid At",
       "Applied At",
       "Reference",
+      "Payment proof",
       "Apply Error",
     ];
 
@@ -80,6 +82,7 @@ export const GET = adminRoute(async (request: NextRequest, actor: Actor, context
       c.paidAt || "",
       c.appliedAt || "",
       c.reference || "",
+      c.proofUrl || "",
       `"${(c.applyError || "").replace(/"/g, '""')}"`,
     ]);
 

@@ -16,6 +16,7 @@ const TOOLS: Tool[] = LIBRARY_TOOLS.map((t) => ({
   locked: !isLibraryToolOpen(t),
   soonPill: !isLibraryToolOpen(t),
   href: isLibraryToolOpen(t) ? t.href : undefined,
+  newTab: isLibraryToolOpen(t) ? t.newTab : undefined,
   badge: groupName(t.group),
 }));
 

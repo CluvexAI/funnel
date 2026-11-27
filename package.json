@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "higgsfield": "node scripts/higgsfield.mjs",
     "lint": "eslint",
     "extension:embed": "node scripts/embed-extension.mjs",
     "engine:start": "node scripts/engine.mjs start",

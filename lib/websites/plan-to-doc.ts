@@ -6,7 +6,7 @@ import { normalizeSeo, normalizeSite } from "@/components/builder/site-seo";
 import { SCHEMA_VERSION, createFunnelDoc, uid, type AnyNode, type FunnelDoc, type GlobalStyles, type PageDoc } from "@/components/builder/model";
 import { templateElement as el, templateSection as section } from "@/components/builder/prebuilt";
 import { EMPTY_TRACKING } from "@/components/builder/tracking";
-import { PAGE_LABEL, type PageKey, type SitePlan } from "./site-plan";
+import { PAGE_LABEL, type HomeSection, type PageKey, type SitePlan } from "./site-plan";
 
 const HEAD = { fontSize: "clamp(1.8rem, 4.5vw, 2.8rem)", fontWeight: "900", lineHeight: "1.12", color: "var(--text)" };
 const SUB = { fontSize: "1.05rem", color: "var(--muted)", lineHeight: "1.7" };
@@ -54,7 +54,7 @@ const features = (plan: SitePlan): AnyNode =>
 
 const services = (plan: SitePlan): AnyNode =>
   section("wide", [
-    el("services", { title: "What we do", items: plan.copy.services.map((s) => `${s.name} | ${s.text} | ${s.price}`) }),
+    el("services", { title: plan.servicesTitle || "What we do", items: plan.copy.services.map((s) => `${s.name} | ${s.text} | ${s.price}`) }),
   ]);
 
 const about = (plan: SitePlan): AnyNode =>
@@ -102,8 +102,12 @@ function contact(plan: SitePlan): AnyNode {
   return section("medium", items);
 }
 
+/** The home page after the hero: the standard order, or the order the AI Employee chose (from the closed list of sections). */
+const HOME_BLOCKS: Record<HomeSection, (plan: SitePlan) => AnyNode> = { features, services, gallery: () => gallery(), testimonials: () => testimonials(), faq };
+const homeBody = (plan: SitePlan): AnyNode[] => (plan.homeSections?.length ? plan.homeSections : (["features", "services", "testimonials"] as HomeSection[])).map((k) => HOME_BLOCKS[k](plan));
+
 const SECTIONS: Record<PageKey, (plan: SitePlan, ids: Ids) => AnyNode[]> = {
-  home: (p, ids) => [hero(p, ids), features(p), services(p), testimonials(), cta(p, ids)],
+  home: (p, ids) => [hero(p, ids), ...homeBody(p), cta(p, ids)],
   about: (p) => [about(p), features(p)],
   services: (p, ids) => [services(p), cta(p, ids)],
   gallery: (p, ids) => [gallery(), cta(p, ids)],

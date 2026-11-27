@@ -23,6 +23,8 @@ import { getConfig, isRealOAuth } from "@/lib/google/config";
 import { resultPage } from "@/lib/google/result-page";
 import { createGrant } from "@/lib/content-studio/social-grants";
 import { gbpCandidates } from "@/lib/content-studio/social-oauth";
+import { smKeyProduct } from "@/lib/social/oauth-guard";
+import { youtubeCandidates } from "@/lib/social/youtube";
 
 const MAX_CUSTOMERS = 12;
 
@@ -77,7 +79,9 @@ export async function GET(request: NextRequest): Promise<Response> {
     try {
       const tokens = await exchangeCode(query.code as string, cfg.redirectUri);
       const me = await fetchUserInfo(tokens.accessToken);
-      const found = await gbpCandidates(tokens.accessToken, tokens.refreshToken, tokens.expiresAt);
+      const found = smKeyProduct(session.portalId) === "youtube"
+        ? await youtubeCandidates(tokens.accessToken, tokens.refreshToken, tokens.expiresAt)
+        : await gbpCandidates(tokens.accessToken, tokens.refreshToken, tokens.expiresAt);
       const { grantId, options } = createGrant(session.portalId, "google", found.candidates);
       return done(
         {
@@ -86,7 +90,7 @@ export async function GET(request: NextRequest): Promise<Response> {
           grantId,
           options,
           googleUser: { id: me.id, email: me.email, name: me.name },
-          note: found.error ?? (found.candidates.length === 0 ? "No Business Profile locations were found for this Google account." : undefined),
+          note: found.error ?? (found.candidates.length === 0 ? (smKeyProduct(session.portalId) === "youtube" ? "No YouTube channel was found for this Google account. Create a channel on YouTube first." : "No Business Profile locations were found for this Google account.") : undefined),
         },
         "Google sign-in complete",
       );

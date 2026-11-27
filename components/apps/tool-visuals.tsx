@@ -10,6 +10,7 @@ const VISUALS: Record<string, Visual> = {
   "lead-magnets": { color: "#F43F5E", d: "M6 15a6 6 0 0 0 12 0V3h-4v12a2 2 0 0 1-4 0V3H6z M6 8h4 M14 8h4" },
   "pipeline-crm": { color: "#60A5FA", d: "M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z M8 10v4 M12 10v2 M16 10v6" },
   "ai-ads": { color: "#F43F5E", d: "M3 11l18-5v12L3 13v-2z M11.6 16.8a3 3 0 1 1-5.8-1.6" },
+  "social-media": { color: "#F472B6", d: "M5 10m-2.3 0a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0-4.6 0 M15 4.5m-2.3 0a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0-4.6 0 M15 15.5m-2.3 0a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0-4.6 0 M7.1 8.9l5.8-3.3 M7.1 11.1l5.8 3.3" },
   "online-store": { color: "#818CF8", d: "M3 9l1.6-5h14.8L21 9 M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0 M4 12v8h16v-8 M10 20v-5h4v5" },
   "digital-products": { color: "#94A3B8", d: "M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z M3 6h18 M16 10a4 4 0 0 1-8 0" },
   courses: { color: "#34D399", d: "M22 10L12 5 2 10l10 5 10-5z M6 12v5c3 2 9 2 12 0v-5" },

@@ -7,10 +7,13 @@ import type { NextRequest } from "next/server";
 import { done, failure, readJson, str } from "@/lib/auth/http";
 import { adminRoute } from "@/lib/admin/route";
 import type { Actor } from "@/lib/admin/workspaces";
-import { listOffers, saveOffer } from "@/lib/offers/store";
+import { getOffer, getOfferBySlug, listOffers, saveOffer } from "@/lib/offers/store";
+import { recordAudit } from "@/lib/admin/audit";
 import { computeOfferStatus } from "@/lib/offers/status";
 import { countSeatsTaken, countResellerClaims } from "@/lib/offers/eligibility";
 import type { ResellerOffer } from "@/lib/offers/types";
+import { cleanOfferContent } from "@/lib/offers/content";
+import { cleanOfferDesign } from "@/lib/offers/design";
 
 export const GET = adminRoute(async () => {
   await connection();
@@ -53,8 +56,12 @@ export const POST = adminRoute(async (request: NextRequest, actor: Actor) => {
     return failure({ error: "Base price in INR must be greater than 0.", code: "invalid", status: 400 });
   }
 
+  const id = str(b.id) || `offer_${Date.now()}`;
+  const taken = getOfferBySlug(slug);
+  if (taken && taken.id !== id) return failure({ error: `The address /offer/${slug} is already used by "${taken.name}". Choose another slug.`, code: "duplicate", status: 409 });
+
   const offer: ResellerOffer = {
-    id: str(b.id) || `offer_${Date.now()}`,
+    id,
     slug,
     name,
     version: typeof b.version === "number" ? b.version : 1,
@@ -69,7 +76,7 @@ export const POST = adminRoute(async (request: NextRequest, actor: Actor) => {
       accessDays: Math.max(1, Math.round(pricing.accessDays || 365)),
     },
     audience: {
-      type: b.audience?.type === "tags" || b.audience?.type === "ids" ? b.audience.type : "all-expired",
+      type: b.audience?.type === "all" || b.audience?.type === "tags" || b.audience?.type === "ids" ? b.audience.type : "all-expired",
       tags: Array.isArray(b.audience?.tags) ? b.audience!.tags.map(String) : [],
       accountIds: Array.isArray(b.audience?.accountIds) ? b.audience!.accountIds.map(String) : [],
     },
@@ -77,47 +84,15 @@ export const POST = adminRoute(async (request: NextRequest, actor: Actor) => {
       totalSeats: typeof b.limits?.totalSeats === "number" && b.limits.totalSeats > 0 ? Math.round(b.limits.totalSeats) : undefined,
       perAccountLimit: typeof b.limits?.perAccountLimit === "number" && b.limits.perAccountLimit > 0 ? Math.round(b.limits.perAccountLimit) : 1,
     },
-    content: {
-      badgeText: str(b.content?.badgeText) || "Reserve and only for our 16 October Reseller",
-      topBannerText: str(b.content?.topBannerText) || "ONLY 10 SPOTS FOR OUR 16 OCT RESELLER BATCH",
-      headline: str(b.content?.headline) || "BUY ₹75,000 CREDITS. GET 1 YEAR FREE.",
-      subheadline: str(b.content?.subheadline) || "For just 10 resellers from our 16 October batch: 12 full months of software access free when you secure ₹75,000 worth of client service credits.",
-      ticketDateText: str(b.content?.ticketDateText) || "16 OCT",
-      ticketLabel: str(b.content?.ticketLabel) || "RESELLER TICKET",
-      ticketSubtitle: str(b.content?.ticketSubtitle) || "16th Oct to 21st Oct",
-      founderCommitment: b.content?.founderCommitment ?? {
-        enabled: true,
-        title: "Mr. Kalirl Will Work With You Personally Until Your First 3 Sales",
-        subtitle: "Direct 1-on-1 access via WhatsApp & weekly strategy reviews to ensure you achieve positive ROI.",
-        items: [
-          { title: "Direct WhatsApp", description: "Personal support whenever you get stuck or need quick advice.", icon: "phone" },
-          { title: "Pitch Review", description: "We review your client proposals before you send them out.", icon: "chat" },
-          { title: "Spot 1-1 Review", description: "Bi-weekly strategy check-in to close high-ticket clients.", icon: "eye" },
-        ],
-      },
-      calculator: b.content?.calculator ?? {
-        enabled: true,
-        heading: "How Fast Do You Get Your Money Back?",
-        defaultClients: 4,
-        avgPricePerClient: 25000,
-        subtext: "At 4 clients/mo charging an average of ₹25,000/mo you break even in Month 1 itself. Everything after is 100% pure profit.",
-      },
-      highlights: Array.isArray(b.content?.highlights) && b.content!.highlights.length > 0
-        ? b.content!.highlights.map(String)
-        : [
-            "₹75,000 Credits — never expire, use for any client",
-            "1 year software access (worth ₹1,50,000) — 100% free",
-            "Unlimited client portals + White label domain",
-            "Full Marketing Engine — Lead Finder, AI Creatives",
-            "Keep 100% of client payments directly into your bank",
-          ],
-      urgencyNote: str(b.content?.urgencyNote) || "Only 10 tickets exist for this cohort. First come, first served.",
-      ctaText: str(b.content?.ctaText) || "Claim This Offer",
-    },
+    content: cleanOfferContent(b.content),
+    design: cleanOfferDesign(b.design),
+    draft: getOffer(id)?.draft,
     createdAt: typeof b.createdAt === "number" ? b.createdAt : Date.now(),
     updatedAt: Date.now(),
   };
 
+  const isNew = !getOffer(id);
   const saved = saveOffer(offer, actor);
+  recordAudit({ actorId: actor.id, actorEmail: actor.email, action: isNew ? "reseller-offer.create" : "reseller-offer.update", targetType: "reseller-offer", targetId: saved.id, reason: `${isNew ? "Created" : "Updated"} offer ${saved.name} (/offer/${saved.slug})` });
   return done({ offer: saved });
 });

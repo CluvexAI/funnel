@@ -1,0 +1,155 @@
+// npm run higgsfield: starts the Open-Higgsfield studio (AI Video Creation in the Tool Library) next to Cluvex. Cluvex also runs this by itself the first time
+// AI Video Creation is opened (lib/ai-video/supervisor.ts), so nobody has to.
+//   - the studio is the project in ./open-higgsfield (its own git history, node_modules and keys);
+//   - it needs PROVIDER_CONFIG_ENCRYPTION_KEY to save provider connections: one is made once in open-higgsfield/.env.local and kept (never printed, never replaced);
+//   - it listens on localhost only (never on the network), on HIGGSFIELD_PORT (default 3010), which is where Cluvex looks (OPEN_HIGGSFIELD_URL, default http://localhost:3010).
+
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const KEY = "PROVIDER_CONFIG_ENCRYPTION_KEY";
+const STRONG = /^[\x21-\x7e]{32,256}$/; // what the studio accepts: printable, 32 to 256 characters
+
+/** The .env.local text with an encryption key in it: the one already there if it is usable, otherwise a new one is added. Never changes another line. */
+export function withEncryptionKey(text, makeKey = () => randomBytes(32).toString("base64url")) {
+  const line = new RegExp(`^\\s*${KEY}\\s*=\\s*(.*)$`, "m").exec(text);
+  const have = line ? line[1].trim().replace(/^["']|["']$/g, "") : "";
+  if (STRONG.test(have)) return { text, added: false };
+  const key = makeKey();
+  if (!STRONG.test(key)) throw new Error("The generated key is not usable.");
+  const keep = line ? text.replace(line[0], "").replace(/\n{3,}/g, "\n\n") : text;
+  const sep = keep.length && !keep.endsWith("\n") ? "\n" : "";
+  return { text: `${keep}${sep}${KEY}=${key}\n`, added: true };
+}
+
+/** A port number from HIGGSFIELD_PORT, or 3010. */
+export const studioPort = (env = process.env) => {
+  const n = Number(env.HIGGSFIELD_PORT);
+  return Number.isInteger(n) && n >= 1024 && n <= 65535 ? n : 3010;
+};
+
+/** Where Cluvex shows the studio (same address as Cluvex itself). Must match lib/ai-video/studio.ts STUDIO_BASE. */
+export const STUDIO_BASE = "/ai-video/studio";
+const TOKEN_FILE = ".cluvex-studio-token";
+const BASE_MARK = ".cluvex-base-path";
+const BUILD_MARK = ".cluvex-build";
+const PATCH = "patches/open-higgsfield-embed.patch";
+
+/** The private token Cluvex sends with every request to the studio: made once, kept in the studio folder, never printed. */
+export function readOrMakeToken(dir, makeKey = () => randomBytes(32).toString("base64url")) {
+  const file = path.join(dir, TOKEN_FILE);
+  if (existsSync(file)) {
+    const have = readFileSync(file, "utf8").trim();
+    if (STRONG.test(have)) return have;
+  }
+  const token = makeKey();
+  if (!STRONG.test(token)) throw new Error("The generated token is not usable.");
+  writeFileSync(file, `${token}\n`, { mode: 0o600 });
+  return token;
+}
+
+/** What the studio needs to run under Cluvex: the base path it is served under, who may frame it, and the private token. */
+export const studioEnv = (token, base = STUDIO_BASE) => ({
+  NEXT_PUBLIC_STUDIO_BASE_PATH: base,
+  EMBED_ANCESTORS: "'self'",
+  CLUVEX_STUDIO_TOKEN: token,
+});
+
+/** What a production build of the studio needs to run on this computer, behind Cluvex: its own address, one process, files in its own folder, generation on. */
+export const productionEnv = (port, dir) => ({
+  APP_ORIGIN: `http://localhost:${port}`,
+  DEPLOYMENT_PROFILE: "single-process",
+  TASK_WORKER_MODE: "local",
+  ASSET_STORAGE_MODE: "local",
+  OPEN_HIGGSFIELD_STORAGE_DIR: dir,
+  GENERATION_ENABLED: "true",
+});
+
+const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
+
+/** A fingerprint of the Cluvex patch: the studio is built again when it changes. */
+export function patchHash(root) {
+  const file = path.join(root, PATCH);
+  return existsSync(file) ? createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 16) : "none";
+}
+
+/** The studio source has the Cluvex changes (base path, embedding, token) once src/lib/base-path.ts exists. */
+export const patchApplied = (dir) => existsSync(path.join(dir, "src", "lib", "base-path.ts"));
+
+/** Applies patches/open-higgsfield-embed.patch to a fresh clone. Returns "applied", "already" or an error text. */
+export function applyPatch(root, dir) {
+  if (patchApplied(dir)) return "already";
+  const file = path.join(root, PATCH);
+  if (!existsSync(file)) return `Missing ${PATCH}.`;
+  const r = spawnSync("git", ["apply", "--whitespace=nowarn", file], { cwd: dir, encoding: "utf8" });
+  return r.status === 0 ? "applied" : `git apply failed: ${(r.stderr || r.stdout || "").trim()}`;
+}
+
+export function main() {
+  const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+  const dir = path.join(root, "open-higgsfield");
+  if (!existsSync(path.join(dir, "package.json"))) {
+    console.error("The studio is not here yet. Clone it next to Cluvex, then run this again:\n  git clone https://github.com/TechBeme/open-higgsfield open-higgsfield");
+    process.exit(1);
+  }
+  const patched = applyPatch(root, dir);
+  if (patched !== "already" && patched !== "applied") { console.error(patched); process.exit(1); }
+  if (patched === "applied") console.log("Applied the Cluvex changes to the studio.");
+  if (!existsSync(path.join(dir, "node_modules"))) {
+    console.log("Installing the studio's packages (first run only)...");
+    const r = spawnSync("npm install", { cwd: dir, stdio: "inherit", shell: true });
+    if (r.status !== 0) process.exit(r.status ?? 1);
+  }
+  const envFile = path.join(dir, ".env.local");
+  const out = withEncryptionKey(existsSync(envFile) ? readFileSync(envFile, "utf8") : "");
+  if (out.added) { writeFileSync(envFile, out.text, { mode: 0o600 }); console.log("Made the studio's encryption key (kept in open-higgsfield/.env.local). Keep a backup of that file: saved provider keys cannot be read without it."); }
+  const token = readOrMakeToken(dir);
+  const port = studioPort();
+  // The studio is its own Next.js app: it must not inherit Cluvex's dev-server settings. TURBOPACK=1 clashes with --webpack ("Multiple bundler flags set", which made
+  // every start and build exit at once), a non-standard NODE_ENV breaks its build, and a DATABASE_URL meant for Cluvex fails its local-storage startup check.
+  const env = { ...process.env, ...studioEnv(token) };
+  for (const k of ["TURBOPACK", "TURBOPACK_DEV", "NODE_ENV", "DATABASE_URL"]) delete env[k];
+  const dev = process.env.HIGGSFIELD_DEV === "1";
+
+  if (!dev) {
+    // A production build: no compiling on the first visit, no page reloads, a small download. It is built once, and again when the base path or the Cluvex patch changes.
+    const stamp = `${STUDIO_BASE}|${patchHash(root)}`;
+    const mark = path.join(dir, BUILD_MARK);
+    if (!existsSync(path.join(dir, ".next", "BUILD_ID")) || !existsSync(mark) || readFileSync(mark, "utf8").trim() !== stamp) {
+      console.log("Building the studio (first run, and after an update; takes a few minutes)...");
+      rmSync(path.join(dir, ".next"), { recursive: true, force: true });
+      const r = spawnSync("npm run build -- --webpack", { cwd: dir, stdio: "inherit", shell: true, env });
+      if (r.status !== 0) { console.error("The studio could not be built."); process.exit(r.status ?? 1); }
+      writeFileSync(mark, `${stamp}
+`);
+    }
+    Object.assign(env, productionEnv(port, dir), pick(process.env, Object.keys(productionEnv(port, dir))));
+  } else {
+    // Development mode (HIGGSFIELD_DEV=1): the base path is compiled in, so a changed one needs a fresh cache.
+    const mark = path.join(dir, BASE_MARK);
+    if (!existsSync(mark) || readFileSync(mark, "utf8").trim() !== STUDIO_BASE) { rmSync(path.join(dir, ".next"), { recursive: true, force: true }); writeFileSync(mark, `${STUDIO_BASE}
+`); }
+  }
+
+  console.log(`Starting the studio at http://localhost:${port}${STUDIO_BASE} ${dev ? "(development mode) " : ""}... (Ctrl+C to stop)`);
+  // Webpack, not Turbopack, in development: the studio reads and writes its own data files with paths worked out at run time, and under Turbopack that made `next dev` rebuild and
+  // reload the page again and again. One command string (the port is a checked number): passing an argument list together with a shell is deprecated in Node.
+  // Its Next.js stops once on its first start to print a notice and works when the same command is run again: one retry if it exits early.
+  const command = dev ? `npm run dev -- --port ${port} --hostname localhost --webpack` : `npm run start -- --port ${port} --hostname localhost`;
+  let current;
+  const run = (attempt) => {
+    const startedAt = Date.now();
+    current = spawn(command, { cwd: dir, stdio: "inherit", shell: true, env });
+    current.on("exit", (code) => {
+      if (code && attempt < 2 && Date.now() - startedAt < 120_000) { console.log("The studio stopped while starting. Starting it once more..."); run(attempt + 1); return; }
+      process.exit(code ?? 0);
+    });
+  };
+  run(1);
+  for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => current?.kill(sig));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

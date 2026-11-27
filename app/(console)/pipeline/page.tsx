@@ -6,10 +6,12 @@ import { useState } from "react";
 import { createPipeline, deletePipeline, useCrm, usePipelines } from "@/components/pipeline/store";
 import { lifecycleOf } from "@/components/pipeline/readiness";
 import { LIFECYCLE_META, STAGE_PRESETS, type PresetKey } from "@/components/pipeline/types";
+import { usePublished } from "@/components/pipeline/published";
 import { confirmDialog, StageDot, toast } from "@/components/pipeline/ui";
 
 export default function PipelinePage() {
   const pipelines = usePipelines();
+  const { forms: pages } = usePublished();
   const db = useCrm();
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -56,7 +58,7 @@ export default function PipelinePage() {
     <>
       <div className="page-header animate-fade-up" style={{ display: "flex", alignItems: "flex-start", gap: "0.75rem" }}>
         <Link
-          href="/"
+          href="/apps"
           aria-label="Back"
           style={{
             width: "34px",
@@ -322,6 +324,16 @@ export default function PipelinePage() {
                     >
                       {lcMeta.label}
                     </span>
+                    {pages[p.id] ? (
+                      <span
+                        className={`badge ${pages[p.id].published ? "badge-success" : "badge-neutral"}`}
+                        style={{ fontSize: "0.56rem" }}
+                        title={pages[p.id].published ? `Public sign-up page is live at /join/${pages[p.id].slug}` : "Public sign-up page is offline"}
+                        data-testid="page-status"
+                      >
+                        {pages[p.id].published ? "🌐 Published" : "Page offline"}
+                      </span>
+                    ) : null}
                     {approvals > 0 ? (
                       <Link href={`/pipeline/${p.id}?panel=approvals`} className="badge badge-warning" style={{ fontSize: "0.56rem", textDecoration: "none" }}>
                         {approvals} approvals

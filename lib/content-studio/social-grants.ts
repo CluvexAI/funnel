@@ -5,7 +5,7 @@
 
 import { randomBytes } from "node:crypto";
 
-export type CandidateKind = "facebook" | "instagram" | "gbp" | "linkedin";
+export type CandidateKind = "facebook" | "instagram" | "gbp" | "linkedin" | "youtube" | "tiktok" | "pinterest" | "threads" | "bluesky";
 
 export interface GrantCandidate {
   kind: CandidateKind;
@@ -30,7 +30,7 @@ export interface GrantView {
 interface Grant {
   id: string;
   portalId: string;
-  provider: "facebook" | "google" | "instagram" | "linkedin";
+  provider: "facebook" | "google" | "instagram" | "linkedin" | "tiktok" | "pinterest" | "threads";
   candidates: GrantCandidate[];
   createdAt: number;
 }

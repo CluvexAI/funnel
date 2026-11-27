@@ -39,6 +39,7 @@ export const APPS: AppEntry[] = [
   { id: "t11", key: "link-in-bio", name: "Link in Bio", category: "growth", emoji: "🔗", unlock: "always", href: "/link-in-bio", description: "One branded page for all your links — shareable URL with click tracking." },
   { id: "t12", key: "digital-products", name: "Digital Products", category: "growth", emoji: "🛍️", unlock: "always", href: "/digital-products", description: "Sell eBooks, templates and downloads from your own stores: products, orders and payments, with instant delivery." },
   { id: "t13", key: "online-store", name: "Online Store", category: "growth", emoji: "🏪", unlock: "always", href: "/online-store", description: "Your own shop link with products and orders. Customers order and the order arrives on your WhatsApp." },
+  { id: "t14", key: "social-media", name: "Social Media", category: "growth", emoji: "📣", unlock: "always", href: "/social-media", description: "Plan, schedule and publish posts to Facebook, Instagram, Google Business Profile, LinkedIn and more, with comments and statistics in one place." },
   { id: "t8", key: "payments", name: "Payments & Billing", category: "growth", emoji: "💳", unlock: "always", href: "/settings", description: "Connect PayPal, Adyen, Cybersource. Manage subscriptions and refunds." },
 
   // — Agency track (sequential unlock) —
@@ -83,6 +84,7 @@ export const NAV: NavSpec[] = [
   { group: "Platform", label: "Evergreen Webinar", icon: "webinar", appKey: "evergreen-webinar" },
   { group: "Platform", label: "Courses", icon: "course", appKey: "courses" },
   { group: "Platform", label: "Link in Bio", icon: "link", appKey: "link-in-bio" },
+  { group: "Platform", label: "Social Media", icon: "share", appKey: "social-media" },
   { group: "Platform", label: "Pipeline CRM", icon: "pipeline", appKey: "pipeline-crm" },
   { group: "Platform", label: "Analytics", icon: "chart", appKey: "analytics" },
 

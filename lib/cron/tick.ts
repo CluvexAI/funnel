@@ -11,6 +11,7 @@ import { runBioDomainTick } from "@/lib/link-in-bio/domain";
 import { runSiteDomainTick } from "@/lib/websites/domain";
 import { runMonthlyRescans } from "@/lib/seo-geo/store";
 import { runOutreachTick } from "@/lib/outreach/service";
+import { runSocialTick } from "@/lib/social/tick";
 import { heldKind } from "@/lib/admin/access";
 import { purgeExpired } from "@/lib/files/private-store";
 import { eraseExpiredKyc } from "@/lib/kyc/store";
@@ -40,6 +41,7 @@ export interface TickReport {
   siteDomains: StepResult;
   seoRescans: StepResult;
   outreach: StepResult;
+  socialMedia: StepResult;
 }
 
 export async function runPlatformTick(now: number = Date.now()): Promise<TickReport> {
@@ -75,5 +77,7 @@ export async function runPlatformTick(now: number = Date.now()): Promise<TickRep
     for (const ws of allWorkspaces()) { if (heldKind(ws)) continue; const r = await runInWorkspace(ws, () => runOutreachTick(now)); sent += r.sent; tasks += r.tasks; failed += r.failed; }
     return { sent, tasks, failed };
   });
-  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, bioDomains, siteDomains, seoRescans, outreach };
+  // Social Media: scheduled posts that are due, in every workspace.
+  const socialMedia = await step(() => runSocialTick(now));
+  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, bioDomains, siteDomains, seoRescans, outreach, socialMedia };
 }

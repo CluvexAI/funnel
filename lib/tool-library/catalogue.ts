@@ -1,6 +1,6 @@
 // The Tool Library "Tools" tab: AI tools for a reseller's brand, website and content. Their own catalogue, deliberately NOT part of
 // APPS (lib/nav/registry.ts): APPS drives the sidebar, sequential unlock and white-label client app keys, and "coming soon" tools
-// there would leak into all of those. Today every tool is locked; unlocking one later means flipping `status` and adding `href`.
+// there would leak into all of those. A tool opens when `status` is "active" and it has an `href`; the others say Coming soon.
 
 export interface ToolGroup { key: string; name: string }
 export const TOOL_GROUPS: readonly ToolGroup[] = [
@@ -19,16 +19,18 @@ export interface LibraryTool {
   accent: string;
   status: "soon" | "active";
   href?: string;
+  /** The tool lives in its own app: its card opens it in a new tab. */
+  newTab?: boolean;
 }
 
 export const LIBRARY_TOOLS: readonly LibraryTool[] = [
   { key: "website-builder", name: "Website Builder", tagline: "Describe your business and get a complete, ready-to-publish website.", group: "build", accent: "#F43F5E", status: "active", href: "/website-builder" },
   { key: "logo-maker", name: "Logo Maker", tagline: "Generate a logo, colours and fonts for your brand from a few words.", group: "build", accent: "#60A5FA", status: "active", href: "/logo-maker" },
   { key: "seo-aeo-geo", name: "SEO, AEO & GEO Optimizer", tagline: "Turn any website into one that ranks on Google and gets cited by ChatGPT, Gemini and Perplexity.", group: "visibility", accent: "#A78BFA", status: "active", href: "/seo-geo" },
-  { key: "ai-video", name: "AI Video Creation", tagline: "Turn an idea or script into a finished video with AI visuals and voice-over.", group: "media", accent: "#38BDF8", status: "soon" },
-  { key: "short-video-reels", name: "Short Video Reels", tagline: "Cut long videos into captioned vertical clips for Reels, Shorts and TikTok.", group: "media", accent: "#FBBF24", status: "soon" },
-  { key: "thumbnail-generator", name: "Thumbnail Generator", tagline: "Create click-worthy thumbnails for YouTube videos and social posts.", group: "media", accent: "#34D399", status: "soon" },
-  { key: "ai-voice-assistant", name: "AI Voice Assistant", tagline: "A voice agent that answers calls for your business around the clock.", group: "voice", accent: "#FB923C", status: "soon" },
+  { key: "ai-video", name: "AI Video Creation", tagline: "Turn an idea or script into a finished video with AI visuals and voice-over.", group: "media", accent: "#38BDF8", status: "active", href: "/ai-video" },
+  { key: "short-video-reels", name: "Short Video Reels", tagline: "Cut long videos into captioned vertical clips for Instagram Reels and YouTube Shorts.", group: "media", accent: "#FBBF24", status: "active", href: "/short-video-reels" },
+  { key: "thumbnail-generator", name: "Thumbnail Generator", tagline: "Create several click-worthy YouTube thumbnails at once and pick the winner.", group: "media", accent: "#34D399", status: "active", href: "/thumbnail-generator" },
+  { key: "ai-voice-assistant", name: "AI Voice Assistant", tagline: "A voice agent that answers calls for your business around the clock.", group: "voice", accent: "#FB923C", status: "active", href: "/ai-voice-assistant" },
 ];
 
 /** The single rule for "can this tool be opened": it is live and has a page. False for every tool today. */

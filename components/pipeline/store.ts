@@ -885,6 +885,8 @@ export function deletePipeline(id: string): { ok: boolean; error?: string } {
     d.callScripts = d.callScripts.filter((s) => s.pipelineId !== id);
     d.dispositionMaps = d.dispositionMaps.filter((m) => m.pipelineId !== id);
   });
+  // Its public sign-up page (Publish) goes with it. Best effort: a pipeline that never had one answers 404, which is fine.
+  if (typeof window !== "undefined") void fetch(`/api/crm/forms/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => undefined);
   return { ok: true };
 }
 

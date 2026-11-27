@@ -929,3 +929,45 @@ html[data-console-theme] body::before {
   background: radial-gradient(60% 50% at 15% 0%, var(--accent) 0%, transparent 70%), radial-gradient(50% 40% at 90% 10%, var(--chart-5, var(--accent)) 0%, transparent 70%);
 }
 @media (prefers-reduced-motion: reduce) { html[data-console-theme] body::before { transition: none; } }
+
+/* ── Reseller offer page (components/offers): colours come from the variables the page root sets ── */
+.offer-root { background: var(--page-bg); color: var(--offer-text); font-family: var(--font-heading); position: relative; overflow-x: hidden; min-height: 100%; }
+.offer-root .offer-display { font-family: var(--font-display); letter-spacing: 0.01em; }
+.offer-root .offer-mono { font-family: var(--font-mono); }
+.offer-grid-bg { position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(to right, var(--offer-grid) 1px, transparent 1px), linear-gradient(to bottom, var(--offer-grid) 1px, transparent 1px); background-size: 40px 40px; }
+.offer-aurora { position: absolute; top: 4%; left: 50%; width: 900px; max-width: 120%; height: 620px; transform: translateX(-50%); pointer-events: none; filter: blur(70px); opacity: 0.9;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 16%, transparent) 0%, color-mix(in srgb, var(--accent-3) 9%, transparent) 50%, transparent 72%); animation: offer-breathe 9s ease-in-out infinite; }
+.offer-aurora-2 { position: absolute; top: 38%; left: -6%; width: 520px; height: 520px; pointer-events: none; filter: blur(80px); opacity: 0.8; background: radial-gradient(circle, color-mix(in srgb, var(--accent-2) 12%, transparent) 0%, transparent 70%); }
+.offer-marquee { overflow: hidden; white-space: nowrap; background: color-mix(in srgb, var(--page-bg) 60%, #000); border-bottom: 1px solid var(--offer-line); color: var(--accent); font-size: 0.66rem; font-weight: 800; letter-spacing: 0.1em; }
+.offer-marquee-track { display: inline-flex; gap: 1.6rem; padding: 0.5rem 0; animation: offer-scroll 34s linear infinite; will-change: transform; }
+.offer-stamp { position: absolute; width: 92px; height: 92px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1;
+  font-family: var(--font-display); border: 2px solid currentColor; box-shadow: inset 0 0 0 4px var(--page-bg), inset 0 0 0 5px color-mix(in srgb, currentColor 55%, transparent); background: color-mix(in srgb, currentColor 9%, transparent);
+  animation: offer-float 7s ease-in-out infinite; pointer-events: none; }
+.offer-stamp-s { font-size: 0.5rem; letter-spacing: 0.14em; font-family: var(--font-mono); font-weight: 700; }
+.offer-stamp-b { font-size: 1.55rem; margin: 2px 0; }
+.offer-stamp-sm { width: 58px; height: 58px; } .offer-stamp-sm .offer-stamp-b { font-size: 0.98rem; margin: 1px 0; } .offer-stamp-sm .offer-stamp-s { font-size: 0.36rem; }
+.offer-stamp-card { width: 66px; height: 66px; } .offer-stamp-card .offer-stamp-b { font-size: 1rem; } .offer-stamp-card .offer-stamp-s { font-size: 0.38rem; }
+.offer-stamp-still { animation: none; transform: rotate(var(--r, -6deg)); }
+.offer-root .offer-heading { font-family: var(--font-heading); }
+/* The page reads 20% larger on a wide screen; a phone and a narrow window keep the normal size. */
+@media (min-width: 900px) { .offer-zoom { zoom: 1.2; } }
+@media (max-width: 640px) { .offer-stamps-hero { display: none; } }
+@keyframes offer-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@keyframes offer-float { 0%, 100% { transform: translateY(0) rotate(var(--r, -8deg)); } 50% { transform: translateY(-10px) rotate(calc(var(--r, -8deg) + 4deg)); } }
+@keyframes offer-breathe { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .offer-marquee-track, .offer-stamp, .offer-aurora { animation: none; } }
+
+/* ── Offer payment page (components/offers/pay-page.tsx): purple and pink on near-black, gold for the price ── */
+.offer-pay { --pay-bg: #0a0a14; --pay-card: #11111c; --pay-line: rgba(255, 255, 255, 0.09); --pay-muted: #8b8ba0; --pay-purple: #8b5cf6; --pay-pink: #ec4899; --pay-gold: #f5b301; --pay-green: #34d399; --pay-red: #f87171;
+  min-height: 100vh; background: radial-gradient(ellipse at 50% -10%, rgba(139, 92, 246, 0.12), transparent 55%), var(--pay-bg); color: #f4f4f8; font-family: var(--font-sans, system-ui, sans-serif); }
+.offer-pay .pay-mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+.offer-pay .pay-grad { background: linear-gradient(90deg, #c4a2ff, #ec7ab9); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
+.offer-pay .pay-card { background: var(--pay-card); border: 1px solid var(--pay-line); border-radius: 18px; }
+.offer-pay .pay-card.pay-gold, .offer-pay .pay-tile.pay-gold { border: 1.5px solid rgba(245, 179, 1, 0.55); background: linear-gradient(160deg, rgba(245, 179, 1, 0.09), rgba(245, 179, 1, 0.03)), var(--pay-card); box-shadow: 0 0 36px rgba(245, 179, 1, 0.08); }
+.offer-pay .pay-tile { background: var(--pay-card); border: 1px solid var(--pay-line); border-radius: 12px; padding: 0.75rem 1rem; font-size: 0.95rem; }
+.offer-pay .pay-amount { border: 1px solid rgba(245, 179, 1, 0.5); background: rgba(245, 179, 1, 0.07); border-radius: 12px; padding: 0.6rem 1.2rem; }
+.offer-pay .pay-step { border: 1px solid var(--pay-line); border-radius: 999px; padding: 0.3rem 0.9rem; font-size: 0.75rem; font-weight: 700; color: var(--pay-muted); }
+.offer-pay .pay-step.on { border-color: var(--pay-purple); background: rgba(139, 92, 246, 0.16); color: #d6c4ff; }
+.offer-pay .pay-btn { display: block; width: 100%; border: 0; border-radius: 14px; padding: 1.05rem 1.2rem; font-size: 1rem; font-weight: 800; color: #fff; cursor: pointer; text-align: center; background: linear-gradient(90deg, #8b3df0, #ec4899); box-shadow: 0 8px 30px rgba(139, 61, 240, 0.35); }
+.offer-pay .pay-btn:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
+.offer-pay .pay-input { width: 100%; box-sizing: border-box; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--pay-line); border-radius: 10px; padding: 0.75rem 0.9rem; color: #fff; font-size: 0.95rem; }

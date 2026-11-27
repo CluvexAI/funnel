@@ -14,6 +14,8 @@ import { findPortalByPreviousSlug, findPortalBySlug, getPortalsDb } from "@/lib/
 import { verifyOwnerSession } from "@/lib/client-portals/sessions";
 import { requireRole } from "@/lib/content-studio/rbac";
 import { GOOGLE_SOCIAL_SCOPES } from "@/lib/content-studio/social-oauth";
+import { allowSmStart, smKeyProduct } from "@/lib/social/oauth-guard";
+import { YOUTUBE_SCOPES } from "@/lib/social/youtube";
 
 export async function GET(request: NextRequest): Promise<Response> {
   const cfg = getConfig();
@@ -46,14 +48,14 @@ export async function GET(request: NextRequest): Promise<Response> {
   if (url.searchParams.get("purpose") === "social") {
     const studioPortal = url.searchParams.get("portalId") ?? "";
     const allowed = requireRole(request, "connections.manage");
-    if (!studioPortal || !allowed.ok) {
+    if (!studioPortal || !(allowed.ok || allowSmStart(request, studioPortal))) {
       return new NextResponse(
         resultPage(cfg.appOrigin, { type: "google-auth-error", code: "forbidden", reason: "You are not allowed to connect accounts for this client." }, "Google sign-in unavailable"),
         { headers: { "Content-Type": "text/html; charset=utf-8" } },
       );
     }
     const social: SessionPayload = { state: randomToken(24), issuedAt: Date.now(), purpose: "social", portalId: studioPortal };
-    const res = NextResponse.redirect(buildAuthUrl(social.state, GOOGLE_SOCIAL_SCOPES));
+    const res = NextResponse.redirect(buildAuthUrl(social.state, smKeyProduct(studioPortal) === "youtube" ? YOUTUBE_SCOPES : GOOGLE_SOCIAL_SCOPES));
     setSessionCookie(res, social);
     return res;
   }

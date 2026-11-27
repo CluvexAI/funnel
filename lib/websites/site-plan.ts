@@ -8,6 +8,10 @@ export const PAGE_KEYS = ["home", "about", "services", "gallery", "pricing", "fa
 export type PageKey = (typeof PAGE_KEYS)[number];
 export const PAGE_LABEL: Record<PageKey, string> = { home: "Home", about: "About", services: "Services", gallery: "Gallery", pricing: "Pricing", faq: "FAQ", contact: "Contact" };
 
+/** The sections the home page may lead with, after the hero. A closed list: the AI agent picks and orders them, our code builds them. */
+export const HOME_SECTIONS = ["features", "services", "gallery", "testimonials", "faq"] as const;
+export type HomeSection = (typeof HOME_SECTIONS)[number];
+
 export const GOALS = ["calls", "bookings", "leads", "sales", "portfolio"] as const;
 export type Goal = (typeof GOALS)[number];
 export const GOAL_LABEL: Record<Goal, string> = { calls: "Get calls", bookings: "Get bookings", leads: "Collect leads", sales: "Sell products", portfolio: "Show portfolio" };
@@ -45,7 +49,14 @@ export interface Copy {
   ctaText: string;
 }
 
-export interface SitePlan { brief: SiteBrief; copy: Copy }
+export interface SitePlan {
+  brief: SiteBrief;
+  copy: Copy;
+  /** Which sections the home page shows after the hero, in order (the Website Builder AI Employee decides). Absent = the standard order. */
+  homeSections?: HomeSection[];
+  /** What the services section is called. Absent = "What we do". */
+  servicesTitle?: string;
+}
 
 export const EMPTY_BRIEF: SiteBrief = {
   businessName: "", description: "", category: "Other", city: "", phone: "", whatsapp: "", email: "", hours: "", goal: "leads",

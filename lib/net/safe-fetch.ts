@@ -48,7 +48,7 @@ export function normalizePublicUrl(input: string): URL {
   return url;
 }
 
-async function assertPublicHost(url: URL): Promise<void> {
+export async function assertPublicHost(url: URL): Promise<void> {
   const host = url.hostname.replace(/^\[|\]$/g, "");
   const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true, verbatim: true }).catch(() => []);
   if (addrs.length === 0) throw new UnsafeUrlError("That website address couldn't be found.");

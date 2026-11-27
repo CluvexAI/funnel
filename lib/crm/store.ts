@@ -125,6 +125,17 @@ export function appendCapture(raw: unknown, now = Date.now()): CaptureResult {
   // The lead goes to the workspace that published the page it came from (a reseller's page -> their own pipeline).
   const meta0 = (input.sourceMeta ?? {}) as { url?: string };
   const ws = workspaceOfPage(pageKeyFor(input.sourcePageId, meta0.url)) ?? null;
+  return appendCaptureIn(ws, input, now);
+}
+
+/** A lead from a page whose workspace is already known (a published pipeline page): same checks and the same inbox as appendCapture. */
+export function appendCaptureTo(ws: string | null, raw: unknown, now = Date.now()): CaptureResult {
+  const input = sanitizeCapture(raw);
+  if (!input) return { ok: false, status: 400, error: "Name is required." };
+  return appendCaptureIn(ws, input, now);
+}
+
+function appendCaptureIn(ws: string | null, input: Record<string, unknown>, now: number): CaptureResult {
   const crm = readCrm(ws);
   // Once the CRM exists on the server, only real pipelines can receive leads. Before the first sync we can't tell,
   // so the lead waits in the inbox and the console validates it when it drains.

@@ -25,10 +25,10 @@ export function uploadedVideos(c: Pick<Course, "sections" | "looseLessons">): Se
 function stillReferenced(name: string): boolean {
   // Stores now live in InsForge (in-memory copy), so check there too — the .data files may be stale or absent.
   if (docsMention(name)) return true;
-  const dir = path.join(process.cwd(), ".data");
+  const dir = path.join(/*turbopackIgnore: true*/ process.cwd(), ".data");
   let files: string[] = [];
-  try { files = readdirSync(dir).filter((f) => f.endsWith(".json")); } catch { return false; }
-  return files.some((f) => { try { return readFileSync(path.join(dir, f), "utf8").includes(name); } catch { return false; } });
+  try { files = readdirSync(/*turbopackIgnore: true*/ dir).filter((f) => f.endsWith(".json")); } catch { return false; }
+  return files.some((f) => { try { return readFileSync(path.join(/*turbopackIgnore: true*/ dir, f), "utf8").includes(name); } catch { return false; } });
 }
 
 /**

@@ -567,7 +567,7 @@ export default function LeadMagnetsPage() {
       {/* Header */}
       <div className="animate-fade-up" style={{ display: "flex", alignItems: "center", gap: "0.9rem", marginBottom: "1.5rem" }}>
         <Link
-          href="/"
+          href="/apps"
           aria-label="Back to apps"
           style={{ width: 42, height: 42, borderRadius: 14, border: "1px solid var(--border)", background: "var(--bg-elevated)", color: "var(--accent-light)", display: "inline-flex", alignItems: "center", justifyContent: "center", textDecoration: "none", flexShrink: 0 }}
         >
@@ -695,7 +695,7 @@ export default function LeadMagnetsPage() {
           color: "var(--text-muted)",
         }}
       >
-        <Link href="/" style={{ color: "var(--text-muted)", textDecoration: "none" }}>Apps</Link>
+        <Link href="/apps" style={{ color: "var(--text-muted)", textDecoration: "none" }}>Apps</Link>
         <ChevronRightIcon />
         <span style={{ color: "var(--text-secondary)" }}>Lead Magnets</span>
       </div>

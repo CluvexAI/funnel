@@ -11,11 +11,13 @@ export interface LinkedInConfig {
   appOrigin: string;
 }
 
+import { appKey } from "@/lib/social/app-keys";
+
 export function linkedinConfig(): LinkedInConfig {
   const appOrigin = (process.env.APP_ORIGIN || "http://localhost:3000").replace(/\/$/, "");
   return {
-    clientId: process.env.LINKEDIN_CLIENT_ID?.trim() || null,
-    clientSecret: process.env.LINKEDIN_CLIENT_SECRET?.trim() || null,
+    clientId: appKey("LINKEDIN_CLIENT_ID") || null,
+    clientSecret: appKey("LINKEDIN_CLIENT_SECRET") || null,
     redirectUri: process.env.LINKEDIN_REDIRECT_URI?.trim() || `${appOrigin}/api/auth/linkedin/callback`,
     appOrigin,
   };

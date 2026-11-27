@@ -10,7 +10,7 @@ export default defineConfig({
   },
   test: {
     // Playwright specs (e2e/*.spec.ts) run with `npm run e2e:parity`, not Vitest.
-    exclude: [...configDefaults.exclude, "e2e/**", ".next-e2e/**", "test-results/**"],
+    exclude: [...configDefaults.exclude, "open-higgsfield/**", "e2e/**", ".next-e2e/**", "test-results/**"],
     // Individual suites opt into jsdom via `// @vitest-environment jsdom`.
   },
 });

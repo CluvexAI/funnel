@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Open-Higgsfield (AI Video Creation) is its own project with its own checks.
+    "open-higgsfield/**",
   ]),
 ]);
 

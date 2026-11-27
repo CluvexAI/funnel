@@ -48,7 +48,7 @@ export const NOT_SELLABLE: readonly string[] = ["client-portals", "client-portal
 /** Console pages a client may open whatever tools they have. */
 export const CLIENT_ALWAYS_PAGES = ["/apps", "/account", "/support", "/notifications", "/coming-soon", "/settings", "/trial-ended"];
 /** Console pages a client may never open: the reseller's own program and Client Portals / Outreach. */
-export const CLIENT_DENIED_PAGES = ["/reselling", "/client-portals", "/tool-library", "/website-builder", "/logo-maker", "/seo-geo", "/control", "/outreach"];
+export const CLIENT_DENIED_PAGES = ["/reselling", "/client-portals", "/tool-library", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/control", "/outreach", "/ai-video", "/ai-voice-assistant", "/social-media", "/short-video-reels"];
 
 export const toolByKey = (key: string): WlTool | undefined => WL_TOOLS.find((t) => t.key === key);
 export const isGrantable = (key: string): boolean => !NOT_SELLABLE.includes(key) && toolByKey(key)?.status === "active";

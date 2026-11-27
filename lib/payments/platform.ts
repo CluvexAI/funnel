@@ -10,7 +10,9 @@
 
 import { docIO } from "@/lib/insforge/doc-store";
 import { makeCipher } from "@/lib/security/secrets";
-import { defaultGatewaySettings, maskSecret, viewOf, type GatewayId, type GatewaySettings, type GatewayView } from "./shared";
+import { runInWorkspace } from "@/lib/workspace-context";
+import { getGatewaySettings } from "./store";
+import { GATEWAYS, defaultGatewaySettings, isConfigured, maskSecret, viewOf, type GatewayId, type GatewaySettings, type GatewayView } from "./shared";
 
 const cipher = makeCipher("cluvex-platform-payments-v1", ["PAYMENTS_ENC_KEY", "PORTAL_ENC_KEY", "TOKEN_ENC_KEY"]);
 
@@ -58,10 +60,30 @@ const env = (e: NodeJS.ProcessEnv, k: string): string => (e[k] ?? "").trim();
 
 // ─── What the platform can charge with ───────────────────────────────────────
 
-export type KeySource = "env" | "saved" | "";
+export type KeySource = "env" | "saved" | "company" | "";
 
-/** Platform gateways: the environment wins; the admin-saved values fill whatever the environment leaves empty. */
+/** The Company's own gateways (the admin's Settings → Integrations → Payment Gateways). Never a reseller's. */
+function companyGateways(): GatewaySettings {
+  try { return runInWorkspace(null, () => getGatewaySettings()); } catch { return defaultGatewaySettings(); }
+}
+const ready = (s: GatewaySettings, g: GatewayId): boolean => s[g].enabled && isConfigured(s, g);
+
+/** Platform gateways: the environment wins; the admin-saved values (Control → Payments) fill whatever the environment leaves empty; a gateway that is still
+ *  missing falls back to the one the Company connected in its own Settings, so connecting Razorpay there is enough to take offer and membership payments. */
 export function getPlatformGateways(e: NodeJS.ProcessEnv = process.env): GatewaySettings {
+  const out = ownPlatformGateways(e);
+  const company = companyGateways();
+  for (const g of GATEWAYS) if (!ready(out, g) && ready(company, g)) (out as unknown as Record<string, unknown>)[g] = { ...company[g] };
+  return out;
+}
+
+/** Which gateways are taken from the Company's own Settings because Control → Payments and the environment have none. */
+export function companyFallbacks(e: NodeJS.ProcessEnv = process.env): GatewayId[] {
+  const own = ownPlatformGateways(e), company = companyGateways();
+  return GATEWAYS.filter((g) => !ready(own, g) && ready(company, g));
+}
+
+function ownPlatformGateways(e: NodeJS.ProcessEnv): GatewaySettings {
   const s = load();
   const out = defaultGatewaySettings();
   out.defaultGateway = s.defaultGateway;
@@ -105,12 +127,13 @@ export function platformView(e: NodeJS.ProcessEnv = process.env): PlatformPaymen
   const s = load();
   const g = getPlatformGateways(e);
   const hooks = platformWebhookSecrets(e);
+  const fb = companyFallbacks(e);
   return {
     gateways: viewOf(g),
     source: {
-      razorpay: env(e, "PLATFORM_RAZORPAY_KEY_ID") && env(e, "PLATFORM_RAZORPAY_KEY_SECRET") ? "env" : s.razorpay.keyId || s.razorpay.secretEnc ? "saved" : "",
-      stripe: env(e, "PLATFORM_STRIPE_SECRET_KEY") ? "env" : s.stripe.secretEnc ? "saved" : "",
-      paypal: env(e, "PLATFORM_PAYPAL_CLIENT_ID") && env(e, "PLATFORM_PAYPAL_CLIENT_SECRET") ? "env" : s.paypal.clientId || s.paypal.secretEnc ? "saved" : "",
+      razorpay: env(e, "PLATFORM_RAZORPAY_KEY_ID") && env(e, "PLATFORM_RAZORPAY_KEY_SECRET") ? "env" : s.razorpay.keyId || s.razorpay.secretEnc ? "saved" : fb.includes("razorpay") ? "company" : "",
+      stripe: env(e, "PLATFORM_STRIPE_SECRET_KEY") ? "env" : s.stripe.secretEnc ? "saved" : fb.includes("stripe") ? "company" : "",
+      paypal: env(e, "PLATFORM_PAYPAL_CLIENT_ID") && env(e, "PLATFORM_PAYPAL_CLIENT_SECRET") ? "env" : s.paypal.clientId || s.paypal.secretEnc ? "saved" : fb.includes("paypal") ? "company" : "",
     },
     webhook: { razorpay: !!hooks.razorpay, stripe: !!hooks.stripe, razorpayHint: maskSecret(hooks.razorpay), stripeHint: maskSecret(hooks.stripe) },
     membership: s.membership,

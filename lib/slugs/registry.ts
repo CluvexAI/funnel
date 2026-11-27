@@ -11,7 +11,7 @@ const io = docIO("slug-registry", "SLUG_REGISTRY_PATH", "slug-registry-store.jso
 export const RESERVED_SLUGS = new Set([
   "api", "audit", "admin", "login", "logout", "signin", "signup", "reseller", "resellers", "account", "settings", "shop", "pay", "book", "bio", "s", "app",
   "c", "f", "w", "p", "site", "sites", "website-builder", "websites", "tool-library", "dashboard", "reselling", "client-portals", "lead-magnets", "pipeline", "inbox", "coming-soon", "forgot-password",
-  "reset-password", "thank-you", "www", "static", "assets", "favicon.ico", "manifest.webmanifest",
+  "reset-password", "join", "thank-you", "www", "static", "assets", "favicon.ico", "manifest.webmanifest",
 ]);
 
 const load = (): Db => {

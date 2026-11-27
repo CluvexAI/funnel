@@ -1098,7 +1098,7 @@ export async function ensureFreshApk(app: MobileApp, portalId: string): Promise<
 /** Absolute path of an artifact file (validated to live under .data). */
 export function artifactFilePath(artifact: AppArtifact): string | null {
   const full = path.resolve(/*turbopackIgnore: true*/ process.cwd(), artifact.storageKey);
-  const root = path.resolve(process.cwd(), ".data");
+  const root = path.resolve(/*turbopackIgnore: true*/ process.cwd(), ".data");
   if (!full.startsWith(root + path.sep)) return null;
   return existsSync(full) ? full : null;
 }

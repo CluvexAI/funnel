@@ -59,7 +59,9 @@ export function LoginForm({ resellerOnly = false, adminOnly = false }: { reselle
     // The reselling store caches the last database in this browser; never carry one person's into another's session.
     try { window.localStorage.removeItem("cluvex:reselling-v1"); } catch { /* ignore */ }
     const next = params.get("next");
-    window.location.assign(kind === "admin" && next && next.startsWith("/") && !next.startsWith("//") ? next : HOME[kind] ?? "/");
+    // A relative address on this site only (never another site), so a reseller coming from an offer page goes back to it after signing in.
+    const safe = next && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? next : "";
+    window.location.assign((kind === "admin" || kind === "reseller") && safe ? safe : HOME[kind] ?? "/");
   };
 
   const sendCode = async (): Promise<boolean> => {

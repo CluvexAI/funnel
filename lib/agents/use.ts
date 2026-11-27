@@ -16,7 +16,7 @@ import type { AgentRun, TierOutcome } from "./types";
 
 /** Agents whose built-in prompt is built from live data: an admin's text is added to it, never replaces it. */
 export const OVERLAY_AGENTS: ReadonlySet<string> = new Set([
-  "ai-audit-agent", "ai-audit-narrative", "ai-product-agent", "ai-content-agent", "business-profile-inference", "content-studio-video-ai", "seo-geo-content-judge", "seo-geo-fix-writer", "outreach-writer", "outreach-search-lmstudio",
+  "ai-audit-agent", "ai-audit-narrative", "ai-product-agent", "ai-content-agent", "business-profile-inference", "content-studio-video-ai", "social-viral-strategist", "website-builder-agent", "viral-reel-agent", "seo-geo-content-judge", "seo-geo-fix-writer", "outreach-writer", "outreach-search-lmstudio",
 ]);
 export const isOverlayAgent = (slug: string): boolean => OVERLAY_AGENTS.has(slug);
 

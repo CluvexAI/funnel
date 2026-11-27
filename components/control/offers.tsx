@@ -7,7 +7,10 @@
 import { useState } from "react";
 import { DataTable, Metric, PageHead, StatusBadge, act, api, fmtTime, td, tdStrong, useApi } from "@/components/control/ui";
 import { Modal, toast } from "@/components/pipeline/ui";
+import Link from "next/link";
 import type { ResellerOffer, EffectiveOfferStatus } from "@/lib/offers/types";
+import { defaultContent } from "@/lib/offers/content";
+import { defaultDesign } from "@/lib/offers/design";
 
 const lbl: React.CSSProperties = { display: "grid", gap: 5, fontSize: "0.78rem", fontWeight: 600, color: "var(--text-secondary)" };
 const hint: React.CSSProperties = { fontSize: "0.72rem", color: "var(--text-muted)", lineHeight: 1.5, margin: 0, fontWeight: 400 };
@@ -67,7 +70,7 @@ export function OffersScreen() {
         accessDays: 365,
       },
       audience: {
-        type: "all-expired",
+        type: "all",
         tags: [],
         accountIds: [],
       },
@@ -75,41 +78,8 @@ export function OffersScreen() {
         totalSeats: 10,
         perAccountLimit: 1,
       },
-      content: {
-        badgeText: "Reserve and only for our Resellers",
-        topBannerText: "ONLY 10 SPOTS AVAILABLE FOR THIS BATCH",
-        headline: "BUY ₹75,000 CREDITS. GET 1 YEAR FREE.",
-        subheadline: "Secure ₹75,000 worth of client service credits and receive 12 full months of software access 100% free.",
-        ticketDateText: "BATCH TICKET",
-        ticketLabel: "RESELLER TICKET",
-        ticketSubtitle: "Limited Enrollment Window",
-        founderCommitment: {
-          enabled: true,
-          title: "Mr. Kalirl Will Work With You Personally Until Your First 3 Sales",
-          subtitle: "Direct 1-on-1 access via WhatsApp & weekly strategy reviews to ensure you achieve positive ROI.",
-          items: [
-            { title: "Direct WhatsApp", description: "Personal support whenever you get stuck or need quick advice.", icon: "phone" },
-            { title: "Pitch Review", description: "We review your client proposals before you send them out.", icon: "chat" },
-            { title: "Spot 1-1 Review", description: "Bi-weekly strategy check-in to close high-ticket clients.", icon: "eye" },
-          ],
-        },
-        calculator: {
-          enabled: true,
-          heading: "How Fast Do You Get Your Money Back?",
-          defaultClients: 4,
-          avgPricePerClient: 25000,
-          subtext: "At 4 clients/mo charging an average of ₹25,000/mo you break even in Month 1 itself. Everything after is 100% pure profit.",
-        },
-        highlights: [
-          "₹75,000 Credits — never expire, use for any client",
-          "1 year software access (worth ₹1,50,000) — 100% free",
-          "Unlimited client portals + White label domain",
-          "Full Marketing Engine — Lead Finder, AI Creatives",
-          "Keep 100% of client payments directly into your bank",
-        ],
-        urgencyNote: "Only 10 tickets exist for this cohort. First come, first served.",
-        ctaText: "Claim This Offer",
-      },
+      content: defaultContent(),
+      design: defaultDesign(),
       createdAt: now,
       updatedAt: now,
     };
@@ -204,12 +174,19 @@ export function OffersScreen() {
                   >
                     Claims ({o.claimCount})
                   </button>
+                  <Link
+                    href={`/control/offers/${o.id}/edit`}
+                    className="btn-primary"
+                    style={{ fontSize: "0.72rem", padding: "4px 8px", textDecoration: "none" }}
+                  >
+                    Edit page
+                  </Link>
                   <button
                     className="btn-secondary"
                     style={{ fontSize: "0.72rem", padding: "4px 8px" }}
                     onClick={() => setEditing(o)}
                   >
-                    Edit
+                    Settings
                   </button>
                   {o.computedStatus === "paused" ? (
                     <button
@@ -275,7 +252,7 @@ function OfferEditorModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [tab, setTab] = useState<"basics" | "pricing" | "audience" | "content">("basics");
+  const [tab, setTab] = useState<"basics" | "pricing" | "audience">("basics");
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<ResellerOffer>({ ...offer });
 
@@ -304,8 +281,10 @@ function OfferEditorModal({
       toast(String(res.error ?? "Couldn't save offer."), "error");
       return;
     }
-    toast("Offer saved successfully.", "success");
+    const wasNew = !form.updatedAt;
+    toast(wasNew ? "Offer created. Opening the page editor…" : "Offer saved successfully.", "success");
     onSaved();
+    if (wasNew) window.location.assign(`/control/offers/${(res as { offer?: { id?: string } }).offer?.id ?? form.id}/edit`);
   };
 
   return (
@@ -329,7 +308,6 @@ function OfferEditorModal({
           { id: "basics", label: "1. Basics & Window" },
           { id: "pricing", label: "2. Pricing & Grants" },
           { id: "audience", label: "3. Audience & Limits" },
-          { id: "content", label: "4. Page Content" },
         ].map((t) => (
           <button
             key={t.id}
@@ -512,6 +490,7 @@ function OfferEditorModal({
                 })
               }
             >
+              <option value="all">All resellers</option>
               <option value="all-expired">All Expired Trial Resellers</option>
               <option value="tags">Resellers with Specific Tags / Batch</option>
               <option value="ids">Specific Reseller IDs only</option>
@@ -597,293 +576,6 @@ function OfferEditorModal({
           </div>
         </div>
       ) : null}
-
-      {tab === "content" ? (
-        <div style={{ display: "grid", gap: "1rem", maxHeight: "55vh", overflowY: "auto", paddingRight: 4 }}>
-          <label style={lbl}>
-            Top Neon Ribbon Text
-            <input
-              className="input"
-              value={form.content.topBannerText}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  content: { ...form.content, topBannerText: e.target.value },
-                })
-              }
-            />
-          </label>
-
-          <label style={lbl}>
-            Audience Badge Text
-            <input
-              className="input"
-              value={form.content.badgeText}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  content: { ...form.content, badgeText: e.target.value },
-                })
-              }
-            />
-          </label>
-
-          <label style={lbl}>
-            Headline
-            <input
-              className="input"
-              value={form.content.headline}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  content: { ...form.content, headline: e.target.value },
-                })
-              }
-            />
-          </label>
-
-          <label style={lbl}>
-            Subheadline
-            <textarea
-              className="input"
-              rows={2}
-              value={form.content.subheadline}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  content: { ...form.content, subheadline: e.target.value },
-                })
-              }
-            />
-          </label>
-
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.5rem" }}>
-            <label style={lbl}>
-              Ticket Badge Date
-              <input
-                className="input"
-                value={form.content.ticketDateText}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    content: { ...form.content, ticketDateText: e.target.value },
-                  })
-                }
-              />
-            </label>
-            <label style={lbl}>
-              Ticket Label
-              <input
-                className="input"
-                value={form.content.ticketLabel}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    content: { ...form.content, ticketLabel: e.target.value },
-                  })
-                }
-              />
-            </label>
-            <label style={lbl}>
-              Ticket Subtitle
-              <input
-                className="input"
-                value={form.content.ticketSubtitle}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    content: { ...form.content, ticketSubtitle: e.target.value },
-                  })
-                }
-              />
-            </label>
-          </div>
-
-          <label style={lbl}>
-            Key Highlights (one bullet per line)
-            <textarea
-              className="input"
-              rows={5}
-              value={(form.content.highlights || []).join("\n")}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  content: {
-                    ...form.content,
-                    highlights: e.target.value.split("\n").filter((s) => s.trim()),
-                  },
-                })
-              }
-            />
-          </label>
-
-          <div style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.8rem", display: "grid", gap: "0.6rem" }}>
-            <b style={{ fontSize: "0.82rem" }}>Founder Commitment Section</b>
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.8rem" }}>
-              <input
-                type="checkbox"
-                checked={form.content.founderCommitment?.enabled}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    content: {
-                      ...form.content,
-                      founderCommitment: {
-                        ...form.content.founderCommitment!,
-                        enabled: e.target.checked,
-                      },
-                    },
-                  })
-                }
-              />
-              Show Founder Commitment block
-            </label>
-            <input
-              className="input"
-              placeholder="Title"
-              value={form.content.founderCommitment?.title || ""}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  content: {
-                    ...form.content,
-                    founderCommitment: {
-                      ...form.content.founderCommitment!,
-                      title: e.target.value,
-                    },
-                  },
-                })
-              }
-            />
-            <textarea
-              className="input"
-              rows={2}
-              placeholder="Subtitle / Description"
-              value={form.content.founderCommitment?.subtitle || ""}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  content: {
-                    ...form.content,
-                    founderCommitment: {
-                      ...form.content.founderCommitment!,
-                      subtitle: e.target.value,
-                    },
-                  },
-                })
-              }
-            />
-          </div>
-
-          <div style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.8rem", display: "grid", gap: "0.6rem" }}>
-            <b style={{ fontSize: "0.82rem" }}>Interactive Income Calculator</b>
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.8rem" }}>
-              <input
-                type="checkbox"
-                checked={form.content.calculator?.enabled}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    content: {
-                      ...form.content,
-                      calculator: {
-                        ...form.content.calculator!,
-                        enabled: e.target.checked,
-                      },
-                    },
-                  })
-                }
-              />
-              Show Interactive Income Calculator
-            </label>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-              <input
-                type="number"
-                className="input"
-                placeholder="Default Clients"
-                value={form.content.calculator?.defaultClients || 4}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    content: {
-                      ...form.content,
-                      calculator: {
-                        ...form.content.calculator!,
-                        defaultClients: Number(e.target.value),
-                      },
-                    },
-                  })
-                }
-              />
-              <input
-                type="number"
-                className="input"
-                placeholder="Avg Price Per Client (INR)"
-                value={form.content.calculator?.avgPricePerClient || 25000}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    content: {
-                      ...form.content,
-                      calculator: {
-                        ...form.content.calculator!,
-                        avgPricePerClient: Number(e.target.value),
-                      },
-                    },
-                  })
-                }
-              />
-            </div>
-            <textarea
-              className="input"
-              rows={2}
-              placeholder="Subtext explanation"
-              value={form.content.calculator?.subtext || ""}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  content: {
-                    ...form.content,
-                    calculator: {
-                      ...form.content.calculator!,
-                      subtext: e.target.value,
-                    },
-                  },
-                })
-              }
-            />
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-            <label style={lbl}>
-              Urgency Bottom Note
-              <input
-                className="input"
-                value={form.content.urgencyNote}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    content: { ...form.content, urgencyNote: e.target.value },
-                  })
-                }
-              />
-            </label>
-            <label style={lbl}>
-              CTA Button Text
-              <input
-                className="input"
-                value={form.content.ctaText}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    content: { ...form.content, ctaText: e.target.value },
-                  })
-                }
-              />
-            </label>
-          </div>
-        </div>
-      ) : null}
     </Modal>
   );
 }
@@ -906,6 +598,7 @@ interface ClaimItem {
   createdAt: string;
   paidAt: string | null;
   reference: string | null;
+  proofUrl?: string | null;
 }
 
 function OfferClaimsModal({
@@ -987,7 +680,7 @@ function OfferClaimsModal({
             <td style={td}>
               <div>{c.orderId}</div>
               <div style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
-                {c.method} · {c.gateway} {c.reference ? `(Ref: ${c.reference})` : ""}
+                {c.method} · {c.gateway} {c.reference ? `(Ref: ${c.reference})` : ""}{c.proofUrl ? <> · <a href={c.proofUrl} target="_blank" rel="noreferrer noopener">payment proof</a></> : null}
               </div>
             </td>
             <td style={td}>

@@ -235,3 +235,18 @@ describe("audit log", () => {
     expect(audit.auditToCsv(audit.listAudit({ q: "twice" }))).toContain('"said ""hi"", twice"');
   });
 });
+
+describe("AI Video Creation (the shared Open-Higgsfield studio)", () => {
+  it("is a tool the admin can switch, is off for a new reseller (it spends the Company's own provider accounts), and its page and API follow the switch", () => {
+    expect(access.TOOL_KEYS).toContain("ai-video");
+    expect(access.toolForPath("/ai-video")).toBe("ai-video");
+    expect(access.toolForPath("/api/ai-video/status")).toBe("ai-video");
+    expect(access.resolveAccess("rs-fresh-video", "trial").tools["ai-video"]).toBe(false);
+    expect(access.resolveAccess("rs-fresh-video", "paid").tools["ai-video"]).toBe(false);
+    expect(access.resolveAccess("rs-fresh-video", "trial").tools["outreach"]).toBe(true); // the other tools stay on
+    expect(access.accessRefusal("rs-fresh-video", "trial", "/ai-video")).toMatch(/switched off/);
+    access.updateRecord("rs-fresh-video", { tools: { "ai-video": true } });
+    expect(access.accessRefusal("rs-fresh-video", "trial", "/ai-video")).toBeNull();
+    expect(access.accessRefusal(null, null, "/ai-video")).toBeNull(); // the Company is never limited
+  });
+});

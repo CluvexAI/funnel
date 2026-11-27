@@ -91,6 +91,7 @@ export function WebsitesHome() {
                   <Link className="btn btn-secondary" href={`/website-builder/${s.id}/preview`}>Preview</Link>
                   {s.status === "published" ? <a className="btn btn-secondary" href={s.domainLive && s.domain ? `https://${s.domain.hostname}` : `/site/${s.slug}`} target="_blank" rel="noreferrer">Open live</a> : null}
                   <button type="button" className="btn btn-secondary" onClick={() => setDomainFor(s)}>{s.domain ? "Domain" : "Add domain"}</button>
+                  <button type="button" className="btn btn-secondary" aria-label={`${s.status === "published" ? "Delete" : "Discard"} ${s.name}`} title={s.status === "published" ? "Delete this website" : "Discard this draft"} onClick={() => setDeleting(s)} style={{ color: "var(--danger, #EF4444)" }}>{s.status === "published" ? "Delete" : "Discard"}</button>
                   <details style={{ position: "relative" }}>
                     <summary className="btn btn-ghost" style={{ listStyle: "none", cursor: "pointer" }} aria-label="More actions">⋯</summary>
                     <div style={{ position: "absolute", right: 0, zIndex: 5, background: "var(--bg-elevated)", border: "1px solid var(--border)", borderRadius: 8, padding: 4, display: "grid", minWidth: 160 }}>
@@ -99,7 +100,6 @@ export function WebsitesHome() {
                         : <button type="button" className="btn btn-ghost" onClick={() => act(`/api/websites/${s.id}/publish`, "POST", `Published at /site/${s.slug}`)}>Publish</button>}
                       <button type="button" className="btn btn-ghost" onClick={() => { const n = window.prompt("Rename website", s.name); if (n && n.trim()) void act(`/api/websites/${s.id}`, "PATCH", "Renamed.", { name: n.trim() }); }}>Rename</button>
                       <button type="button" className="btn btn-ghost" onClick={() => act(`/api/websites/${s.id}/duplicate`, "POST", "Website duplicated.")}>Duplicate</button>
-                      <button type="button" className="btn btn-ghost" onClick={() => setDeleting(s)}>Delete</button>
                     </div>
                   </details>
                 </div>
@@ -110,15 +110,15 @@ export function WebsitesHome() {
       ) : null}
 
       {deleting ? (
-        <Modal title="Delete website?" onClose={() => { if (!deleteBusy) setDeleting(null); }} footer={<>
+        <Modal title={deleting.status === "published" ? "Delete website?" : "Discard this draft?"} onClose={() => { if (!deleteBusy) setDeleting(null); }} footer={<>
           <button type="button" className="btn btn-secondary" disabled={deleteBusy} onClick={() => setDeleting(null)}>Cancel</button>
           <button type="button" className="btn btn-primary" disabled={deleteBusy} style={{ background: "var(--danger, #EF4444)", borderColor: "var(--danger, #EF4444)" }}
-            onClick={async () => { setDeleteBusy(true); await act(`/api/websites/${deleting.id}`, "DELETE", "Website deleted."); setDeleteBusy(false); setDeleting(null); }}>
-            {deleteBusy ? "Deleting…" : "Delete website"}
+            onClick={async () => { setDeleteBusy(true); await act(`/api/websites/${deleting.id}`, "DELETE", deleting.status === "published" ? "Website deleted." : "Draft discarded."); setDeleteBusy(false); setDeleting(null); }}>
+            {deleteBusy ? (deleting.status === "published" ? "Deleting…" : "Discarding…") : deleting.status === "published" ? "Delete website" : "Discard draft"}
           </button>
         </>}>
           <div style={{ display: "grid", gap: "0.7rem" }}>
-            <p style={{ margin: 0 }}>You are about to delete <strong>{deleting.name}</strong>.</p>
+            <p style={{ margin: 0 }}>You are about to {deleting.status === "published" ? "delete" : "discard"} <strong>{deleting.name}</strong>.</p>
             <ul style={{ margin: 0, paddingLeft: "1.1rem", color: "var(--text-muted)", fontSize: "0.85rem", lineHeight: 1.6 }}>
               <li>All {deleting.pages} {deleting.pages === 1 ? "page" : "pages"} and everything on them are removed.</li>
               {deleting.status === "published" ? <li>The live website goes offline right away.</li> : null}

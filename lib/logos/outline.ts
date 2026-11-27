@@ -7,7 +7,7 @@ import { renderSvg } from "./render-svg";
 import type { LogoSpec, TextLayer } from "./types";
 
 type Table = Record<string, string>;
-const LOADERS: Record<string, () => Promise<{ default: Table }>> = {
+export const LOADERS: Record<string, () => Promise<{ default: Table }>> = {
   "inter-500": () => import("./glyphs/inter-500"), "inter-700": () => import("./glyphs/inter-700"), "inter-800": () => import("./glyphs/inter-800"),
   "manrope-500": () => import("./glyphs/manrope-500"), "manrope-700": () => import("./glyphs/manrope-700"), "manrope-800": () => import("./glyphs/manrope-800"),
   "poppins-500": () => import("./glyphs/poppins-500"), "poppins-700": () => import("./glyphs/poppins-700"), "poppins-800": () => import("./glyphs/poppins-800"),

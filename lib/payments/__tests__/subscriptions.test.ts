@@ -12,7 +12,7 @@ const f = (n: string) => path.join(dir, n);
 for (const [env, file] of [
   ["AUTH_STORE_PATH", "auth"], ["RESELLING_STORE_PATH", "reselling"], ["ADMIN_ACCESS_PATH", "access"], ["ADMIN_AUDIT_PATH", "audit"], ["USAGE_STORE_PATH", "usage"],
   ["CREDITS_STORE_PATH", "credits"], ["PORTALS_STORE_PATH", "portals"], ["RESELLER_APPLICATIONS_PATH", "apps"], ["PAYMENTS_STORE_PATH", "payments"],
-  ["PLATFORM_PAYMENTS_STORE_PATH", "platform"], ["SUBSCRIPTION_ORDERS_STORE_PATH", "orders"],
+  ["PLATFORM_PAYMENTS_STORE_PATH", "platform"], ["SUBSCRIPTION_ORDERS_STORE_PATH", "orders"], ["RESELLER_OFFERS_STORE_PATH", "offers"],
 ] as const) process.env[env] = f(`${file}.json`);
 process.env.PLATFORM_RAZORPAY_KEY_ID = "rzp_test_PlatformKey123";
 process.env.PLATFORM_RAZORPAY_KEY_SECRET = "platform_secret_value";
@@ -240,6 +240,81 @@ describe("manual (UPI / bank) payments", () => {
     expect(getPayee().upiId).toBe("");
     const none = subs.requestManualSubscription({ purpose: "reseller_subscription", subjectId: A, ws: A, reference: "UTR1234567" });
     expect(!none.ok && none.status).toBe(503);
+  });
+});
+
+describe("a UPI payment for an offer, with a screenshot", () => {
+  it("keeps the proof on the order for the admin, only if it is an https address or one of our own upload paths", async () => {
+    const C = "rs-c"; // an account whose trial has ended (the others in this file were activated by earlier tests)
+    await createUser({ kind: "reseller", email: "c@x.in", name: "Chitra", resellerId: C, passwordless: true, accountState: "trial", trialEndsAt: NOW - DAY });
+    const { setPayee } = await import("@/lib/credits/store");
+    setPayee({ upiId: "shop@upi", name: "Cluvex", bank: "" });
+    const O = await import("@/lib/offers/store");
+    const { defaultDesign } = await import("@/lib/offers/design");
+    O.saveOffer({ id: "offer_x", slug: "proof-offer", name: "Proof", version: 1, enabled: true, manuallyPaused: false, startsAt: NOW - DAY, endsAt: NOW + DAY, pricing: { basePriceInr: 1000, gstPercent: 18, creditsGrant: 500, accessDays: 30 }, audience: { type: "all-expired", tags: [], accountIds: [] }, limits: { perAccountLimit: 3 }, content: O.defaultContent(), design: defaultDesign(), createdAt: NOW, updatedAt: NOW }, "t");
+    const ok = subs.requestManualSubscription({ purpose: "reseller_subscription", subjectId: C, ws: C, reference: "UTRPROOF01", proofUrl: "https://cdn.example.com/p.png", offerSlug: "proof-offer", now: NOW });
+    if (!ok.ok) throw new Error(ok.error);
+    expect(ok).toMatchObject({ ok: true, order: { proofUrl: "https://cdn.example.com/p.png", status: "pending_review", offer: { slug: "proof-offer" }, amountMinor: 118000 } });
+    const own = subs.requestManualSubscription({ purpose: "reseller_subscription", subjectId: C, ws: C, reference: "UTRPROOF02", proofUrl: "/api/uploads/abc/p.png", offerSlug: "proof-offer", now: NOW });
+    expect(own.ok && own.order.proofUrl).toBe("/api/uploads/abc/p.png");
+    const bad = subs.requestManualSubscription({ purpose: "reseller_subscription", subjectId: C, ws: C, reference: "UTRPROOF03", proofUrl: "javascript:alert(1)", offerSlug: "proof-offer", now: NOW });
+    expect(bad.ok && bad.order.proofUrl).toBeUndefined();
+    expect(subs.cleanProofUrl("http://insecure.example.com/x.png")).toBe("");
+    expect(subs.cleanProofUrl("//evil.example.com/x.png")).toBe("");
+    expect(subs.cleanProofUrl("https://a.example.com/x y.png")).toBe("");
+    expect(subs.cleanProofUrl(5)).toBe("");
+    expect(subs.cleanProofUrl("")).toBe("");
+  });
+
+  it("lets the buyer add a screenshot to their own paid order afterwards, and finds their orders for the offer; nobody else's", async () => {
+    const C = "rs-c";
+    const mine = subs.ownOfferOrders(C, "proof-offer");
+    expect(mine.length).toBeGreaterThan(0);
+    expect(subs.ownOfferOrders(A, "proof-offer")).toEqual([]); // another workspace sees none of them
+    const id = mine[0].id;
+    const r = subs.attachProof(C, id, "https://cdn.example.com/after.png");
+    expect(r.ok && r.order.proofUrl).toBe("https://cdn.example.com/after.png");
+    expect(subs.attachProof(A, id, "https://cdn.example.com/x.png")).toMatchObject({ ok: false, status: 404 }); // not theirs
+    expect(subs.attachProof(C, "sub_nope", "https://cdn.example.com/x.png")).toMatchObject({ ok: false, status: 404 });
+    expect(subs.attachProof(C, id, "javascript:alert(1)")).toMatchObject({ ok: false, status: 400 });
+    expect(subs.getOrder(id)?.proofUrl).toBe("https://cdn.example.com/after.png"); // the bad one did not replace it
+  });
+});
+
+describe("the platform falls back to the Company's own Razorpay", () => {
+  const none = {} as NodeJS.ProcessEnv; // no PLATFORM_* keys in the environment
+
+  it("takes the Razorpay connected in the Company's own Settings when Control > Payments and the environment have none, and says so", async () => {
+    const { runInWorkspace } = await import("@/lib/workspace-context");
+    expect(platform.getPlatformGateways(none).razorpay.enabled).toBe(false);
+    expect(platform.companyFallbacks(none)).toEqual([]);
+    runInWorkspace(null, () => store.saveGatewaySettings({ razorpay: { keyId: "rzp_test_CompanyKey1", keySecret: "company_secret_value", enabled: true } }));
+    const g = platform.getPlatformGateways(none);
+    expect(g.razorpay).toMatchObject({ keyId: "rzp_test_CompanyKey1", keySecret: "company_secret_value", enabled: true });
+    expect(platform.companyFallbacks(none)).toEqual(["razorpay"]);
+    expect(platform.platformView(none).source.razorpay).toBe("company");
+  });
+
+  it("never reads a reseller's gateway: only the Company's", async () => {
+    const { runInWorkspace } = await import("@/lib/workspace-context");
+    process.env.PAYMENTS_STORE_PATH_RS_1 = f("payments-rs1.json"); // a reseller workspace has its own file
+    runInWorkspace("rs_1", () => store.saveGatewaySettings({ stripe: { publishableKey: "pk_test_ResellerB", secretKey: "sk_test_resellerb_secret", enabled: true } }));
+    expect(platform.companyFallbacks(none)).not.toContain("stripe"); // the reseller's Stripe is not picked up
+    expect(platform.platformView(none).source.stripe).not.toBe("company");
+  });
+
+  it("the platform's own keys win when there are some (environment first)", () => {
+    const own = { PLATFORM_RAZORPAY_KEY_ID: "rzp_test_PlatformOwn", PLATFORM_RAZORPAY_KEY_SECRET: "platform_own_secret" } as unknown as NodeJS.ProcessEnv;
+    expect(platform.getPlatformGateways(own).razorpay).toMatchObject({ keyId: "rzp_test_PlatformOwn", keySecret: "platform_own_secret" });
+    expect(platform.companyFallbacks(own)).not.toContain("razorpay");
+    expect(platform.platformView(own).source.razorpay).toBe("env");
+  });
+
+  it("a gateway the Company has switched off, or left without a secret, is not used", async () => {
+    const { runInWorkspace } = await import("@/lib/workspace-context");
+    runInWorkspace(null, () => store.saveGatewaySettings({ razorpay: { enabled: false } }));
+    expect(platform.getPlatformGateways(none).razorpay.enabled).toBe(false);
+    runInWorkspace(null, () => store.saveGatewaySettings({ razorpay: { enabled: true } })); // restore for the tests after this one
   });
 });
 

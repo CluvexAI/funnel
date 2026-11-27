@@ -164,6 +164,12 @@ const icons = {
       <path d="M5.5 5.5a6.4 6.4 0 0 0 0 9M14.5 5.5a6.4 6.4 0 0 1 0 9M3 3a10 10 0 0 0 0 14M17 3a10 10 0 0 1 0 14" strokeLinecap="round" />
     </svg>
   ),
+  share: (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="w-[18px] h-[18px]">
+      <circle cx="5" cy="10" r="2.3" /><circle cx="15" cy="4.5" r="2.3" /><circle cx="15" cy="15.5" r="2.3" />
+      <path d="M7.1 8.9l5.8-3.3M7.1 11.1l5.8 3.3" />
+    </svg>
+  ),
   send: (
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-[18px] h-[18px]">
       <path d="M17.5 2.5 8.5 11.5M17.5 2.5l-5.5 15-3.5-6.5-6.5-3.5 15.5-5z" strokeLinecap="round" strokeLinejoin="round" />

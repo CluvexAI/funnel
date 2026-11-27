@@ -1,4 +1,4 @@
-// The Tool Library Tools tab: seven tools, all locked, none openable.
+// The Tool Library Tools tab: seven tools; the ones that are live open, the rest say Coming soon.
 import { describe, expect, it } from "vitest";
 import { LIBRARY_TOOLS, TOOL_GROUPS, groupName, isLibraryToolOpen } from "../catalogue";
 
@@ -16,7 +16,7 @@ describe("Tool Library catalogue", () => {
     }
   });
   it("keeps every tool locked except the ones listed as live", () => {
-    const LIVE = ["website-builder", "logo-maker", "seo-aeo-geo"];
+    const LIVE = ["website-builder", "logo-maker", "seo-aeo-geo", "ai-video", "short-video-reels", "thumbnail-generator", "ai-voice-assistant"];
     for (const t of LIBRARY_TOOLS) {
       if (LIVE.includes(t.key)) {
         expect(t.status, t.key).toBe("active");
@@ -33,5 +33,22 @@ describe("Tool Library catalogue", () => {
     const base = LIBRARY_TOOLS[0];
     expect(isLibraryToolOpen({ ...base, href: undefined, status: "active" })).toBe(false);
     expect(isLibraryToolOpen({ ...base, status: "active", href: "/x" })).toBe(true);
+  });
+});
+
+describe("AI Video Creation", () => {
+  it("is live and opens the Open-Higgsfield page", () => {
+    const t = LIBRARY_TOOLS.find((x) => x.key === "ai-video")!;
+    expect(t).toMatchObject({ status: "active", href: "/ai-video", group: "media" });
+    expect(isLibraryToolOpen(t)).toBe(true);
+  });
+});
+
+describe("AI Video Creation card", () => {
+  it("opens the AI Video Creation page in the app (same tab), and no tool opens in a new tab", () => {
+    const t = LIBRARY_TOOLS.find((x) => x.key === "ai-video")!;
+    expect(t.href).toBe("/ai-video");
+    expect(t.newTab).toBeUndefined();
+    expect(LIBRARY_TOOLS.filter((x) => x.newTab)).toEqual([]);
   });
 });

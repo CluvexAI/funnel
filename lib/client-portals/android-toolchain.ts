@@ -50,7 +50,7 @@ export function androidSdkRoot(): string {
   return (
     process.env.ANDROID_SDK_ROOT ||
     process.env.ANDROID_HOME ||
-    path.join(process.cwd(), ".data", "android-sdk")
+    path.join(/*turbopackIgnore: true*/ process.cwd(), ".data", "android-sdk")
   );
 }
 

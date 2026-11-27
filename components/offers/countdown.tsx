@@ -1,5 +1,8 @@
 "use client";
 
+// Live countdown to a time on the SERVER's clock: the difference between the device clock and the server is taken once, so a wrong device clock
+// does not change the time left. Colours come from the page's CSS variables. `frozen` (the editor preview) shows the time at `serverNow` and does not tick.
+
 import { useEffect, useState } from "react";
 
 interface CountdownProps {
@@ -7,93 +10,48 @@ interface CountdownProps {
   serverNow: number;
   onExpire?: () => void;
   label?: string;
+  frozen?: boolean;
 }
 
-export function OfferCountdown({ endsAt, serverNow, onExpire, label = "BATCH EXPIRES IN" }: CountdownProps) {
-  // Compute initial delta between server and client clock
+const pad = (n: number) => String(n).padStart(2, "0");
+
+export function OfferCountdown({ endsAt, serverNow, onExpire, label, frozen }: CountdownProps) {
   const [clockDelta] = useState(() => serverNow - Date.now());
-  const [timeLeft, setTimeLeft] = useState(() => Math.max(0, endsAt - (Date.now() + clockDelta)));
+  const left = (now: number) => Math.max(0, endsAt - (frozen ? serverNow : now + clockDelta));
+  const [timeLeft, setTimeLeft] = useState(() => left(Date.now()));
 
   useEffect(() => {
+    setTimeLeft(left(Date.now()));
+    if (frozen) return;
     const timer = setInterval(() => {
-      const remaining = Math.max(0, endsAt - (Date.now() + clockDelta));
+      const remaining = left(Date.now());
       setTimeLeft(remaining);
-      if (remaining <= 0) {
-        clearInterval(timer);
-        onExpire?.();
-      }
+      if (remaining <= 0) { clearInterval(timer); onExpire?.(); }
     }, 1000);
-
     return () => clearInterval(timer);
-  }, [endsAt, clockDelta, onExpire]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [endsAt, serverNow, frozen, onExpire]);
 
-  const days = Math.floor(timeLeft / (1000 * 60 * 60 * 24));
-  const hours = Math.floor((timeLeft / (1000 * 60 * 60)) % 24);
-  const minutes = Math.floor((timeLeft / (1000 * 60)) % 60);
-  const seconds = Math.floor((timeLeft / 1000) % 60);
-
-  const pad = (n: number) => String(n).padStart(2, "0");
+  const units: [string, number][] = [
+    ["DAYS", Math.floor(timeLeft / 86_400_000)], ["HOURS", Math.floor((timeLeft / 3_600_000) % 24)],
+    ["MINS", Math.floor((timeLeft / 60_000) % 60)], ["SECS", Math.floor((timeLeft / 1000) % 60)],
+  ];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", margin: "1.5rem 0" }}>
+    <div role="timer" aria-label={label || "Time left"} style={{ display: "flex", flexDirection: "column", alignItems: "center", margin: "1.3rem 0" }}>
       {label ? (
-        <div
-          style={{
-            fontSize: "0.72rem",
-            fontWeight: 800,
-            letterSpacing: "0.15em",
-            color: "var(--red-400, #f87171)",
-            marginBottom: "0.6rem",
-            textTransform: "uppercase",
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-          }}
-        >
-          <span style={{ width: 6, height: 6, borderRadius: "50%", background: "currentColor", display: "inline-block" }} />
-          {label}
+        <div className="offer-mono" style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--accent-2)", background: "color-mix(in srgb, var(--accent-2) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--accent-2) 40%, transparent)", borderRadius: 999, padding: "0.28rem 0.8rem", fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.04em", marginBottom: "0.9rem", textAlign: "center" }}>
+          <span aria-hidden>◔</span>{label}
         </div>
       ) : null}
-
-      <div style={{ display: "flex", gap: "0.6rem", alignItems: "center" }}>
-        {[
-          { label: "DAYS", value: pad(days) },
-          { label: "HOURS", value: pad(hours) },
-          { label: "MINS", value: pad(minutes) },
-          { label: "SECS", value: pad(seconds) },
-        ].map((item, idx) => (
-          <div key={idx} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-            <div
-              style={{
-                width: 58,
-                height: 56,
-                background: "rgba(10, 15, 30, 0.85)",
-                border: "1px solid rgba(132, 204, 22, 0.4)",
-                boxShadow: "0 0 15px rgba(132, 204, 22, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.1)",
-                borderRadius: 8,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: "1.65rem",
-                fontWeight: 900,
-                fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-                color: "#f8fafc",
-                letterSpacing: "0.02em",
-              }}
-            >
-              {item.value}
+      <div style={{ display: "flex", gap: "0.35rem", alignItems: "flex-start" }}>
+        {units.map(([name, v], i) => (
+          <div key={name} style={{ display: "flex", gap: "0.35rem", alignItems: "flex-start" }}>
+            <div style={{ textAlign: "center" }}>
+              <div className="offer-display" style={{ minWidth: 62, background: "var(--offer-card)", border: "1px solid var(--offer-line)", borderRadius: 10, padding: "0.55rem 0.3rem", fontSize: "2rem", lineHeight: 1.05, color: "var(--offer-text)" }}>{pad(v)}</div>
+              <div className="offer-mono" style={{ fontSize: "0.56rem", letterSpacing: "0.12em", color: "var(--offer-faint)", marginTop: 6 }}>{name}</div>
             </div>
-            <span
-              style={{
-                fontSize: "0.62rem",
-                fontWeight: 700,
-                color: "rgba(148, 163, 184, 0.8)",
-                letterSpacing: "0.1em",
-                marginTop: 4,
-              }}
-            >
-              {item.label}
-            </span>
+            {i < units.length - 1 ? <span aria-hidden className="offer-display" style={{ fontSize: "1.6rem", lineHeight: "2.3rem", color: "var(--offer-muted)" }}>:</span> : null}
           </div>
         ))}
       </div>

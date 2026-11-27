@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { getPayee } from "@/lib/credits/store";
 import { getPlatformGateways } from "./platform";
 import {
-  confirmPaypalSubscription, confirmStripeSubscription, createSubscriptionOrder, listOrders, publicOrder, quoteSubscription, requestManualSubscription, verifyRazorpaySubscription,
+  attachProof, confirmPaypalSubscription, confirmStripeSubscription, createSubscriptionOrder, listOrders, ownOfferOrders, publicOrder, quoteSubscription, requestManualSubscription, verifyRazorpaySubscription,
   type CompleteResult, type SubscriptionPurpose,
 } from "./subscriptions";
 import { availableGateways, PAY_METHOD_LABEL } from "./shared";
@@ -44,6 +44,18 @@ export async function handleSubscriptionCall(c: SubscriptionCall): Promise<Respo
     );
   }
 
+  // The buyer's own payments for one offer, in any state: the page after paying finds the order it is about, even when the offer can no longer be taken again.
+  if (action === "orders") {
+    if (!offerSlug) return fail("Say which offer.", 400, "invalid");
+    return NextResponse.json({ ok: true, orders: ownOfferOrders(c.ws, offerSlug).slice(0, 10).map((o) => ({ ...publicOrder(o), applied: !!o.appliedAt, hasProof: !!o.proofUrl })) }, { headers: { "Cache-Control": "no-store" } });
+  }
+
+  // A screenshot of an online payment, added afterwards to the buyer's own order.
+  if (action === "proof") {
+    const r = attachProof(c.ws, str(c.body.orderId, 80), str(c.body.proofUrl, 500));
+    return r.ok ? NextResponse.json({ ok: true, order: publicOrder(r.order) }) : fail(r.error, r.status);
+  }
+
   if (action === "order") {
     // The return address is built here from a fixed list; for a portal it carries the (already validated) portal id so the page knows what to confirm.
     const returnPath = offerSlug
@@ -57,7 +69,7 @@ export async function handleSubscriptionCall(c: SubscriptionCall): Promise<Respo
   }
 
   if (action === "manual") {
-    const r = requestManualSubscription({ purpose: c.purpose, subjectId: c.subjectId, ws: c.ws, reference: str(c.body.reference, 60), offerSlug });
+    const r = requestManualSubscription({ purpose: c.purpose, subjectId: c.subjectId, ws: c.ws, reference: str(c.body.reference, 60), proofUrl: str(c.body.proofUrl, 500), offerSlug });
     return r.ok ? NextResponse.json({ ok: true, order: publicOrder(r.order) }) : fail(r.error, r.status);
   }
 

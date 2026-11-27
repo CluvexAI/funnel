@@ -31,6 +31,8 @@ import { LeadDrawer } from "./lead-drawer";
 import { CallWorkspace } from "./call-workspace";
 import { StageManager } from "./stage-manager";
 import { AgentSettings } from "./agent-settings";
+import { PublishDialog } from "./publish-dialog";
+import { usePublished } from "./published";
 import {
   Modal,
   StageDot,
@@ -190,6 +192,9 @@ export function PipelineBoard({
   const [agentTab, setAgentTab] = useState<NonNullable<ReadinessCheck["fix"]> | undefined>(undefined);
   const [addLeadLaneId, setAddLeadLaneId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const { forms: pages, refresh: refreshPages } = usePublished();
+  const page = pages[pipeline.id];
   const [saveViewOpen, setSaveViewOpen] = useState(false);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [menuLaneId, setMenuLaneId] = useState<string | null>(null);
@@ -268,6 +273,18 @@ export function PipelineBoard({
           >
             {lcMeta.label}
           </span>
+          {page ? (
+            <button
+              type="button"
+              className={`badge ${page.published ? "badge-success" : "badge-neutral"}`}
+              id="page-status-badge"
+              style={{ cursor: "pointer", border: "none" }}
+              onClick={() => setPublishOpen(true)}
+              title={page.published ? `Public sign-up page is live at /join/${page.slug}` : "Public sign-up page is offline"}
+            >
+              {page.published ? "🌐 Published" : "Page offline"}
+            </button>
+          ) : null}
           {approvals.length > 0 ? (
             <button
               type="button"
@@ -292,6 +309,16 @@ export function PipelineBoard({
             title="Open the call workspace for the current view"
           >
             📞 Start calling
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            id="publish-pipeline-btn"
+            style={{ fontSize: "0.78rem", padding: "0.45rem 0.8rem" }}
+            onClick={() => setPublishOpen(true)}
+            title="Publish a public sign-up page for this pipeline"
+          >
+            🌐 Publish
           </button>
           <button
             type="button"
@@ -638,11 +665,19 @@ export function PipelineBoard({
       ) : null}
 
       {/* body */}
-      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "0.9rem 1.1rem 1.4rem" }}>
+      <div
+        style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "0.9rem 1.1rem 1.4rem" }}
+        onDragOver={(e) => {
+          if (!drag) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          if (e.clientX < r.left + 70) e.currentTarget.scrollLeft -= 18;
+          else if (e.clientX > r.right - 70) e.currentTarget.scrollLeft += 18;
+        }}
+      >
         {lanes.length === 0 ? (
           <EmptyStates title="No stages yet" body="This pipeline has no stages. Open the stage manager to add some." />
         ) : view === "board" ? (
-          <div style={{ display: "flex", gap: "0.8rem", alignItems: "flex-start", minHeight: "60vh" }}>
+          <div style={{ display: "flex", gap: "0.8rem", alignItems: "stretch", minHeight: "60vh" }}>
             {lanes.map((lane, i) => (
               <LaneColumn
                 key={lane.id}
@@ -715,6 +750,7 @@ export function PipelineBoard({
 
       {/* panels & dialogs */}
       {moveDialog}
+      {publishOpen ? <PublishDialog pipelineId={pipeline.id} pipelineName={pipeline.name} firstStage={lanes[0]?.name ?? ""} onClose={() => setPublishOpen(false)} onChange={() => void refreshPages()} /> : null}
       {openLeadId ? (
         <LeadDrawer
           leadId={openLeadId}
@@ -839,9 +875,16 @@ function LaneColumn({
       data-lane-name={lane.name}
       onDragOver={(e) => {
         e.preventDefault();
-        if (drag && drag.overLaneId !== lane.id) {
-          setDrag({ ...drag, overLaneId: lane.id, beforeId: null, afterId: null });
+        if (!drag) return;
+        // Where the card would land: before the first card whose middle is below the pointer, otherwise at the end. Worked out here, from the pointer, so it never depends on a stale copy of the drag state.
+        const cards = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("[data-lead-id]")).filter((c) => c.dataset.leadId !== drag.leadId);
+        let beforeId: string | null = null;
+        for (const c of cards) {
+          const r = c.getBoundingClientRect();
+          if (e.clientY < r.top + r.height / 2) { beforeId = c.dataset.leadId ?? null; break; }
         }
+        const afterId = beforeId === null && cards.length ? cards[cards.length - 1].dataset.leadId ?? null : null;
+        if (drag.overLaneId !== lane.id || drag.beforeId !== beforeId || drag.afterId !== afterId) setDrag({ ...drag, overLaneId: lane.id, beforeId, afterId });
       }}
       onDrop={(e) => {
         e.preventDefault();
@@ -1031,17 +1074,6 @@ function LeadCard({
         setDrag({ leadId: lead.id, overLaneId: null, beforeId: null, afterId: null });
       }}
       onDragEnd={() => setDrag(null)}
-      onDragOver={(e) => {
-        if (!drag || drag.leadId === lead.id) return;
-        const rect = e.currentTarget.getBoundingClientRect();
-        const before = e.clientY < rect.top + rect.height / 2;
-        setDrag({
-          ...drag,
-          overLaneId: before ? drag.overLaneId : drag.overLaneId,
-          beforeId: before ? lead.id : null,
-          afterId: before ? null : lead.id,
-        });
-      }}
       onClick={() => onOpenLead(lead.id)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {

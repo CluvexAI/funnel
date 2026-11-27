@@ -36,7 +36,8 @@ export async function POST(
   let connected = 0;
   for (const pick of picks) {
     const c = grant.candidates.find((x) => x.kind === pick.kind && x.id === pick.id);
-    if (!c) continue;
+    // The Content Studio posts to these four only; the other kinds belong to the Social Media app's own grants.
+    if (!c || (c.kind !== "facebook" && c.kind !== "instagram" && c.kind !== "gbp" && c.kind !== "linkedin")) continue;
     connectSocial(portalId, {
       platform: c.kind,
       externalId: c.id,

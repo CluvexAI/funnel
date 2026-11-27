@@ -9,14 +9,18 @@ export const TOOLS = [
   { key: "lead-magnets", label: "Lead Magnets" }, { key: "pipeline", label: "Pipeline CRM" }, { key: "inbox", label: "Inbox" },
   { key: "contacts", label: "Contacts" }, { key: "client-portals", label: "Client Portals" }, { key: "courses", label: "Courses" },
   { key: "webinars", label: "Webinars" }, { key: "link-in-bio", label: "Link in Bio" }, { key: "calendar", label: "Calendar" },
-  { key: "digital-products", label: "Digital Products" }, { key: "online-store", label: "Online Store" }, { key: "ai-audit", label: "AI Audit" }, { key: "lead-finder", label: "Lead Finder" },
+  { key: "digital-products", label: "Digital Products" }, { key: "online-store", label: "Online Store" }, { key: "social-media", label: "Social Media" }, { key: "ai-audit", label: "AI Audit" }, { key: "lead-finder", label: "Lead Finder" },
   { key: "ai-ads", label: "AI Ads" }, { key: "analytics", label: "Analytics" }, { key: "tasks", label: "Tasks" },
   { key: "automation", label: "Automation" }, { key: "sales", label: "Record Sale and Sales Pipeline" }, { key: "settings", label: "Settings, payments and phone keys" },
   { key: "tool-library", label: "Tool Library (white-label client accounts)" },
   { key: "website-builder", label: "Website Builder" },
   { key: "logo-maker", label: "Logo Maker" },
+  { key: "thumbnail-generator", label: "Thumbnail Generator (YouTube thumbnails; AI copy and AI backgrounds use credits)" },
   { key: "seo-geo", label: "SEO, AEO & GEO Optimizer" },
   { key: "outreach", label: "Outreach (email and LinkedIn sequences)" },
+  { key: "ai-video", label: "AI Video Creation (shared Open-Higgsfield studio, uses the Company's provider keys)" },
+  { key: "ai-voice-assistant", label: "AI Voice Assistant (shared Dograh voice-agent platform)" },
+  { key: "short-video-reels", label: "Short Video Reels (long video to captioned vertical clips; uses server compute and credits)" },
 ] as const;
 export type ToolKey = (typeof TOOLS)[number]["key"];
 export const TOOL_KEYS: string[] = TOOLS.map((t) => t.key);
@@ -36,7 +40,9 @@ export interface AccessRecord {
 }
 interface Db { version: 1; presets: { trial: Preset; active: Preset }; records: Record<string, AccessRecord> }
 
-const allOn = (): Record<string, boolean> => Object.fromEntries(TOOL_KEYS.map((k) => [k, true]));
+/** Every tool is on, except those that spend the Company's own provider accounts: the admin switches those on for a reseller. */
+const OFF_BY_DEFAULT: readonly string[] = ["ai-video", "ai-voice-assistant", "short-video-reels"];
+const allOn = (): Record<string, boolean> => Object.fromEntries(TOOL_KEYS.map((k) => [k, !OFF_BY_DEFAULT.includes(k)]));
 /** The daily limits that used to live in code are the Trial preset's default quotas, so nothing changes for anyone. */
 export const DEFAULT_PRESETS = (): Db["presets"] => ({
   trial: { tools: allOn(), quotas: [{ tool: "lead-finder", limit: 100, period: "day" }, { tool: "ai-audit", limit: 10, period: "day" }, { tool: "ai-audit-deep", limit: 3, period: "day" }, { tool: "seo-geo-scan", limit: 10, period: "day" }, { tool: "seo-geo-scan-deep", limit: 3, period: "day" }, { tool: "seo-geo-fix", limit: 10, period: "day" }, { tool: "seo-geo-content", limit: 15, period: "day" }, { tool: "seo-geo-page", limit: 30, period: "day" }, { tool: "seo-geo-techcheck", limit: 30, period: "day" }, { tool: "seo-geo-keywords", limit: 20, period: "day" }, { tool: "client-portals", limit: 5, period: "total" }, { tool: "link-in-bio", limit: 3, period: "total" }, { tool: "online-store", limit: 1, period: "total" }], startingCredits: 100, mayTopUp: true },
@@ -122,16 +128,16 @@ export const listRecords = (): Record<string, AccessRecord> => load().records;
 
 const PAGE_TOOLS: [string, string][] = [
   ["/lead-magnets", "lead-magnets"], ["/pipeline", "pipeline"], ["/inbox", "inbox"], ["/contacts", "contacts"], ["/client-portals", "client-portals"],
-  ["/courses", "courses"], ["/webinars", "webinars"], ["/link-in-bio", "link-in-bio"], ["/calendar", "calendar"], ["/digital-products", "digital-products"], ["/online-store", "online-store"],
+  ["/courses", "courses"], ["/webinars", "webinars"], ["/link-in-bio", "link-in-bio"], ["/calendar", "calendar"], ["/digital-products", "digital-products"], ["/online-store", "online-store"], ["/social-media", "social-media"],
   ["/ai-audit", "ai-audit"], ["/lead-finder", "lead-finder"], ["/ai-ads", "ai-ads"], ["/analytics", "analytics"], ["/tasks", "tasks"],
-  ["/automation", "automation"], ["/record-sale", "sales"], ["/sales-pipeline", "sales"], ["/settings", "settings"], ["/website-builder", "website-builder"], ["/logo-maker", "logo-maker"], ["/seo-geo", "seo-geo"], ["/outreach", "outreach"],
+  ["/automation", "automation"], ["/record-sale", "sales"], ["/sales-pipeline", "sales"], ["/settings", "settings"], ["/website-builder", "website-builder"], ["/logo-maker", "logo-maker"], ["/thumbnail-generator", "thumbnail-generator"], ["/seo-geo", "seo-geo"], ["/outreach", "outreach"], ["/ai-video", "ai-video"], ["/ai-voice-assistant", "ai-voice-assistant"], ["/short-video-reels", "short-video-reels"],
 ];
 const API_TOOLS: [string, string][] = [
   ["/api/crm", "pipeline"], ["/api/client-portals", "client-portals"], ["/api/snapshots", "client-portals"], ["/api/courses", "courses"], ["/api/webinars", "webinars"],
-  ["/api/booking", "calendar"], ["/api/online-store", "online-store"], ["/api/link-in-bio", "link-in-bio"], ["/api/ai-audit", "ai-audit"], ["/api/lead-finder", "lead-finder"], ["/api/digital-products", "digital-products"],
+  ["/api/booking", "calendar"], ["/api/online-store", "online-store"], ["/api/social", "social-media"], ["/api/link-in-bio", "link-in-bio"], ["/api/ai-audit", "ai-audit"], ["/api/lead-finder", "lead-finder"], ["/api/digital-products", "digital-products"],
   ["/api/facebook", "ai-ads"], ["/api/google", "ai-ads"], ["/api/voice-keys", "settings"], ["/api/twilio", "settings"], ["/api/settings", "settings"],
   ["/api/sync/funnels", "lead-magnets"], ["/api/sync/builder-docs", "lead-magnets"], ["/api/sync/builder-installs", "lead-magnets"], ["/api/sync/magnet-slugs", "lead-magnets"],
-  ["/api/websites", "website-builder"], ["/api/logos", "logo-maker"], ["/api/seo-geo", "seo-geo"], ["/api/outreach", "outreach"], ["/api/sync/ai-ads", "ai-ads"], ["/api/sync/agency-logo", "settings"], ["/api/sync/agency-brand", "settings"],
+  ["/api/websites", "website-builder"], ["/api/logos", "logo-maker"], ["/api/thumbnails", "thumbnail-generator"], ["/api/seo-geo", "seo-geo"], ["/api/outreach", "outreach"], ["/api/ai-video", "ai-video"], ["/api/ai-voice", "ai-voice-assistant"], ["/api/short-reels", "short-video-reels"], ["/api/sync/ai-ads", "ai-ads"], ["/api/sync/agency-logo", "settings"], ["/api/sync/agency-brand", "settings"],
 ];
 const hit = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 /** The tool a console page or owner API path belongs to; null = always available (Apps, Account, Reselling, ...). */

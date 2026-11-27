@@ -48,6 +48,8 @@ export interface SubscriptionOrder {
   providerPaymentId: string;
   /** The buyer's UPI / bank reference for a manual payment. */
   reference?: string;
+  /** A screenshot of the payment, uploaded by the buyer with a UPI / bank payment: the admin looks at it before approving. */
+  proofUrl?: string;
   createdAt: number;
   paidAt?: number;
   /** When the subscription was actually activated. A paid order with no appliedAt is waiting for an admin to re-apply it. */
@@ -161,7 +163,7 @@ export function quoteSubscription(purpose: SubscriptionPurpose, subjectId: strin
         ok: true,
         purpose,
         subjectId,
-        label: offer.content.headline ? `${offer.name}: ${offer.content.headline}` : `Reseller Offer (${offer.name})`,
+        label: `Reseller Offer (${offer.name})`,
         amountMinor,
         currency: "INR",
         termMonths: Math.max(1, Math.round(offer.pricing.accessDays / 30)),
@@ -268,7 +270,29 @@ export async function createSubscriptionOrder(input: { purpose: SubscriptionPurp
 }
 
 /** Pay by UPI / bank transfer when no online gateway is set up (or the buyer prefers it): an admin checks the reference and marks it paid. */
-export function requestManualSubscription(input: { purpose: SubscriptionPurpose; subjectId: string; ws: string; reference: string; offerSlug?: string; now?: number }): { ok: true; order: SubscriptionOrder } | { ok: false; error: string; status: number } {
+/** A payment screenshot address from untrusted input: only an https address or one of our own upload paths is kept. */
+export const cleanProofUrl = (v: unknown): string => {
+  const s = typeof v === "string" ? v.trim().slice(0, 500) : "";
+  return /^(https:\/\/[^\s<>"']+|\/api\/[A-Za-z0-9._~%\/-]+)$/.test(s) ? s : "";
+};
+
+/** The caller's own orders for one offer, in any state (newest first). Another workspace's order never appears. */
+export const ownOfferOrders = (ws: string, slug: string): SubscriptionOrder[] => listOrders(1000).filter((o) => o.workspace === ws && o.offer?.slug === slug);
+
+/** After paying online, the buyer can add a screenshot of the payment to their own order for the admin to see. Only the order's owner, only a clean address. */
+export function attachProof(ws: string, orderId: string, proofUrl: unknown): { ok: true; order: SubscriptionOrder } | { ok: false; error: string; status: number } {
+  const url = cleanProofUrl(proofUrl);
+  if (!url) return { ok: false, error: "That screenshot could not be used. Upload the picture again.", status: 400 };
+  return mutate((db) => {
+    const o = db.orders[orderId];
+    if (!o || o.workspace !== ws || !o.offer) return { ok: false as const, error: "That payment was not found on your account.", status: 404 };
+    if (o.status === "cancelled") return { ok: false as const, error: "That payment was cancelled.", status: 409 };
+    o.proofUrl = url;
+    return { ok: true as const, order: o };
+  });
+}
+
+export function requestManualSubscription(input: { purpose: SubscriptionPurpose; subjectId: string; ws: string; reference: string; proofUrl?: string; offerSlug?: string; now?: number }): { ok: true; order: SubscriptionOrder } | { ok: false; error: string; status: number } {
   const now = input.now ?? Date.now();
   const q = quoteSubscription(input.purpose, input.subjectId, input.ws, now, input.offerSlug);
   if (!q.ok) return q;
@@ -296,6 +320,7 @@ export function requestManualSubscription(input: { purpose: SubscriptionPurpose;
       providerOrderId: "",
       providerPaymentId: "",
       reference: ref,
+      ...(cleanProofUrl(input.proofUrl) ? { proofUrl: cleanProofUrl(input.proofUrl) } : {}),
       createdAt: now,
       ...(q.offer ? { offer: q.offer, applied: { access: false, credits: false } } : {}),
     };

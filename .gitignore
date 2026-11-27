@@ -2,6 +2,8 @@
 
 # dependencies
 /node_modules
+# Open-Higgsfield (AI Video Creation) is its own project, cloned next to this one: its own git history, node_modules and keys.
+/open-higgsfield/
 /.pnp
 .pnp.*
 .yarn/*

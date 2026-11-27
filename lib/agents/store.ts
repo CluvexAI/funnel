@@ -95,7 +95,7 @@ export function defaultConnectorTypes(slug: string, cls: AgentClass): ConnectorT
   // The services each agent's code really calls (see lib/agents/wiring.ts for its files).
   const extra: Record<string, ConnectorType[]> = {
     "ai-content-agent": ["openai", "fal"], "content-studio-video-ai": ["openai", "gemini"], "ai-ads-create-ad": ["facebook", "google"], "ai-ads-promote": [],
-    "ai-audit-agent": ["llm", "maps", "seo"], "business-profile-inference": ["maps", "search"],
+    "social-viral-strategist": ["anthropic", "search"], "website-builder-agent": ["anthropic"], "viral-reel-agent": ["anthropic"], "ai-audit-agent": ["llm", "maps", "seo"], "business-profile-inference": ["maps", "search"],
   };
   if (slug === "outreach-search-lmstudio") return ["lmstudio"]; // a local model: it does not call Claude
   return ["anthropic", ...(extra[slug] ?? [])];

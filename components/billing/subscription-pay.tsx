@@ -41,6 +41,7 @@ export function SubscriptionPay({
   hideIfUnavailable,
   offerSlug,
   buttonLabel,
+  buttonStyle,
   style,
   hideHeader,
 }: {
@@ -52,6 +53,8 @@ export function SubscriptionPay({
   hideIfUnavailable?: boolean;
   offerSlug?: string;
   buttonLabel?: string;
+  /** Style of the first (main) payment button, for a page that has its own look. */
+  buttonStyle?: React.CSSProperties;
   style?: React.CSSProperties;
   hideHeader?: boolean;
 }) {
@@ -155,7 +158,7 @@ export function SubscriptionPay({
       {error ? <div role="alert" style={{ color: "var(--red-400)", fontSize: "0.82rem" }}>⚠ {error}</div> : null}
       {quote && quote.gateways.length > 0 ? (
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-          {quote.gateways.map((g, i) => <button key={g.id} className={i === 0 ? "btn-primary" : "btn-secondary"} disabled={busy} onClick={() => void start(g.id)}>{busy ? "Please wait…" : buttonLabel ?? `Pay ${inr(quote.amountMinor)} · ${g.label}`}</button>)}
+          {quote.gateways.map((g, i) => <button key={g.id} className={i === 0 ? "btn-primary" : "btn-secondary"} style={i === 0 ? buttonStyle : undefined} disabled={busy} onClick={() => void start(g.id)}>{busy ? "Please wait…" : buttonLabel ?? `Pay ${inr(quote.amountMinor)} · ${g.label}`}</button>)}
         </div>
       ) : quote && !quote.manual ? <p style={{ fontSize: "0.82rem", color: "var(--text-muted)", margin: 0 }}>Online payment isn&apos;t set up yet. Ask your admin.</p> : null}
       {quote?.manual ? (

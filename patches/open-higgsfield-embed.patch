@@ -1,0 +1,712 @@
+diff --git a/next.config.ts b/next.config.ts
+index a79be6b..41c645b 100644
+--- a/next.config.ts
++++ b/next.config.ts
+@@ -5,8 +5,10 @@ import { withWorkflow } from "workflow/next";
+ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
+ 
+ const nextConfig: NextConfig = {
++  // Cluvex serves the studio under /ai-video/studio (see src/lib/base-path.ts).
++  basePath: process.env.NEXT_PUBLIC_STUDIO_BASE_PATH || undefined,
+   distDir: process.env.E2E_TEST_SERVER === "1" && process.env.E2E_PRODUCTION !== "1" ? ".next-e2e" : ".next",
+-  output: process.env.VERCEL ? undefined : "standalone",
++  output: process.env.VERCEL || process.env.NEXT_PUBLIC_STUDIO_BASE_PATH ? undefined : "standalone", // under Cluvex it runs with `next start`
+   agentRules: false,
+   serverExternalPackages: ["formidable", "sharp"],
+ };
+diff --git a/src/app/[locale]/layout.tsx b/src/app/[locale]/layout.tsx
+index 81425c0..56553d9 100644
+--- a/src/app/[locale]/layout.tsx
++++ b/src/app/[locale]/layout.tsx
+@@ -40,7 +40,6 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
+             images: [{ url: "/og-image.png", width: 1200, height: 630, alt: t("imageAlt") }],
+         },
+         twitter: { card: "summary_large_image", title: t("title"), description: t("socialDescription"), images: ["/og-image.png"] },
+-        icons: { icon: "/icon.svg" },
+     };
+ }
+ 
+diff --git a/src/app/globals.css b/src/app/globals.css
+index 0032636..dc7b321 100644
+--- a/src/app/globals.css
++++ b/src/app/globals.css
+@@ -39,8 +39,8 @@
+   --color-popover: var(--popover);
+   --color-card-foreground: var(--card-foreground);
+   --color-card: var(--card);
+-  --color-lime: #d5ff47;
+-  --color-lime-2: #bcf122;
++  --color-lime: var(--primary);
++  --color-lime-2: color-mix(in srgb, var(--primary) 82%, black);
+   --radius-sm: calc(var(--radius) * 0.6);
+   --radius-md: calc(var(--radius) * 0.8);
+   --radius-lg: var(--radius);
+@@ -60,6 +60,7 @@
+   --popover: rgba(18, 18, 18, .97);
+   --popover-foreground: #f4f7fb;
+   --primary: #d5ff47;
++  --primary-rgb: 213 255 71;
+   --primary-foreground: #0b1118;
+   --secondary: rgba(255, 255, 255, .05);
+   --secondary-foreground: rgba(244, 247, 251, .72);
+@@ -70,8 +71,8 @@
+   --destructive: #ff8080;
+   --border: rgba(255, 255, 255, .08);
+   --input: rgba(255, 255, 255, .08);
+-  --ring: rgba(213, 255, 71, .4);
+-  --chart-1: #d5ff47;
++  --ring: rgb(var(--primary-rgb)/.4);
++  --chart-1: var(--primary);
+   --chart-2: #8ef4c5;
+   --chart-3: #ffd56a;
+   --chart-4: #ff8080;
+@@ -79,12 +80,12 @@
+   --radius: 0.875rem;
+   --sidebar: #111111;
+   --sidebar-foreground: #f4f7fb;
+-  --sidebar-primary: #d5ff47;
++  --sidebar-primary: var(--primary);
+   --sidebar-primary-foreground: #0b1118;
+   --sidebar-accent: rgba(255, 255, 255, .07);
+   --sidebar-accent-foreground: #f4f7fb;
+   --sidebar-border: rgba(255, 255, 255, .08);
+-  --sidebar-ring: rgba(213, 255, 71, .4);
++  --sidebar-ring: rgb(var(--primary-rgb)/.4);
+ }
+ 
+ @layer base {
+@@ -97,7 +98,7 @@
+     font-family: var(--font-manrope), sans-serif;
+     background:
+       radial-gradient(circle at top left, rgba(255, 255, 255, .06), transparent 24%),
+-      radial-gradient(circle at 88% 78%, rgba(213, 255, 71, .08), transparent 18%),
++      radial-gradient(circle at 88% 78%, rgb(var(--primary-rgb)/.08), transparent 18%),
+       radial-gradient(circle at 82% 22%, rgba(255, 255, 255, .04), transparent 16%),
+       linear-gradient(180deg, #040404 0%, #090909 34%, #060606 100%);
+     overflow: hidden;
+diff --git a/src/components/layout/WorkspaceShell.tsx b/src/components/layout/WorkspaceShell.tsx
+index 883826d..c70d81e 100644
+--- a/src/components/layout/WorkspaceShell.tsx
++++ b/src/components/layout/WorkspaceShell.tsx
+@@ -1,7 +1,6 @@
+ "use client";
+ 
+ import { Check, Cloud, Image as ImageIcon, Languages } from "lucide-react";
+-import Image from "next/image";
+ import Link from "next/link";
+ import { usePathname, useSearchParams } from "next/navigation";
+ import { useLocale, useTranslations } from "next-intl";
+@@ -33,10 +32,6 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
+             <a href="#workspace-content" className="sr-only z-[100] rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground focus:not-sr-only focus:absolute focus:left-3 focus:top-3">{t("skip")}</a>
+             <header ref={header} data-workspace-header className="relative shrink-0 border-b border-white/[.06] bg-[#0b0c0d]">
+                 <div className="flex h-12 items-center gap-1.5 px-2 sm:gap-3 sm:px-4">
+-                    <Link href={`/${locale}`} aria-label={t("home")} className="flex shrink-0 items-center gap-2 rounded-lg">
+-                        <Image src="/icon.svg" width={28} height={28} alt="" className="size-7" priority />
+-                        <span className="hidden text-sm font-semibold tracking-tight text-white xl:block">Open<span className="text-primary">Higgsfield</span></span>
+-                    </Link>
+                     <nav aria-label={t("navigation")} className="flex shrink-0 gap-0.5 rounded-xl bg-white/[.04] p-0.5">
+                         {destinations.map(({ label, href, icon: Icon, active }) => <Link key={href} href={href} aria-current={active ? "page" : undefined} title={label} className={`flex h-8 min-w-9 items-center justify-center gap-1.5 rounded-[10px] px-2 text-xs font-semibold transition-colors sm:px-3 ${active ? "bg-white/[.1] text-white" : "text-muted-foreground hover:bg-white/[.05] hover:text-white"}`}>
+                             <Icon aria-hidden="true" className={`size-4 ${active ? "text-primary" : ""}`} /><span className="sr-only sm:not-sr-only">{label}</span>
+diff --git a/src/features/catalog/hooks/useRuntimeModels.ts b/src/features/catalog/hooks/useRuntimeModels.ts
+index fa6019b..cba86d1 100644
+--- a/src/features/catalog/hooks/useRuntimeModels.ts
++++ b/src/features/catalog/hooks/useRuntimeModels.ts
+@@ -4,9 +4,10 @@ import useSWR from "swr";
+ import { useMemo } from "react";
+ import type { ImageModelCapability } from "@/models/capabilities/types";
+ import type { ModelCapabilities } from "@/models/capabilities/types";
++import { withBase } from "@/lib/base-path";
+ 
+ const fetcher = async (url: string) => {
+-    const response = await fetch(url, { cache: "no-store" });
++    const response = await fetch(withBase(url), { cache: "no-store" });
+     if (!response.ok) throw new Error("ERR_MODEL_CATALOG_UNAVAILABLE");
+     return response.json() as Promise<{ models: ModelCapabilities[] | Record<string, ModelCapabilities>; model_list?: ModelCapabilities[]; groups: string[] }>;
+ };
+diff --git a/src/features/providers/components/ProviderMark.tsx b/src/features/providers/components/ProviderMark.tsx
+index 9d39191..adb0180 100644
+--- a/src/features/providers/components/ProviderMark.tsx
++++ b/src/features/providers/components/ProviderMark.tsx
+@@ -1,4 +1,5 @@
+ import Image from "next/image";
++import { withBase } from "@/lib/base-path";
+ import { isProviderId } from "@/providers/definitions";
+ import type { ProviderId } from "@/providers/types";
+ 
+@@ -13,5 +14,5 @@ const providerLogos = {
+ 
+ export function ProviderMark({ id, large = false }: { id: string; large?: boolean }) {
+     if (!isProviderId(id)) return null;
+-    return <Image src={providerLogos[id]} alt="" aria-hidden="true" width={64} height={64} unoptimized className={`shrink-0 object-contain ${large ? "size-16" : "size-11"}`} />;
++    return <Image src={withBase(providerLogos[id])} alt="" aria-hidden="true" width={64} height={64} unoptimized className={`shrink-0 object-contain ${large ? "size-16" : "size-11"}`} />;
+ }
+diff --git a/src/features/providers/lib/api.ts b/src/features/providers/lib/api.ts
+index 18c653b..b1f53c0 100644
+--- a/src/features/providers/lib/api.ts
++++ b/src/features/providers/lib/api.ts
+@@ -1,10 +1,12 @@
++import { withBase } from "@/lib/base-path";
++
+ export function providerErrorMessage(error: unknown, t: { (key: string): string; has: (key: string) => boolean }, fallback = "saveError"): string {
+     const key = error instanceof Error ? `errors.${error.message}` : "";
+     return key && t.has(key) ? t(key) : t(fallback);
+ }
+ 
+ export async function configRequest<T>(url: string, method = "GET", body?: unknown): Promise<T> {
+-    const response = await fetch(url, {
++    const response = await fetch(withBase(url), {
+         method, cache: "no-store",
+         ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+     });
+diff --git a/src/features/studio/components/ReferencePreview.tsx b/src/features/studio/components/ReferencePreview.tsx
+index 06012bd..f525d37 100644
+--- a/src/features/studio/components/ReferencePreview.tsx
++++ b/src/features/studio/components/ReferencePreview.tsx
+@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
+ import { ImageOff, Paperclip } from "lucide-react";
+ import { useTranslations } from "next-intl";
+ import { Lightbox } from "@/features/tasks/components/Lightbox";
++import { withBase } from "@/lib/base-path";
+ 
+ export function ReferencePreview(props: { file?: File; url?: string; kind?: string; className?: string }) {
+     return <ReferenceImage key={props.url ?? `${props.file?.name}-${props.file?.lastModified}`} {...props} />;
+@@ -29,7 +30,7 @@ function ReferenceImage({ file, url, kind = "image", className = "size-[50px]" }
+             className={`${className} relative grid shrink-0 cursor-zoom-in place-items-center overflow-hidden rounded-lg border border-white/15 bg-white/5 hover:border-primary/60`}>
+             {failed ? <ImageOff aria-label={t("previewUnavailable")} className="size-5 text-muted-foreground" />
+                 // eslint-disable-next-line @next/next/no-img-element
+-                : <img ref={image} src={url} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="h-full w-full object-cover" />}
++                : <img ref={image} src={url ? withBase(url) : undefined} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="h-full w-full object-cover" />}
+         </button>
+         {preview && <Lightbox items={[{ url: preview, downloadUrl: preview, model: t("referencePreview"), prompt: file?.name ?? url, mediaType: "image" }]} index={0} onClose={() => setPreview(null)} onNext={() => {}} onPrev={() => {}} returnFocus={opener} />}
+     </>;
+diff --git a/src/features/studio/components/StudioEmpty.tsx b/src/features/studio/components/StudioEmpty.tsx
+index d260552..251921e 100644
+--- a/src/features/studio/components/StudioEmpty.tsx
++++ b/src/features/studio/components/StudioEmpty.tsx
+@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
+ import { ArrowRight, Camera, Clapperboard, PenTool } from "lucide-react";
+ import { useRuntimeModels } from "@/features/catalog/hooks/useRuntimeModels";
+ import { buttonVariants } from "@/components/ui/button";
++import { withBase } from "@/lib/base-path";
+ 
+ export function StudioEmpty({ mode, onIdea, supportsPrompt }: { supportsPrompt: boolean; mode: "image" | "video"; onIdea: (prompt: string) => void }) {
+     const t = useTranslations("studioEmpty");
+@@ -14,22 +15,22 @@ export function StudioEmpty({ mode, onIdea, supportsPrompt }: { supportsPrompt:
+     const catalog = useRuntimeModels(mode);
+     const ready = catalog.models.length > 0;
+     const { data: providerStatus } = useSWR(!catalog.isLoading && !catalog.error && !ready ? "/api/providers" : null, async (url: string) => {
+-        const response = await fetch(url, { cache: "no-store" });
++        const response = await fetch(withBase(url), { cache: "no-store" });
+         if (!response.ok) throw new Error("ERR_PROVIDER_CONFIG_UNAVAILABLE");
+         return response.json() as Promise<{ connectedProviderIds?: string[] }>;
+     });
+     const hasConnection = Boolean(providerStatus?.connectedProviderIds?.length);
+     return <div className="relative flex min-h-full items-center justify-center overflow-hidden px-5 py-8 sm:py-12">
+-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_40%,rgba(213,255,71,0.045),transparent_65%)]" />
++        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_40%,rgb(var(--primary-rgb)/0.045),transparent_65%)]" />
+         <div className="relative w-full max-w-xl text-center">
+             <svg aria-hidden="true" viewBox="0 0 220 140" fill="none" className="mx-auto mb-6 hidden h-28 w-44 sm:block">
+-                <defs><linearGradient id="creative-frame" x1="45" y1="12" x2="186" y2="132" gradientUnits="userSpaceOnUse"><stop stopColor="#d5ff47" stopOpacity=".8" /><stop offset="1" stopColor="#d5ff47" stopOpacity=".05" /></linearGradient></defs>
+-                <rect x="23" y="28" width="100" height="90" rx="16" transform="rotate(-12 23 28)" fill="#11150e" stroke="#d5ff47" strokeOpacity=".15" />
+-                <rect x="106" y="12" width="96" height="104" rx="16" transform="rotate(12 106 12)" fill="#151914" stroke="#d5ff47" strokeOpacity=".2" />
++                <defs><linearGradient id="creative-frame" x1="45" y1="12" x2="186" y2="132" gradientUnits="userSpaceOnUse"><stop stopColor="var(--primary)" stopOpacity=".8" /><stop offset="1" stopColor="var(--primary)" stopOpacity=".05" /></linearGradient></defs>
++                <rect x="23" y="28" width="100" height="90" rx="16" transform="rotate(-12 23 28)" fill="#11150e" stroke="var(--primary)" strokeOpacity=".15" />
++                <rect x="106" y="12" width="96" height="104" rx="16" transform="rotate(12 106 12)" fill="#151914" stroke="var(--primary)" strokeOpacity=".2" />
+                 <rect x="63" y="19" width="100" height="106" rx="17" fill="#151914" stroke="url(#creative-frame)" />
+-                <path d="m77 105 23-28a7 7 0 0 1 11 0l12 15 12-14a7 7 0 0 1 11 0l5 6" stroke="#d5ff47" strokeOpacity=".65" strokeWidth="2" strokeLinecap="round" />
+-                <circle cx="132" cy="49" r="9" fill="#d5ff47" fillOpacity=".8" />
+-                <path d="m185 111 3-8 3 8 8 3-8 3-3 8-3-8-8-3 8-3Z" fill="#d5ff47" />
++                <path d="m77 105 23-28a7 7 0 0 1 11 0l12 15 12-14a7 7 0 0 1 11 0l5 6" stroke="var(--primary)" strokeOpacity=".65" strokeWidth="2" strokeLinecap="round" />
++                <circle cx="132" cy="49" r="9" fill="var(--primary)" fillOpacity=".8" />
++                <path d="m185 111 3-8 3 8 8 3-8 3-3 8-3-8-8-3 8-3Z" fill="var(--primary)" />
+             </svg>
+             <p className="mb-3 text-[10px] font-semibold tracking-[.2em] text-primary/85">{t("eyebrow")}</p>
+             <h1 className="font-display text-2xl leading-tight tracking-tight sm:text-4xl">{t(ready ? !supportsPrompt ? "referenceTitle" : mode === "image" ? "imageTitle" : "videoTitle" : hasConnection ? "noModelsTitle" : "connectTitle")}</h1>
+diff --git a/src/features/studio/components/command-bar/AspectRatioPill.tsx b/src/features/studio/components/command-bar/AspectRatioPill.tsx
+index 3a7777d..f2ebb30 100644
+--- a/src/features/studio/components/command-bar/AspectRatioPill.tsx
++++ b/src/features/studio/components/command-bar/AspectRatioPill.tsx
+@@ -88,8 +88,8 @@ export function AspectRatioPill({ ratios, value, onChange, customFields, fieldVa
+                 onClick={() => { onChange(val); setOpen(false); }}
+                 className="flex items-center gap-2 rounded-[10px] min-h-10 px-2 py-2 text-xs transition-colors cursor-pointer w-full"
+                 style={{
+-                    background: selected ? "rgba(213,255,71,.1)" : "transparent",
+-                    color: selected ? "#d5ff47" : "#f4f7fb",
++                    background: selected ? "rgb(var(--primary-rgb)/.1)" : "transparent",
++                    color: selected ? "var(--primary)" : "#f4f7fb",
+                     fontWeight: selected ? 700 : 500,
+                 }}
+                 onMouseEnter={(e) => { if (!selected) e.currentTarget.style.background = "rgba(255,255,255,.06)"; }}
+@@ -97,7 +97,7 @@ export function AspectRatioPill({ ratios, value, onChange, customFields, fieldVa
+             >
+                 <AspectRatioIcon ratio={val} />
+                 <span className="flex-1 text-left">{label}</span>
+-                {selected && <Check className="h-3 w-3 shrink-0" style={{ color: "#d5ff47" }} />}
++                {selected && <Check className="h-3 w-3 shrink-0" style={{ color: "var(--primary)" }} />}
+             </button>
+         );
+     }
+@@ -111,8 +111,8 @@ export function AspectRatioPill({ ratios, value, onChange, customFields, fieldVa
+                 onClick={() => { onChange(val); if (!keepOpen) setOpen(false); }}
+                 className="flex items-center gap-2 w-full rounded-[10px] min-h-10 px-2 py-2 text-xs transition-colors cursor-pointer"
+                 style={{
+-                    background: selected ? "rgba(213,255,71,.1)" : "transparent",
+-                    color: selected ? "#d5ff47" : "#f4f7fb",
++                    background: selected ? "rgb(var(--primary-rgb)/.1)" : "transparent",
++                    color: selected ? "var(--primary)" : "#f4f7fb",
+                     fontWeight: selected ? 700 : 500,
+                 }}
+                 onMouseEnter={(e) => { if (!selected) e.currentTarget.style.background = "rgba(255,255,255,.06)"; }}
+@@ -120,7 +120,7 @@ export function AspectRatioPill({ ratios, value, onChange, customFields, fieldVa
+             >
+                 <Icon className="h-4 w-4 shrink-0" />
+                 <span className="flex-1 text-left">{label}</span>
+-                {selected && <Check className="h-3 w-3 shrink-0" style={{ color: "#d5ff47" }} />}
++                {selected && <Check className="h-3 w-3 shrink-0" style={{ color: "var(--primary)" }} />}
+             </button>
+         );
+     }
+diff --git a/src/features/studio/components/command-bar/CommandBar.tsx b/src/features/studio/components/command-bar/CommandBar.tsx
+index 1b7bd99..28d7370 100644
+--- a/src/features/studio/components/command-bar/CommandBar.tsx
++++ b/src/features/studio/components/command-bar/CommandBar.tsx
+@@ -547,7 +547,7 @@ export function CommandBar({ mode, onModeChange, suggestion, incoming, onPromptS
+                     className="min-w-0 rounded-[24px] border border-white/15 flex flex-col items-stretch gap-3 sm:flex-row"
+                     style={{
+                         backdropFilter: "blur(26px)",
+-                        background: "radial-gradient(circle at 92% 82%, rgba(213,255,71,.07), transparent 18%), linear-gradient(90deg, rgba(12,12,12,.96), rgba(20,20,20,.92) 52%, rgba(24,24,24,.88))",
++                        background: "radial-gradient(circle at 92% 82%, rgb(var(--primary-rgb)/.07), transparent 18%), linear-gradient(90deg, rgba(12,12,12,.96), rgba(20,20,20,.92) 52%, rgba(24,24,24,.88))",
+                         boxShadow: "0 28px 80px rgba(0,0,0,.42)",
+                         padding: "12px",
+                     }}
+@@ -621,7 +621,7 @@ export function CommandBar({ mode, onModeChange, suggestion, incoming, onPromptS
+                                 {isDragOverlayVisible && hasDropTargets ? (
+                                     <div
+                                         className="rounded-[14px] border border-dashed p-2.5"
+-                                        style={{ borderColor: "rgba(213,255,71,.44)", background: "rgba(213,255,71,.06)" }}
++                                        style={{ borderColor: "rgb(var(--primary-rgb)/.44)", background: "rgb(var(--primary-rgb)/.06)" }}
+                                         onDragOver={(e) => {
+                                             e.preventDefault();
+                                             e.stopPropagation();
+@@ -632,7 +632,7 @@ export function CommandBar({ mode, onModeChange, suggestion, incoming, onPromptS
+                                     >
+                                         {dropTargets.length === 1 ? (
+                                             <div className="px-2 py-3 text-center">
+-                                                <p className="text-[11px] font-bold uppercase tracking-[.08em]" style={{ color: "rgba(213,255,71,.92)" }}>
++                                                <p className="text-[11px] font-bold uppercase tracking-[.08em]" style={{ color: "rgb(var(--primary-rgb)/.92)" }}>
+                                                     {tCommand("dropSingleTitle", { field: slotLabel(dropTargets[0].roleIds[0], dropTargets[0].label) })}
+                                                 </p>
+                                                 <p className="mt-1 text-[12px]" style={{ color: "rgba(244,247,251,.72)" }}>
+@@ -646,8 +646,8 @@ export function CommandBar({ mode, onModeChange, suggestion, incoming, onPromptS
+                                                         key={target.id}
+                                                         className="rounded-[10px] border px-2.5 py-2 transition-colors"
+                                                         style={{
+-                                                            borderColor: activeDropTargetId === target.id ? "rgba(213,255,71,.64)" : "rgba(255,255,255,.16)",
+-                                                            background: activeDropTargetId === target.id ? "rgba(213,255,71,.14)" : "rgba(255,255,255,.04)",
++                                                            borderColor: activeDropTargetId === target.id ? "rgb(var(--primary-rgb)/.64)" : "rgba(255,255,255,.16)",
++                                                            background: activeDropTargetId === target.id ? "rgb(var(--primary-rgb)/.14)" : "rgba(255,255,255,.04)",
+                                                         }}
+                                                         onDragEnter={(e) => {
+                                                             e.preventDefault();
+@@ -812,7 +812,7 @@ export function CommandBar({ mode, onModeChange, suggestion, incoming, onPromptS
+                         disabled={modelUnavailable}
+                         className="flex w-full min-h-11 shrink-0 items-center justify-center gap-[.3em] self-center border-none rounded-[18px] font-bold cursor-pointer active:scale-95 transition-transform disabled:opacity-60 disabled:cursor-not-allowed sm:w-[146px] sm:min-h-[88px] sm:flex-col sm:gap-0 sm:rounded-[22px]"
+                         style={{
+-                            background: "linear-gradient(180deg, #d5ff47, #bcf122)",
++                            background: "linear-gradient(180deg, var(--primary), color-mix(in srgb, var(--primary) 82%, black))",
+                             color: "#0b1118",
+                             fontFamily: "var(--font-space-grotesk), sans-serif",
+                             fontSize: 18,
+diff --git a/src/features/studio/components/command-bar/DurationPill.tsx b/src/features/studio/components/command-bar/DurationPill.tsx
+index 4793b5d..43004d9 100644
+--- a/src/features/studio/components/command-bar/DurationPill.tsx
++++ b/src/features/studio/components/command-bar/DurationPill.tsx
+@@ -40,7 +40,7 @@ export function DurationPill({ durations, value, onChange }: DurationPillProps)
+                         onClick={() => { onChange(d); setOpen(false); }}
+                         className="rounded-[10px] min-h-10 px-3 py-2 text-xs font-bold transition-colors cursor-pointer"
+                         style={{
+-                            background: value === d ? "#d5ff47" : "rgba(255,255,255,.06)",
++                            background: value === d ? "var(--primary)" : "rgba(255,255,255,.06)",
+                             color: value === d ? "#0b1118" : "#f4f7fb",
+                         }}
+                     >
+diff --git a/src/features/studio/components/command-bar/ResolutionPill.tsx b/src/features/studio/components/command-bar/ResolutionPill.tsx
+index 6f89050..e15f314 100644
+--- a/src/features/studio/components/command-bar/ResolutionPill.tsx
++++ b/src/features/studio/components/command-bar/ResolutionPill.tsx
+@@ -50,8 +50,8 @@ export function ResolutionPill({ resolutions, value, onChange }: ResolutionPillP
+                             onClick={() => { onChange(res.id); setOpen(false); }}
+                             className="w-full flex items-center gap-2.5 rounded-[10px] min-h-10 px-2.5 py-2 text-xs transition-colors cursor-pointer"
+                             style={{
+-                                background: selected ? "rgba(213,255,71,.1)" : "transparent",
+-                                color: selected ? "#d5ff47" : "#f4f7fb",
++                                background: selected ? "rgb(var(--primary-rgb)/.1)" : "transparent",
++                                color: selected ? "var(--primary)" : "#f4f7fb",
+                                 fontWeight: selected ? 700 : 500,
+                             }}
+                             onMouseEnter={(e) => { if (!selected) e.currentTarget.style.background = "rgba(255,255,255,.06)"; }}
+@@ -59,7 +59,7 @@ export function ResolutionPill({ resolutions, value, onChange }: ResolutionPillP
+                         >
+                             {(() => { const Icon = RESOLUTION_ICONS[res.id] ?? Diamond; return <Icon className="h-3.5 w-3.5 shrink-0" />; })()}
+                             <span>{res.id}</span>
+-                            {selected && <Check className="h-3.5 w-3.5 ml-auto" style={{ color: "#d5ff47" }} />}
++                            {selected && <Check className="h-3.5 w-3.5 ml-auto" style={{ color: "var(--primary)" }} />}
+                         </button>
+                     );
+                 })}
+diff --git a/src/features/studio/components/command-bar/TogglePill.tsx b/src/features/studio/components/command-bar/TogglePill.tsx
+index ec63a45..937dce5 100644
+--- a/src/features/studio/components/command-bar/TogglePill.tsx
++++ b/src/features/studio/components/command-bar/TogglePill.tsx
+@@ -32,7 +32,7 @@ export function TogglePill({ label, icon, value, onChange }: TogglePillProps) {
+                     width: 30,
+                     height: 18,
+                     padding: "0 3px",
+-                    background: value ? "#d5ff47" : "rgba(255,255,255,.14)",
++                    background: value ? "var(--primary)" : "rgba(255,255,255,.14)",
+                 }}
+             >
+                 <span
+diff --git a/src/features/studio/lib/background-submissions.ts b/src/features/studio/lib/background-submissions.ts
+index 7e16e6a..be7553d 100644
+--- a/src/features/studio/lib/background-submissions.ts
++++ b/src/features/studio/lib/background-submissions.ts
+@@ -2,6 +2,7 @@
+ 
+ import { useSyncExternalStore } from "react";
+ import { parseSubmissionResponse, unknownSubmission, type SubmissionOutcome } from "./client-submission";
++import { withBase } from "@/lib/base-path";
+ 
+ export interface BackgroundSubmission {
+     id: string;
+@@ -28,7 +29,7 @@ export function submitInBackground(input: Omit<BackgroundSubmission, "id" | "cre
+     void (async () => {
+         let outcome: SubmissionOutcome;
+         try {
+-            const response = await fetch(input.mode === "video" ? "/api/generate" : "/api/generate-image", { method: "POST", body });
++            const response = await fetch(withBase(input.mode === "video" ? "/api/generate" : "/api/generate-image"), { method: "POST", body });
+             outcome = await parseSubmissionResponse(response);
+         } catch { outcome = unknownSubmission(); }
+         emit(snapshot.map(item => item.id === id ? { ...item, outcome } : item));
+diff --git a/src/features/tasks/components/ResultsGrid.tsx b/src/features/tasks/components/ResultsGrid.tsx
+index 0a67e55..085bad7 100644
+--- a/src/features/tasks/components/ResultsGrid.tsx
++++ b/src/features/tasks/components/ResultsGrid.tsx
+@@ -22,6 +22,7 @@ import { useBackgroundSubmissions, dismissSubmission, type BackgroundSubmission
+ import { writeImageTransfer } from "@/features/studio/lib/media-transfer";
+ import { GALLERY_DRAG_TYPE, galleryIndices, galleryKey, galleryRank, moveGalleryItem, type GalleryReference } from "@/lib/gallery";
+ import { attachmentUrl } from "@/lib/download-url";
++import { withBase } from "@/lib/base-path";
+ 
+ export type ImageTarget = "reference" | "start" | "end";
+ interface GalleryItem extends GalleryReference { task: AnyTask; model: string; preview?: PreviewItem }
+@@ -42,15 +43,15 @@ function taskItems(task: AnyTask, model: string): GalleryItem[] {
+     const urls = task.media_type === "video" ? task.video_urls ?? task.result_urls ?? [] : task.result_urls ?? [];
+     const completed = (task.status ?? task.freepik_status) === "COMPLETED";
+     return galleryIndices(task).map(index => ({ taskId: task.task_id, index, task, model, preview: completed && index !== null ? {
+-        url: task.has_download ? `/api/download/${encodeURIComponent(task.task_id)}?index=${index}&inline=1` : urls[index],
+-        downloadUrl: attachmentUrl(`/api/download/${encodeURIComponent(task.task_id)}?index=${index}`),
++        url: withBase(task.has_download ? `/api/download/${encodeURIComponent(task.task_id)}?index=${index}&inline=1` : urls[index]),
++        downloadUrl: withBase(attachmentUrl(`/api/download/${encodeURIComponent(task.task_id)}?index=${index}`)),
+         model, prompt: task.prompt, mediaType: task.media_type,
+     } : undefined }));
+ }
+ 
+ /** Applies a gallery change on the server and returns the rank base the server used for a new order. */
+ async function galleryMutation(mediaType: "image" | "video", action: "delete" | "reorder", items: GalleryReference[]): Promise<number> {
+-    const response = await fetch("/api/gallery", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, mediaType, items }) });
++    const response = await fetch(withBase("/api/gallery"), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, mediaType, items }) });
+     const result = await response.json().catch(() => null);
+     if (!response.ok || result?.ok !== true) throw new Error(typeof result?.error === "string" ? result.error : "ERR_GENERIC");
+     return typeof result.rankBase === "number" && Number.isFinite(result.rankBase) ? result.rankBase : Date.now();
+diff --git a/src/features/tasks/hooks/useTaskHistory.ts b/src/features/tasks/hooks/useTaskHistory.ts
+index 9fbdb0b..5d97860 100644
+--- a/src/features/tasks/hooks/useTaskHistory.ts
++++ b/src/features/tasks/hooks/useTaskHistory.ts
+@@ -5,6 +5,7 @@ import useSWRInfinite, { unstable_serialize } from "swr/infinite";
+ import { mutate as globalMutate } from "swr";
+ import type { AnyTask } from "@/types";
+ import { galleryIndices, type GalleryReference } from "@/lib/gallery";
++import { withBase } from "@/lib/base-path";
+ 
+ export interface HistoryPage<T extends AnyTask = AnyTask> { tasks: T[]; nextCursor: string | null }
+ 
+@@ -19,7 +20,7 @@ export const imageHistoryKey = createHistoryKey("/api/image-tasks");
+ export const videoHistoryKey = createHistoryKey("/api/tasks");
+ 
+ export async function fetchHistoryPage<T extends AnyTask>(url: string): Promise<HistoryPage<T>> {
+-    const response = await fetch(url);
++    const response = await fetch(withBase(url));
+     if (!response.ok) throw new Error("ERR_HISTORY_UNAVAILABLE");
+     const value = await response.json();
+     const page = Array.isArray(value) ? { tasks: value, nextCursor: null } : value;
+diff --git a/src/i18n/metadata.ts b/src/i18n/metadata.ts
+index cd30d0e..c8cd8c9 100644
+--- a/src/i18n/metadata.ts
++++ b/src/i18n/metadata.ts
+@@ -6,6 +6,5 @@ export function localizedManifest(locale: AppLocale, t: (key: string) => string)
+         id: "/", name: t("appName"), short_name: "Open-Higgsfield", description: t("description"),
+         lang: locale, start_url: `/${locale}`, scope: "/", display: "standalone",
+         background_color: "#060606", theme_color: "#d5ff47",
+-        icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml" }],
+     };
+ }
+diff --git a/src/lib/base-path.ts b/src/lib/base-path.ts
+new file mode 100644
+index 0000000..c97486c
+--- /dev/null
++++ b/src/lib/base-path.ts
+@@ -0,0 +1,17 @@
++// Cluvex shows this studio under its own address (for example /ai-video/studio), so the studio runs with a base path.
++// Next adds the base path to its own links and assets, but not to fetch() calls or to src/href attributes written by hand: those go through here.
++// NEXT_PUBLIC_STUDIO_BASE_PATH is read at build time and must equal STUDIO_BASE_PATH in next.config.ts. Empty means the studio runs at the root.
++
++export const BASE_PATH = (process.env.NEXT_PUBLIC_STUDIO_BASE_PATH ?? "").replace(/\/+$/, "");
++
++/** "/api/x" -> "/ai-video/studio/api/x" (a path that already has the base path, or is not a plain path, is returned as it is). */
++export function withBase(path: string): string {
++    if (!BASE_PATH || !path.startsWith("/") || path.startsWith("//")) return path;
++    return path === BASE_PATH || path.startsWith(`${BASE_PATH}/`) ? path : `${BASE_PATH}${path}`;
++}
++
++/** The reverse, for a path the browser sends back to the server. */
++export function stripBase(path: string): string {
++    if (!BASE_PATH) return path;
++    return path === BASE_PATH ? "/" : path.startsWith(`${BASE_PATH}/`) ? path.slice(BASE_PATH.length) : path;
++}
+diff --git a/src/messages/en.json b/src/messages/en.json
+index 8c926e1..09226fc 100644
+--- a/src/messages/en.json
++++ b/src/messages/en.json
+@@ -264,6 +264,9 @@
+     "ERR_RUNWARE_HTTP_401": "Runware did not accept this API key.",
+     "ERR_RUNWARE_HTTP_402": "Your Runware account has insufficient balance.",
+     "ERR_RUNWARE_HTTP_403": "This Runware key does not have the required permission.",
++    "ERR_GOOGLE_HTTP_401": "Google did not accept this API key.",
++    "ERR_GOOGLE_HTTP_403": "This Google key does not have permission for this model.",
++    "ERR_GOOGLE_HTTP_429": "Google AI Studio has no quota left for this model on your plan. Image and video models need a Google AI Studio project with billing enabled. Enable billing, or connect another provider.",
+     "ERR_ATTACHMENT_LIMIT": "The reference limit has been reached. Remove an attachment to add more.",
+     "ERR_UNSUPPORTED_MEDIA_TYPE": "This file type is not supported by the selected model. Add a compatible image, video or audio file.",
+     "ERR_INVALID_MODEL_PARAMS": "Some generation settings are invalid for this model. Review the settings and try again.",
+@@ -1017,7 +1020,10 @@
+       "ERR_RUNWARE_REJECTED": "Runware rejected this request. Check your model settings, key and account balance.",
+       "ERR_RUNWARE_HTTP_401": "Runware did not accept this API key.",
+       "ERR_RUNWARE_HTTP_402": "Your Runware account has insufficient balance.",
+-      "ERR_RUNWARE_HTTP_403": "This Runware key does not have the required permission."
++      "ERR_RUNWARE_HTTP_403": "This Runware key does not have the required permission.",
++      "ERR_GOOGLE_HTTP_401": "Google did not accept this API key.",
++      "ERR_GOOGLE_HTTP_403": "This Google key does not have permission for this model.",
++      "ERR_GOOGLE_HTTP_429": "Google AI Studio has no quota left for this model on your plan. Image and video models need a Google AI Studio project with billing enabled. Enable billing, or connect another provider."
+     },
+     "descriptions": {
+       "google-ai-studio": "Create with Gemini and Veo using a Google AI Studio key.",
+diff --git a/src/messages/es.json b/src/messages/es.json
+index cdc89d9..7ab9514 100644
+--- a/src/messages/es.json
++++ b/src/messages/es.json
+@@ -264,6 +264,9 @@
+     "ERR_RUNWARE_HTTP_401": "Runware no aceptó esta clave de API.",
+     "ERR_RUNWARE_HTTP_402": "Tu cuenta Runware no tiene saldo suficiente.",
+     "ERR_RUNWARE_HTTP_403": "Esta clave Runware no tiene el permiso necesario.",
++    "ERR_GOOGLE_HTTP_401": "Google no aceptó esta clave de API.",
++    "ERR_GOOGLE_HTTP_403": "Esta clave de Google no tiene permiso para este modelo.",
++    "ERR_GOOGLE_HTTP_429": "Google AI Studio no tiene cuota para este modelo en tu plan. Los modelos de imagen y video requieren un proyecto de Google AI Studio con facturación activada. Activa la facturación o conecta otro proveedor.",
+     "ERR_ATTACHMENT_LIMIT": "Se ha alcanzado el límite de referencias. Elimina un adjunto para añadir más.",
+     "ERR_UNSUPPORTED_MEDIA_TYPE": "El modelo seleccionado no admite este tipo de archivo. Añade una imagen, vídeo o audio compatible.",
+     "ERR_INVALID_MODEL_PARAMS": "Algunos ajustes de generación no son válidos para este modelo. Revisa los ajustes e inténtalo de nuevo.",
+@@ -1005,7 +1008,10 @@
+       "ERR_RUNWARE_REJECTED": "Runware rechazó la solicitud. Revisa los parámetros, la clave y el saldo de la cuenta.",
+       "ERR_RUNWARE_HTTP_401": "Runware no aceptó esta clave de API.",
+       "ERR_RUNWARE_HTTP_402": "Tu cuenta Runware no tiene saldo suficiente.",
+-      "ERR_RUNWARE_HTTP_403": "Esta clave Runware no tiene el permiso necesario."
++      "ERR_RUNWARE_HTTP_403": "Esta clave Runware no tiene el permiso necesario.",
++      "ERR_GOOGLE_HTTP_401": "Google no aceptó esta clave de API.",
++      "ERR_GOOGLE_HTTP_403": "Esta clave de Google no tiene permiso para este modelo.",
++      "ERR_GOOGLE_HTTP_429": "Google AI Studio no tiene cuota para este modelo en tu plan. Los modelos de imagen y video requieren un proyecto de Google AI Studio con facturación activada. Activa la facturación o conecta otro proveedor."
+     },
+     "descriptions": {
+       "google-ai-studio": "Crea con Gemini y Veo usando una clave de Google AI Studio.",
+diff --git a/src/messages/pt-BR.json b/src/messages/pt-BR.json
+index 79001dd..8802d47 100644
+--- a/src/messages/pt-BR.json
++++ b/src/messages/pt-BR.json
+@@ -264,6 +264,9 @@
+     "ERR_RUNWARE_HTTP_401": "A Runware não aceitou esta chave de API.",
+     "ERR_RUNWARE_HTTP_402": "Sua conta Runware não tem saldo suficiente.",
+     "ERR_RUNWARE_HTTP_403": "Esta chave Runware não tem a permissão necessária.",
++    "ERR_GOOGLE_HTTP_401": "O Google não aceitou esta chave de API.",
++    "ERR_GOOGLE_HTTP_403": "Esta chave do Google não tem permissão para este modelo.",
++    "ERR_GOOGLE_HTTP_429": "O Google AI Studio não tem cota para este modelo no seu plano. Modelos de imagem e vídeo exigem um projeto do Google AI Studio com faturamento ativado. Ative o faturamento ou conecte outro provedor.",
+     "ERR_ATTACHMENT_LIMIT": "O limite de referências foi atingido. Remova um anexo para adicionar mais.",
+     "ERR_UNSUPPORTED_MEDIA_TYPE": "Este tipo de arquivo não é aceito pelo modelo selecionado. Anexe uma imagem, vídeo ou áudio compatível.",
+     "ERR_INVALID_MODEL_PARAMS": "Algumas configurações de geração são inválidas para este modelo. Revise as configurações e tente novamente.",
+@@ -1017,7 +1020,10 @@
+       "ERR_RUNWARE_REJECTED": "A Runware recusou esta solicitação. Confira os parâmetros, a chave e o saldo da conta.",
+       "ERR_RUNWARE_HTTP_401": "A Runware não aceitou esta chave de API.",
+       "ERR_RUNWARE_HTTP_402": "Sua conta Runware não tem saldo suficiente.",
+-      "ERR_RUNWARE_HTTP_403": "Esta chave Runware não tem a permissão necessária."
++      "ERR_RUNWARE_HTTP_403": "Esta chave Runware não tem a permissão necessária.",
++      "ERR_GOOGLE_HTTP_401": "O Google não aceitou esta chave de API.",
++      "ERR_GOOGLE_HTTP_403": "Esta chave do Google não tem permissão para este modelo.",
++      "ERR_GOOGLE_HTTP_429": "O Google AI Studio não tem cota para este modelo no seu plano. Modelos de imagem e vídeo exigem um projeto do Google AI Studio com faturamento ativado. Ative o faturamento ou conecte outro provedor."
+     },
+     "descriptions": {
+       "google-ai-studio": "Crie com Gemini e Veo usando uma chave do Google AI Studio.",
+diff --git a/src/server/media/asset-source.ts b/src/server/media/asset-source.ts
+index 7673a3b..cc285d2 100644
+--- a/src/server/media/asset-source.ts
++++ b/src/server/media/asset-source.ts
+@@ -1,6 +1,7 @@
+ import "server-only";
+ 
+ import path from "node:path";
++import { frameAncestors } from "@/server/security/workspace-access";
+ import { Readable } from "node:stream";
+ import type { AnyTask } from "@/types";
+ import { assertAssetId, DOWNLOADS_DIR, openLocalMedia, UPLOADS_DIR, validateCloudinaryUrl } from "@/server/media/storage";
+@@ -14,7 +15,7 @@ type Source = (LocalSource | ByteSource | { redirect: string; cloudinary?: boole
+ 
+ export const PRIVATE_MEDIA_HEADERS = {
+     "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+-    "Referrer-Policy": "same-origin", "Content-Security-Policy": "frame-ancestors 'none'", Vary: "Authorization, Origin",
++    "Referrer-Policy": "same-origin", "Content-Security-Policy": frameAncestors(), Vary: "Authorization, Origin",
+ };
+ 
+ export class AssetError extends Error {
+diff --git a/src/server/media/input-upload.ts b/src/server/media/input-upload.ts
+index ea6bf15..ee99b1a 100644
+--- a/src/server/media/input-upload.ts
++++ b/src/server/media/input-upload.ts
+@@ -7,6 +7,7 @@ import { assertInputFileSize, detectMediaMime, IMAGE_MAX_PIXELS, mediaExtension,
+     type TransferOptions } from "@/server/media/transfer";
+ import { withAbort } from "@/server/media/safe-url";
+ import { inputObjectKey, objectStorageMode } from "@/server/media/object-storage";
++import { stripBase } from "@/lib/base-path";
+ 
+ export async function toJpeg(buffer: Buffer, options: TransferOptions = {}): Promise<Buffer> {
+     const signal = transferSignal(options.signal);
+@@ -49,7 +50,8 @@ export async function processFileUpload(buffer: Buffer, _filename: string, mimeT
+     return { remoteUrl, localUrl };
+ }
+ 
+-export async function resolveUrl(url: string, options: TransferOptions = {}): Promise<ResolvedMedia> {
++export async function resolveUrl(rawUrl: string, options: TransferOptions = {}): Promise<ResolvedMedia> {
++    const url = stripBase(rawUrl);
+     const signal = transferSignal(options.signal);
+     if (url.startsWith("/api/uploaded/")) {
+         return { remoteUrl: await resolveLocalUpload(url, { signal }), localUrl: url };
+diff --git a/src/server/media/storage.ts b/src/server/media/storage.ts
+index b32c821..fc39b57 100644
+--- a/src/server/media/storage.ts
++++ b/src/server/media/storage.ts
+@@ -8,6 +8,7 @@ import { STORAGE_ROOT } from "@/server/config/storage-paths";
+ import { syncDirectory } from "@/server/config/durable-fs";
+ import { withAbort } from "@/server/media/safe-url";
+ import { inputKeyForFilename, inputObjectKey, objectReference, objectStorageMode, storedObjectUrl, uploadObject } from "@/server/media/object-storage";
++import { stripBase } from "@/lib/base-path";
+ import { assertInputFileSize, detectMediaMime, fetchRemoteMedia, mediaExtension, mediaMimeForExtension,
+     readBoundedResponse, transferSignal, type TransferOptions } from "@/server/media/transfer";
+ 
+@@ -203,7 +204,8 @@ export async function downloadUrl(url: string, taskId: string, index: number, op
+     return saveDownload(taskId, `_${index}${mediaExtension(mime)}`, media.data, options);
+ }
+ 
+-export async function resolveLocalUpload(url: string, options: TransferOptions = {}): Promise<string> {
++export async function resolveLocalUpload(rawUrl: string, options: TransferOptions = {}): Promise<string> {
++    const url = stripBase(rawUrl);
+     if (!url.startsWith("/api/uploaded/")) return url;
+     const filename = url.slice("/api/uploaded/".length);
+     if (objectStorageMode()) return storedObjectUrl(objectReference(inputKeyForFilename(filename)), { ...options, providerReference: true });
+diff --git a/src/server/providers/google.ts b/src/server/providers/google.ts
+index 38d0f53..16ac88a 100644
+--- a/src/server/providers/google.ts
++++ b/src/server/providers/google.ts
+@@ -106,7 +106,8 @@ async function generateAiStudioImage(ai: GoogleGenAI, request: ProviderGeneratio
+         tools: searchTypes(fields).length ? [{ type: "google_search", search_types: searchTypes(fields) }] : undefined,
+         response_format: {
+             type: "image",
+-            mime_type: textField(fields, "output_mime_type"),
++            // The Gemini Interactions API accepts only image/jpeg here: any other value (the catalogue default is image/png) is refused with HTTP 400, so it is left to Google.
++            mime_type: textField(fields, "output_mime_type") === "image/jpeg" ? "image/jpeg" : undefined,
+             aspect_ratio: request.params.aspect_ratio,
+             image_size: request.params.resolution,
+         },
+diff --git a/src/server/providers/request-error.ts b/src/server/providers/request-error.ts
+index e194e2e..b9448fd 100644
+--- a/src/server/providers/request-error.ts
++++ b/src/server/providers/request-error.ts
+@@ -67,6 +67,18 @@ export function publicMediaUrl(value: unknown, code: string, maxLength = 8192):
+     return url.href;
+ }
+ 
++/** The provider's reason for a refusal goes to the server log (status and message only: never the request, the key or the prompt), so an admin can see why it was refused. The task keeps only the safe code. */
++function logProviderRefusal(provider: string, response: Response): void {
++    void response.clone().text().then((text) => {
++        let reason = text.slice(0, 300);
++        try {
++            const e = (JSON.parse(text) as { error?: { status?: unknown; message?: unknown } }).error;
++            if (e) reason = `${typeof e.status === "string" ? e.status : ""} ${typeof e.message === "string" ? e.message : ""}`.trim().slice(0, 300);
++        } catch { /* not JSON: the first characters are enough */ }
++        console.error(`[provider-refusal] ${provider} HTTP ${response.status}: ${reason.replace(/\s+/g, " ")}`);
++    }).catch(() => undefined);
++}
++
+ /** One transport attempt. T2 owns observation retries, including read-only SDK POSTs. */
+ export function createProviderTransport(provider: string, phase: Phase, parent?: AbortSignal, fetcher: typeof fetch = fetch) {
+     const timeout = phase === "submit" ? SUBMISSION_TIMEOUT_MS : POLL_TIMEOUT_MS;
+@@ -103,7 +115,10 @@ export function createProviderTransport(provider: string, phase: Phase, parent?:
+         try {
+             const response = await fetcher(input, { ...init, signal: requestSignal, redirect: "error" });
+             receivedSuccess = response.ok;
+-            if (!response.ok) responseError = providerHttpError(provider, phase, response.status, response.headers.get("retry-after"));
++            if (!response.ok) {
++                responseError = providerHttpError(provider, phase, response.status, response.headers.get("retry-after"));
++                logProviderRefusal(provider, response);
++            }
+             return response;
+         } catch (error) { throw classify(error); }
+     };
+diff --git a/src/server/security/workspace-access.ts b/src/server/security/workspace-access.ts
+index cbf7f1c..78c1ecb 100644
+--- a/src/server/security/workspace-access.ts
++++ b/src/server/security/workspace-access.ts
+@@ -24,8 +24,10 @@ export function workspaceConfiguration(): WorkspaceConfiguration {
+     if (rawOrigin) {
+         let url: URL;
+         try { url = new URL(rawOrigin); } catch { throw new Error("ERR_ACCESS_CONFIG"); }
++        // Behind Cluvex (private token set) the studio listens on this computer only, so plain http on loopback is fine in a production build too.
++        const behindCluvex = Boolean(process.env.CLUVEX_STUDIO_TOKEN);
+         if (url.origin !== rawOrigin || url.username || url.password ||
+-            (url.protocol !== "https:" && !(url.protocol === "http:" && !production && loopback(url)))) {
++            (url.protocol !== "https:" && !(url.protocol === "http:" && (!production || behindCluvex) && loopback(url)))) {
+             throw new Error("ERR_ACCESS_CONFIG");
+         }
+         origin = url.origin;
+@@ -37,10 +39,16 @@ function secretEquals(candidate: string, expected: string): boolean {
+     return timingSafeEqual(createHash("sha256").update(candidate).digest(), createHash("sha256").update(expected).digest());
+ }
+ 
++/** Who may show the studio inside a page: nobody, unless EMBED_ANCESTORS names it (Cluvex sets 'self'). */
++export function frameAncestors(): string {
++    const value = (process.env.EMBED_ANCESTORS ?? "").trim();
++    return `frame-ancestors ${/^[!-~ ]{1,200}$/.test(value) && !/[;,]/.test(value) ? value : "'none'"}`;
++}
++
+ export function applyWorkspaceHeaders<T extends Response>(response: T): T {
+     response.headers.set("Cache-Control", "private, no-store");
+     response.headers.set("X-Content-Type-Options", "nosniff");
+-    response.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
++    response.headers.set("Content-Security-Policy", frameAncestors());
+     response.headers.set("Referrer-Policy", "same-origin");
+     const vary = new Set((response.headers.get("Vary") ?? "").split(",").map((part) => part.trim()).filter(Boolean));
+     vary.add("Origin");
+@@ -60,6 +68,9 @@ export function guardWorkspaceRequest(request: Request): Response | null {
+     catch { return accessFailure("ERR_ACCESS_CONFIG", 503); }
+     // Demo deployments expose the interface without allowing shared data changes.
+     if (config.demo) return SAFE_METHODS.has(request.method.toUpperCase()) ? null : accessFailure("ERR_DEMO_READ_ONLY", 403);
++    // Behind Cluvex: only requests that carry its private token get in (nothing else on this computer can use the studio).
++    const token = process.env.CLUVEX_STUDIO_TOKEN;
++    if (token && !secretEquals(request.headers.get("x-cluvex-studio-token") ?? "", token)) return accessFailure("ERR_UNAUTHORIZED", 401);
+     const url = new URL(request.url);
+     if (!SAFE_METHODS.has(request.method.toUpperCase())) {
+         const origin = request.headers.get("origin");

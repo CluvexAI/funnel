@@ -61,7 +61,7 @@ function Gateways({ view, reload }: { view: PlatformPaymentsView; reload: () => 
     if (reason !== null) void save({ disconnect: g }, `dc-${g}`);
   };
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const srcBadge = (s: string) => s === "env" ? <span className="badge badge-neutral">from the server environment</span> : s === "saved" ? <span className="badge badge-success">saved here</span> : <span className="badge badge-warning">not connected</span>;
+  const srcBadge = (s: string) => s === "company" ? <span className="badge badge-success">using the Company keys from Settings → Integrations</span> : s === "env" ? <span className="badge badge-neutral">from the server environment</span> : s === "saved" ? <span className="badge badge-success">saved here</span> : <span className="badge badge-warning">not connected</span>;
 
   const card = (key: GatewayKey, title: string, blurb: string, body: React.ReactNode) => {
     const g = view.gateways[key];
@@ -164,7 +164,7 @@ function Subscriptions({ data, reload, error }: { data: { orders: SubscriptionOr
         {orders.map((o) => (
           <tr key={o.id}>
             <td style={td}>{fmtTime(o.createdAt)}</td>
-            <td style={tdStrong}>{o.label}<div style={{ fontSize: "0.68rem", fontWeight: 400, color: "var(--text-muted)" }}>{o.purpose === "reseller_subscription" ? "Membership" : "Portal"} · {o.subjectId}{o.reference ? ` · ref ${o.reference}` : ""}{o.note ? ` · ${o.note}` : ""}</div></td>
+            <td style={tdStrong}>{o.label}<div style={{ fontSize: "0.68rem", fontWeight: 400, color: "var(--text-muted)" }}>{o.purpose === "reseller_subscription" ? "Membership" : "Portal"} · {o.subjectId}{o.reference ? ` · ref ${o.reference}` : ""}{(o as { proofUrl?: string }).proofUrl ? <> · <a href={(o as { proofUrl?: string }).proofUrl} target="_blank" rel="noreferrer noopener">payment proof</a></> : null}{o.note ? ` · ${o.note}` : ""}</div></td>
             <td style={td}>{inr(o.amountMinor)}</td>
             <td style={td}>{o.gateway}</td>
             <td style={td}>

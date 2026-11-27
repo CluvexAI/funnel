@@ -1,79 +1,50 @@
-// Reseller Offers — eligibility verification and seat tracking.
+// Reseller Offers — seats taken, claims, and whether one reseller may take an offer.
 
-import type { ResellerOffer, OfferEligibility } from "./types";
+import type { OfferEligibility, ResellerOffer } from "./types";
 import { computeOfferStatus } from "./status";
-import type { SubscriptionOrder } from "@/lib/payments/subscriptions";
+import { listOrders } from "@/lib/payments/subscriptions";
+import { getAccount } from "@/lib/admin/workspaces";
 
-export function countSeatsTaken(offerId: string, orders: SubscriptionOrder[], now = Date.now()): number {
-  return orders.filter((o) => {
-    if (o.offer?.offerId !== offerId) return false;
-    if (o.status === "paid") return true;
-    // An open/unpaid order reserves a seat for 30 minutes
-    if (o.status === "created" && now - o.createdAt < 30 * 60 * 1000) return true;
-    return false;
-  }).length;
+const HOLD_MS = 30 * 60 * 1000; // an unpaid order keeps its seat for 30 minutes
+
+const ordersOf = (offerId: string) => listOrders(5000).filter((o) => o.offer?.offerId === offerId);
+
+/** Seats in use: paid orders, and orders started in the last 30 minutes that are not paid yet. */
+export function countSeatsTaken(offerId: string, now = Date.now()): number {
+  return ordersOf(offerId).filter((o) => o.status === "paid" || (o.status === "created" && now - o.createdAt < HOLD_MS)).length;
 }
 
-export function countResellerClaims(offerId: string, resellerId: string, orders: SubscriptionOrder[]): number {
-  return orders.filter(
-    (o) => o.offer?.offerId === offerId && o.workspace === resellerId && o.status === "paid",
-  ).length;
+/** Paid claims of the offer. With a reseller, only theirs. */
+export function countResellerClaims(offerId: string, resellerId?: string): number {
+  return ordersOf(offerId).filter((o) => o.status === "paid" && (!resellerId || o.workspace === resellerId || o.subjectId === resellerId)).length;
 }
 
-export function checkOfferEligibility(
-  offer: ResellerOffer,
-  orders: SubscriptionOrder[],
-  caller?: {
-    resellerId?: string;
-    accountState?: string;
-    tags?: string[];
-  } | null,
-  now = Date.now(),
-): OfferEligibility {
-  const seatsTaken = countSeatsTaken(offer.id, orders, now);
-  const seatsRemaining = offer.limits.totalSeats != null ? Math.max(0, offer.limits.totalSeats - seatsTaken) : null;
-  const claimsCount = caller?.resellerId ? countResellerClaims(offer.id, caller.resellerId, orders) : 0;
+const norm = (s: string): string => s.trim().toLowerCase();
 
+/** May this reseller take this offer now? Says why not in plain words. */
+export function checkOfferEligibility(offer: ResellerOffer, ws: string, now = Date.now()): OfferEligibility {
+  const seatsTaken = countSeatsTaken(offer.id, now);
   const status = computeOfferStatus(offer, now, seatsTaken);
-  if (status === "paused") {
-    return { eligible: false, reason: "This offer is currently paused.", code: "offer_paused", claimsCount, seatsRemaining };
-  }
-  if (status === "scheduled") {
-    return { eligible: false, reason: "This offer has not started yet.", code: "offer_scheduled", claimsCount, seatsRemaining };
-  }
-  if (status === "ended") {
-    return {
-      eligible: false,
-      reason: seatsRemaining === 0 ? "All seats for this batch have been claimed." : "This offer has ended.",
-      code: seatsRemaining === 0 ? "seats_exhausted" : "offer_ended",
-      claimsCount,
-      seatsRemaining,
-    };
-  }
+  if (status === "paused") return { eligible: false, reason: "This offer is paused right now." };
+  if (status === "scheduled") return { eligible: false, reason: "This offer has not started yet." };
+  if (status === "ended") return { eligible: false, reason: offer.limits.totalSeats && seatsTaken >= offer.limits.totalSeats ? "All seats for this offer are taken." : "This offer has ended." };
 
-  // If caller is signed in, enforce audience and personal limits
-  if (caller?.resellerId) {
-    if (caller.accountState === "suspended") {
-      return { eligible: false, reason: "Your account is suspended. Contact support.", code: "account_suspended", claimsCount, seatsRemaining };
-    }
-    if (claimsCount >= offer.limits.perReseller) {
-      return { eligible: false, reason: "You have already claimed this offer.", code: "already_claimed", claimsCount, seatsRemaining };
-    }
+  const acc = getAccount(ws);
+  if (acc?.hold || acc?.accountState === "suspended") return { eligible: false, reason: "This account is paused or suspended." };
 
-    const { audience } = offer;
-    if (audience.mode === "ids") {
-      if (!audience.resellerIds.includes(caller.resellerId)) {
-        return { eligible: false, reason: "This exclusive offer is not available for your account.", code: "ineligible_audience", claimsCount, seatsRemaining };
-      }
-    } else if (audience.mode === "tags") {
-      const userTags = caller.tags ?? [];
-      const match = audience.tags.some((t) => userTags.includes(t));
-      if (!match) {
-        return { eligible: false, reason: "This offer is reserved for a specific reseller batch.", code: "ineligible_audience", claimsCount, seatsRemaining };
-      }
-    }
-    // "all-expired" mode is open to expired, trial, and renewing resellers
+  if (countResellerClaims(offer.id, ws) >= Math.max(1, offer.limits.perAccountLimit || 1)) return { eligible: false, reason: "You have already claimed this offer." };
+
+  const a = offer.audience;
+  if (a.type === "ids") {
+    if (!a.accountIds.map(norm).includes(norm(ws))) return { eligible: false, reason: "This offer is not available for your account." };
+  } else if (a.type === "tags") {
+    const mine = [ws, acc?.name ?? "", acc?.sponsor ?? "", (acc?.email ?? "").split("@")[1] ?? ""].map(norm).filter(Boolean);
+    if (!a.tags.map(norm).some((t) => mine.includes(t))) return { eligible: false, reason: "This offer is not available for your account." };
+  } else if (a.type === "all") {
+    if (!acc) return { eligible: false, reason: "This offer is for reseller accounts." };
+  } else {
+    const lapsed = !!acc && (acc.accountState === "expired" || (acc.accountState === "paid" && (acc.paidUntil ?? 0) <= now) || (acc.accountState === "trial" && (acc.trialEndsAt ?? Infinity) <= now));
+    if (!lapsed) return { eligible: false, reason: "This offer is for accounts whose access has ended." };
   }
-
-  return { eligible: true, claimsCount, seatsRemaining };
+  return { eligible: true };
 }
