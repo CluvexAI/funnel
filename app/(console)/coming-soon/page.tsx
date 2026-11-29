@@ -1,7 +1,17 @@
+import { Suspense } from "react";
 import Link from "next/link";
 
 // Shown to a reseller who opens a tool that doesn't have its own workspace yet (see proxy.ts).
-export default async function ComingSoonPage({ searchParams }: { searchParams: Promise<{ needs?: string }> }) {
+// searchParams is request-time data, so the body streams in behind <Suspense> (Cache Components).
+export default function ComingSoonPage({ searchParams }: { searchParams: Promise<{ needs?: string }> }) {
+  return (
+    <Suspense fallback={null}>
+      <ComingSoonBody searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function ComingSoonBody({ searchParams }: { searchParams: Promise<{ needs?: string }> }) {
   if ((await searchParams).needs === "outreach-credits") {
     return (
       <div className="card" style={{ maxWidth: 560, margin: "3rem auto", textAlign: "center" }}>

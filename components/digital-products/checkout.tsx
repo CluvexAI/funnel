@@ -87,6 +87,7 @@ export function CheckoutWindow({ productId, info, mode, pipelineId, onClose, pre
     if (pipelineId) {
       submitLead({
         pipelineId, name, email,
+        phone: phone.trim() ? joinPhone(dial, phone) : "",
         formSnapshot: [{ question: "Purchased", fieldType: "text", answer: product.title, order: 0 }, { question: "Name", fieldType: "text", answer: name, order: 1 }, { question: "Email", fieldType: "email", answer: email, order: 2 }, { question: "Mobile", fieldType: "text", answer: joinPhone(dial, phone), order: 3 }],
         sourceMeta: { pageTitle: document.title || undefined, url: window.location.href },
         dedupeWindowHours: 48,

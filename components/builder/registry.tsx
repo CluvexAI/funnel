@@ -2138,7 +2138,7 @@ function DigitalProductWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) 
 
   if (state.status === "idle") return <div style={{ ...CARD_SURFACE, textAlign: "center", color: "var(--text-muted)", fontSize: "0.85rem" }}>{ctx.mode === "editor" ? "Choose a digital product in the settings panel." : null}</div>;
   if (state.status === "loading") return <div style={{ ...CARD_SURFACE, color: "var(--text-muted)", fontSize: "0.85rem" }}>Loading…</div>;
-  if (state.status === "missing") return <div style={{ ...CARD_SURFACE, textAlign: "center", color: "var(--text-muted)", fontSize: "0.85rem" }}>{ctx.mode === "editor" ? "This product is a draft or no longer exists. Publish it under Digital Products." : "This product isn't available right now."}</div>;
+  if (state.status !== "ready") return <div style={{ ...CARD_SURFACE, textAlign: "center", color: "var(--text-muted)", fontSize: "0.85rem" }}>{ctx.mode === "editor" ? "This product is a draft or no longer exists. Publish it under Digital Products." : "This product isn't available right now."}</div>;
   const { product } = state;
   const canBuy = state.buyable || ctx.mode !== "live";
   return (

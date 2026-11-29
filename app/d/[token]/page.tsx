@@ -1,13 +1,13 @@
 "use client";
 
 // Public download page — /d/<token>. The token proves a paid order; each file is fetched through /api/dp/download.
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 
 interface Access { title: string; buyerName: string; expiresAt: number; maxDownloads: number; files: { id: string; name: string; size: number; ext: string; left: number }[] }
 const size = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-export default function DownloadPage() {
+function DownloadContent() {
   const params = useParams();
   const token = typeof params?.token === "string" ? params.token : "";
   const [data, setData] = useState<Access | null>(null);
@@ -55,4 +55,9 @@ export default function DownloadPage() {
       </div>
     </>,
   );
+}
+
+// useParams() only has the token at request time, so the page streams in behind <Suspense> (Cache Components).
+export default function DownloadPage() {
+  return <Suspense fallback={<div style={{ minHeight: "100vh", background: "#07060f" }} />}><DownloadContent /></Suspense>;
 }
