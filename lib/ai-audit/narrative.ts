@@ -15,8 +15,8 @@ export interface Narrative {
 }
 
 import { openAgentCall } from "@/lib/agents/use";
-import { modelFetch } from "@/lib/agents/provider";
-import { agentApiKey } from "@/lib/agents/keys";
+import { modelFetch, runTags } from "@/lib/agents/provider";
+import { agentApiKey, agentCanCall } from "@/lib/agents/keys";
 
 const CLAUDE_API_URL = "https://api.anthropic.com/v1/messages";
 const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-4-5";
@@ -61,14 +61,14 @@ function buildPrompt(biz: BusinessInput, findings: Finding[], scores: Scores) {
 
 export async function generateNarrative(biz: BusinessInput, findings: Finding[], scores: Scores): Promise<Narrative> {
   const builtin = builtinNarrative(biz, findings, scores);
+  if (!agentCanCall("ai-audit-narrative")) return builtin;
   const apiKey = agentApiKey("ai-audit-narrative");
-  if (!apiKey) return builtin;
   const { system, user } = buildPrompt(biz, findings, scores);
   const call = openAgentCall("ai-audit-narrative", { model: CLAUDE_MODEL, maxTokens: 1024 }, { task: biz.name, action: "write_narrative" });
   if (call.stopped) return builtin;
   const started = Date.now();
   try {
-    const res = await modelFetch("ai-audit-narrative")(CLAUDE_API_URL, {
+    const res = await modelFetch("ai-audit-narrative", { budgetMs: 30_000 })(CLAUDE_API_URL, {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({ model: call.model, max_tokens: call.maxTokens, system: call.system(system), messages: [{ role: "user", content: user }] }),
@@ -83,7 +83,7 @@ export async function generateNarrative(biz: BusinessInput, findings: Finding[],
     const summary = clamp(json.summary, 600);
     const pitch = clamp(json.pitch, 400);
     if (!summary || opportunities.length === 0 || !pitch) { call.log({ input: biz.name, output: text.slice(0, 500), ok: false, engine: "fallback", fallback: true, ...usage }); return builtin; }
-    call.log({ input: biz.name, output: summary, ok: true, engine: "claude", fallback: false, outcome: "narrative written", ...usage });
+    call.log({ input: biz.name, output: summary, ok: true, ...runTags(res), fallback: false, outcome: "narrative written", ...usage });
     return { summary, topOpportunities: opportunities, pitch, engine: "claude" };
   } catch {
     call.log({ input: biz.name, output: "Could not use Claude's answer", ok: false, engine: "fallback", fallback: true });

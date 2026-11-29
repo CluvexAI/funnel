@@ -6,8 +6,8 @@
 
 import { connectorAllowed } from "@/lib/agents/runtime";
 import { openAgentCall, type AgentCall } from "@/lib/agents/use";
-import { modelFetch } from "@/lib/agents/provider";
-import { agentApiKey } from "@/lib/agents/keys";
+import { modelFetch, runTags } from "@/lib/agents/provider";
+import { agentApiKey, agentCanCall } from "@/lib/agents/keys";
 import type { BusinessInput, Finding, Scores } from "./analyze";
 import { gradeFor } from "./analyze";
 import { fameLabel, inr, type Competitor, type LocalFinding, type Metrics, type Scripts } from "./local";
@@ -208,7 +208,7 @@ const OPENCODE_URL = "https://opencode.ai/zen/v1/chat/completions";
 const OPENCODE_MODEL = process.env.OPENCODE_MODEL?.trim() || "deepseek-v4.1-flash";
 
 /** One request to a model. Returns the text, or the reason it could not answer (in words a reseller can act on). */
-async function askModel(system: string, user: string, env: NodeJS.ProcessEnv, call: AgentCall): Promise<{ text: string; engine: "opencode" | "claude"; tokensIn?: number; tokensOut?: number } | { problem: string }> {
+async function askModel(system: string, user: string, env: NodeJS.ProcessEnv, call: AgentCall): Promise<{ text: string; engine: "opencode" | "claude"; tokensIn?: number; tokensOut?: number; tags?: ReturnType<typeof runTags> } | { problem: string }> {
   const problems: string[] = [];
   const opencode = env.OPENCODE_API_KEY?.trim();
   if (opencode && connectorAllowed("ai-audit-agent", "llm")) {
@@ -227,18 +227,19 @@ async function askModel(system: string, user: string, env: NodeJS.ProcessEnv, ca
     } catch { problems.push("OpenCode: could not be reached"); }
   }
   const claude = env === process.env ? agentApiKey("ai-audit-agent") : env.ANTHROPIC_API_KEY?.trim();
-  if (claude) {
+  // With the real environment the agent may also run on OmniRoute (backup, or alone when there is no Claude key); a test environment is used as given.
+  if (env === process.env ? agentCanCall("ai-audit-agent") : !!claude) {
     try {
-      const res = await modelFetch("ai-audit-agent")(CLAUDE_API_URL, {
+      const res = await modelFetch("ai-audit-agent", { budgetMs: 60_000 })(CLAUDE_API_URL, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-api-key": claude, "anthropic-version": "2023-06-01" },
+        headers: { "content-type": "application/json", "x-api-key": claude ?? "", "anthropic-version": "2023-06-01" },
         body: JSON.stringify({ model: call.model, max_tokens: call.maxTokens, system, messages: [{ role: "user", content: user }] }),
         signal: AbortSignal.timeout(60_000),
       });
       if (res.ok) {
         const payload = (await res.json()) as { content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
         const text = (payload.content ?? []).filter((x) => x.type === "text").map((x) => x.text ?? "").join("");
-        if (text.trim()) return { text, engine: "claude", tokensIn: Number(payload.usage?.input_tokens) || 0, tokensOut: Number(payload.usage?.output_tokens) || 0 };
+        if (text.trim()) return { text, engine: "claude", tags: runTags(res), tokensIn: Number(payload.usage?.input_tokens) || 0, tokensOut: Number(payload.usage?.output_tokens) || 0 };
       }
       problems.push(`Claude: HTTP ${res.status}`);
     } catch { problems.push("Claude: could not be reached"); }
@@ -288,7 +289,7 @@ export async function runAgent(i: AgentInput, env: NodeJS.ProcessEnv = process.e
       return { ...builtin, aiProblem: "The AI answered, but left out required parts of the report." };
     }
     if (!scripts.whatsapp.includes("{link}")) scripts.whatsapp += "\n{link}";
-    call.log({ input: label, output: summary, ok: true, engine: got.engine === "claude" ? "claude" : "fallback", fallback: got.engine !== "claude", outcome: "audit written", ...usage });
+    call.log({ input: label, output: summary, ok: true, engine: got.engine === "claude" ? ("tags" in got ? got.tags?.engine ?? "claude" : "claude") : "fallback", ...("tags" in got && got.tags?.backupModel ? { backupModel: got.tags.backupModel, failoverReason: got.tags.failoverReason } : {}), fallback: got.engine !== "claude", outcome: "audit written", ...usage });
     return {
       localFindings: findings,
       sectionNotes,

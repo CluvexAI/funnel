@@ -6,7 +6,9 @@
 // MEMORY.md. Approval tiers, guardrails / brand voice and connectors are admin-only and are never suggestion targets.
 // It reads REDACTED run data only (personal details and secrets are removed before anything reaches the model).
 
-import { callClaude, anthropicKey, costUsd, type ModelResult } from "./model";
+import { callClaude, costUsd, type ModelResult } from "./model";
+import { agentApiKey, agentCanCall } from "./keys";
+import { modelFetch } from "./provider";
 import { contentHash, parseSkillHeader, validateAgentFile } from "./files";
 import {
   addSuggestion, getAgent, listFiles, listRuns, listSuggestions, listTestRuns, liveVersion, draftVersion, recordTestRun, saveDraft, setSuggestionDecision,
@@ -116,7 +118,7 @@ export async function learnFromData(slug: string, opts: { call?: typeof callClau
   if (agent.cls === "C" || live.model === "—") return { ok: true, created: 0, message: "This agent runs on rules, not a prompt, so there is no text to improve." };
   const now = opts.now ?? Date.now();
   if (capStatus(slug, now).stoppedBy) return { ok: false, error: "The monthly spend cap has been reached.", status: 429 };
-  if (!opts.call && !anthropicKey()) return { ok: false, error: "Claude isn't configured (no ANTHROPIC_API_KEY), so suggestions can't be generated.", status: 503 };
+  if (!opts.call && !agentCanCall(slug)) return { ok: false, error: "Claude isn't configured (no API key for this agent) and the OmniRoute backup isn't ready, so suggestions can't be generated.", status: 503 };
 
   const ev = gatherEvidence(slug);
   if (ev.count === 0) return { ok: true, created: 0, message: "Not enough evidence yet: no rated-down, edited, failed or rejected items to learn from." };
@@ -130,7 +132,7 @@ export async function learnFromData(slug: string, opts: { call?: typeof callClau
     `Evidence (redacted):\n${ev.text.slice(0, 9000)}`,
   ].join("\n\n");
 
-  const r: ModelResult | null = await (opts.call ?? callClaude)({ system: SYSTEM, user, model: live.model && live.model !== "—" ? live.model : "claude-sonnet-5-5", maxTokens: 2500 });
+  const r: ModelResult | null = await (opts.call ?? callClaude)({ system: SYSTEM, user, model: live.model && live.model !== "—" ? live.model : "claude-sonnet-5-5", maxTokens: 2500, ...(opts.call ? {} : { apiKey: agentApiKey(slug), fetchImpl: modelFetch(slug, { budgetMs: 45_000 }), keyless: true }) });
   if (!r) return { ok: false, error: "The model call failed. Try again later.", status: 502 };
   // The job's own spend counts against the agent's monthly cap (shown on the Performance tab).
   recordTestRun({ agent: slug, versionId: null, versionN: null, at: now, total: 0, passed: 0, mode: "skipped", results: [], costUsd: costUsd(live.model, r.tokensIn, r.tokensOut) });

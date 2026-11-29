@@ -10,7 +10,7 @@ import { parseCsv } from "./csv";
 import { buildCompany, buildPerson, type LiRecord } from "./linkedin-db";
 import { render, variablesFor, withUnsubscribe } from "./template";
 import { askLmStudio } from "./lmstudio";
-import { buildQuery, cleanNeed, cleanSerp, emptySerp, googleUrl, missingNeeds, needFrom, parseSerpResult, type SerpQuery } from "./serp";
+import { buildQuery, cleanNeed, cleanSerp, emptySerp, googleUrl, missingNeeds, needFrom, parseSerpResult, withPlace, type SerpQuery } from "./serp";
 import { cleanDomain, cleanDetails, cleanProspect, DEPARTMENTS, INDUSTRIES, LEVELS, SIZES } from "./model";
 import { cleanFilters, linkedinSize, matchIndustry, departmentOf, emptyFilters, isEmpty, levelOf, parseQuery, searchCompanies, searchPeople, type CompanyRow, type Filters } from "./search";
 
@@ -287,7 +287,13 @@ export function captureProfiles(profiles: unknown, now = Date.now(), opts: { lis
       if (!raw) { rejected++; continue; }
       // The email, location and phone the Google search asked for are not Google operators, so they are enforced here: a result whose own
       // text does not show them is not saved.
-      if (sent?.kind === "serp" && missingNeeds(raw as unknown as Parameters<typeof missingNeeds>[0], (sent as { snippet?: unknown }).snippet, cleanNeed((sent as { need?: unknown }).need)).length) { filtered++; continue; }
+      if (sent?.kind === "serp") {
+        const need = cleanNeed((sent as { need?: unknown }).need);
+        if (missingNeeds(raw as unknown as Parameters<typeof missingNeeds>[0], (sent as { snippet?: unknown }).snippet, need).length) { filtered++; continue; }
+        // The place was shown somewhere in the result (a description or a title like "founder of goldenlotus kolkata") but not where the reader
+        // looks for a place, so the record names it: otherwise the LinkedIn database search for that place, which follows, would not find them.
+        Object.assign(raw as object, { location: withPlace(cleanText((raw as { location?: unknown }).location, 100), need.location, `${cleanText((sent as { title?: unknown }).title, 300)} ${cleanText((sent as { snippet?: unknown }).snippet, 600)}`) });
+      }
       const name = cleanText(raw?.name, 100);
       const rec = raw?.kind === "company" ? buildCompany(raw as Record<string, unknown>, now) : buildPerson(raw as Record<string, unknown>, now);
       if (rec && isSuppressed(db, { email: "", linkedin: rec.kind === "person" ? rec.url : "", domain: rec.domain })) { rejected++; continue; } // opted out: never saved again
@@ -518,7 +524,10 @@ export const SERP_SYSTEM = [
 export function builtinSerp(text: string): SerpQuery {
   const f = parseQuery(text).filters;
   const q = emptySerp();
-  q.intitle = f.jobTitles.map((t) => (/\s/.test(t) ? `"${t}"` : t)).join(" OR ");
+  // A level such as "Owner / Founder" is searched in the title the way people write it: Founder OR "Owner / Founder".
+  const levelWords = f.jobTitles.length ? [] : f.levels.flatMap((l) => (l.includes("/") ? [l.split("/").pop()!.trim(), l] : [l])).filter((v, i, a) => v && a.indexOf(v) === i);
+  q.intitle = [...f.jobTitles, ...levelWords].map((t) => (/\s/.test(t) ? `"${t}"` : t)).join(" OR ");
+  q.phone = f.phoneCode;
   q.intext = [...f.skills, ...f.specialities].map((t) => (/\s/.test(t) ? `"${t}"` : t)).join(" OR ");
   q.location = f.locations.join(", ");
   q.any = f.company ?? "";

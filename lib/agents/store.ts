@@ -15,9 +15,9 @@ import { AGENT_SEEDS, GENERIC_ACTIONS } from "./defs";
 import { SEED_FILES } from "./seed-files";
 import { MAX_FILES_PER_AGENT, contentHash, validateAgentFile } from "./files";
 import {
-  CONNECTOR_TYPES, DEFAULT_MEMORY, DEFAULT_SETTINGS, EMPTY_GUARDRAILS, EMPTY_ROLE, SCHEDULE_TASKS, TEST_TYPES, TIERS,
-  type ActionDef, type Agent, type AgentClass, type AgentConnector, type AgentFile, type AgentRun, type AgentSchedule, type AgentVersion,
-  type ApprovalItem, type CenterSettings, type Connector, type ConnectorType, type FileKind, type Guardrails, type MemorySettings, type ReviewEntry, type RoleSpec,
+  CONNECTOR_TYPES, DEFAULT_BACKUP, DEFAULT_MEMORY, DEFAULT_OMNIROUTE, DEFAULT_SETTINGS, EMPTY_GUARDRAILS, EMPTY_ROLE, OMNI_TIERS, SCHEDULE_TASKS, TEST_TYPES, TIERS,
+  type ActionDef, type Agent, type AgentBackup, type AgentClass, type AgentConnector, type AgentFile, type AgentRun, type AgentSchedule, type AgentVersion,
+  type ApprovalItem, type CenterSettings, type Connector, type ConnectorType, type FileKind, type Guardrails, type MemorySettings, type OmniRouteModel, type OmniRouteSettings, type OmniTier, type ReviewEntry, type RoleSpec,
   type ScheduleTask, type Suggestion, type TestCase, type TestRun, type TestType, type Tier, type TierMap,
 } from "./types";
 
@@ -42,6 +42,10 @@ interface ConfigDb {
   apiKeys?: Record<string, { enc: string; last4: string; by: string; at: number }>;
   /** Which model provider each agent calls: "claude" (default) or "lmstudio". Set on the agent's Connectors tab. */
   providers?: Record<string, "claude" | "lmstudio">;
+  /** OmniRoute, the backup model route (Admin > OmniRoute). The connection itself (address + key) is the "omniroute" connector. */
+  omniroute?: OmniRouteSettings;
+  /** Each agent's backup settings. An agent with no entry has the defaults (backup on, default model, works alone when it has no key). */
+  backups?: Record<string, AgentBackup>;
   memory: Record<string, MemorySettings>;
   schedules: AgentSchedule[];
   tests: TestCase[];
@@ -77,6 +81,8 @@ const DEFAULT_CONNECTORS: Omit<Connector, "id" | "createdAt">[] = [
   { type: "seo", name: "DataForSEO", secretRef: "DATAFORSEO_LOGIN", notes: "Rankings, backlinks and domain strength for audits (also needs DATAFORSEO_PASSWORD). Outreach Google search can use it too: paste the Base64 API credentials (login:password) in the API key box." },
   { type: "lmstudio", name: "LM Studio (local model)", secretRef: "LMSTUDIO_API_KEY", notes: "A model served by LM Studio on your own machine or network. Used by the LM Studio search agent (Outreach Search filters). The server address and model are set on that agent; its own key can be added there too." },
   { type: "brightdata", name: "Bright Data (Google results and LinkedIn data)", secretRef: "BRIGHTDATA_API_KEY", notes: "Outreach: Google search results (SERP API) and public LinkedIn profile data. Put the API key in the API key box and the name of your SERP API zone in the model box." },
+  { type: "decodo", name: "Decodo (Google results for prospect search)", secretRef: "DECODO_API_KEY", notes: "Outreach prospect search: Google results for plain-words and filter searches, through Decodo's Web Scraping API. Put the API key in the API key box." },
+  { type: "omniroute", name: "OmniRoute (backup model router)", secretRef: "OMNIROUTE_API_KEY", notes: "The backup route for every agent: used when an agent's own model call fails, or when it has no key. Set up on Admin > OmniRoute (server address and key)." },
   { type: "llm", name: "OpenCode (audit model)", secretRef: "OPENCODE_API_KEY", notes: "The model the audit agent tries first; Claude answers when it is not set." },
 ];
 
@@ -176,6 +182,18 @@ function load(): ConfigDb {
   if (!db.flags.connectors4) {
     if (!db.connectors.some((c) => c.type === "brightdata")) db.connectors.push({ ...DEFAULT_CONNECTORS.find((c) => c.type === "brightdata")!, id: newId("con"), createdAt: now });
     db.flags.connectors4 = true;
+    changed = true;
+  }
+  // The OmniRoute connector (the backup model route), added once to a library that already exists.
+  if (!db.flags.connectors5) {
+    if (!db.connectors.some((c) => c.type === "omniroute")) db.connectors.push({ ...DEFAULT_CONNECTORS.find((c) => c.type === "omniroute")!, id: newId("con"), createdAt: now });
+    db.flags.connectors5 = true;
+    changed = true;
+  }
+  // The Decodo connector (Outreach prospect search), added once to a library that already exists.
+  if (!db.flags.connectors6) {
+    if (!db.connectors.some((c) => c.type === "decodo")) db.connectors.push({ ...DEFAULT_CONNECTORS.find((c) => c.type === "decodo")!, id: newId("con"), createdAt: now });
+    db.flags.connectors6 = true;
     changed = true;
   }
   // Starting SKILL.md and MEMORY.md for every agent (lib/agents/seed-files.ts). Added once per file, never over an admin's edit.
@@ -668,6 +686,160 @@ export function clearKeyRecord(slug: string, actor: Actor): Result {
   save(db);
   audit(actor, "api-key-clear", slug, "API key removed");
   return { ok: true };
+}
+
+// ─── OmniRoute: the backup model route ───────────────────────────────────────────────────────────────────────────────
+
+const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,119}$/;
+/** A model id from OmniRoute's list, cleaned: an unusual id (spaces, markup, control characters, very long) is refused, never stored. */
+export const cleanModelId = (v: unknown): string => (typeof v === "string" && MODEL_ID.test(v.trim()) ? v.trim() : "");
+const cleanLabel = (v: unknown, fallback: string): string => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120) : "") || fallback;
+export const MAX_OMNI_MODELS = 500;
+
+export const getOmniRoute = (): OmniRouteSettings => {
+  const o = load().omniroute;
+  return { ...DEFAULT_OMNIROUTE, ...(o ?? {}), models: (o?.models ?? []).map((m) => ({ ...m })), tierDefaults: { ...(o?.tierDefaults ?? {}) } };
+};
+
+const enabledIds = (o: Pick<OmniRouteSettings, "models">): Set<string> => new Set(o.models.filter((m) => m.enabled).map((m) => m.id));
+/** True when `id` is a model an admin has ticked (so an agent may use it). */
+export const isOmniModelAllowed = (id: string): boolean => !!id && enabledIds(getOmniRoute()).has(id);
+
+/** After the list or the ticks change: a default or tier preset that is no longer ticked is cleared, so nothing points at a model that is gone. */
+function dropUnticked(o: OmniRouteSettings): string[] {
+  const ok = enabledIds(o);
+  const dropped: string[] = [];
+  if (o.defaultModel && !ok.has(o.defaultModel)) { dropped.push(`default ${o.defaultModel}`); o.defaultModel = ""; }
+  for (const t of OMNI_TIERS) { const m = o.tierDefaults[t]; if (m && !ok.has(m)) { dropped.push(`${t} ${m}`); delete o.tierDefaults[t]; } }
+  return dropped;
+}
+
+const omniOf = (db: ConfigDb): OmniRouteSettings => ({ ...DEFAULT_OMNIROUTE, ...(db.omniroute ?? {}), models: (db.omniroute?.models ?? []).map((m) => ({ ...m })), tierDefaults: { ...(db.omniroute?.tierDefaults ?? {}) } });
+
+/** Master switch, default model, tier presets and the last test. A model must be one the admin has ticked. */
+export function setOmniRoute(patch: { enabled?: unknown; defaultModel?: unknown; tierDefaults?: unknown; lastTest?: OmniRouteSettings["lastTest"] }, actor: Actor): Result<{ omniroute: OmniRouteSettings }> {
+  const db = load();
+  const o = omniOf(db);
+  const ok = enabledIds(o);
+  const notes: string[] = [];
+  if (patch.enabled !== undefined) {
+    if (typeof patch.enabled !== "boolean") return fail("The master switch is on or off.");
+    o.enabled = patch.enabled;
+    notes.push(`backup ${o.enabled ? "on" : "off"} for all agents`);
+  }
+  if (patch.defaultModel !== undefined) {
+    const id = patch.defaultModel === "" ? "" : cleanModelId(patch.defaultModel);
+    if (patch.defaultModel !== "" && (!id || !ok.has(id))) return fail("Choose one of the models ticked as available to agents.");
+    o.defaultModel = id;
+    notes.push(`default model ${id || "(none)"}`);
+  }
+  if (patch.tierDefaults !== undefined) {
+    if (!patch.tierDefaults || typeof patch.tierDefaults !== "object" || Array.isArray(patch.tierDefaults)) return fail("Tier presets are a list of tier and model.");
+    const next: Partial<Record<OmniTier, string>> = {};
+    for (const t of OMNI_TIERS) {
+      const raw = (patch.tierDefaults as Record<string, unknown>)[t];
+      if (raw === undefined || raw === "") continue;
+      const id = cleanModelId(raw);
+      if (!id || !ok.has(id)) return fail(`Choose one of the ticked models for the ${t} preset.`);
+      next[t] = id;
+    }
+    o.tierDefaults = next;
+    notes.push("tier presets changed");
+  }
+  if (patch.lastTest) o.lastTest = patch.lastTest;
+  db.omniroute = o;
+  save(db);
+  if (notes.length) audit(actor, "omniroute-set", "*", notes.join("; "));
+  return { ok: true, omniroute: getOmniRoute() };
+}
+
+/** The list fetched from OmniRoute. New models start unticked; ones already ticked stay ticked; models that are gone are removed (and a default or preset that pointed at one is cleared). */
+export function saveOmniModels(list: { id: unknown; label?: unknown }[], actor: Actor): Result<{ omniroute: OmniRouteSettings; dropped: string[] }> {
+  const db = load();
+  const o = omniOf(db);
+  const before = new Map(o.models.map((m) => [m.id, m.enabled]));
+  const seen = new Set<string>();
+  const models: OmniRouteModel[] = [];
+  for (const m of list.slice(0, MAX_OMNI_MODELS * 4)) {
+    const id = cleanModelId(m?.id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    models.push({ id, label: cleanLabel(m.label, id), enabled: before.get(id) === true });
+    if (models.length >= MAX_OMNI_MODELS) break;
+  }
+  o.models = models.sort((a, b) => a.id.localeCompare(b.id));
+  o.modelsAt = Date.now();
+  const dropped = dropUnticked(o);
+  db.omniroute = o;
+  save(db);
+  audit(actor, "omniroute-set", "*", `Model list refreshed: ${models.length} models${dropped.length ? `; cleared ${dropped.join(", ")}` : ""}`);
+  return { ok: true, omniroute: getOmniRoute(), dropped };
+}
+
+/** Which models are available to agents: exactly the ids given (that exist in the fetched list) are ticked. */
+export function setOmniEnabledModels(ids: unknown, actor: Actor): Result<{ omniroute: OmniRouteSettings; dropped: string[] }> {
+  if (!Array.isArray(ids)) return fail("Send the list of ticked models.");
+  const db = load();
+  const o = omniOf(db);
+  const known = new Set(o.models.map((m) => m.id));
+  const want = new Set<string>();
+  for (const raw of ids) {
+    const id = cleanModelId(raw);
+    if (!id || !known.has(id)) return fail("One of those models is not in OmniRoute's list. Refresh the list first.");
+    want.add(id);
+  }
+  for (const m of o.models) m.enabled = want.has(m.id);
+  const dropped = dropUnticked(o);
+  db.omniroute = o;
+  save(db);
+  audit(actor, "omniroute-set", "*", `${want.size} models available to agents${dropped.length ? `; cleared ${dropped.join(", ")}` : ""}`);
+  return { ok: true, omniroute: getOmniRoute(), dropped };
+}
+
+export const getBackup = (slug: string): AgentBackup => ({ ...DEFAULT_BACKUP, ...(load().backups?.[slug] ?? {}) });
+export const listBackups = (): Record<string, AgentBackup> => {
+  const db = load();
+  return Object.fromEntries(db.agents.map((a) => [a.slug, { ...DEFAULT_BACKUP, ...(db.backups?.[a.slug] ?? {}) }]));
+};
+
+type BackupPatch = { enabled?: unknown; model?: unknown; onMissingKey?: unknown };
+function applyBackupPatch(cur: AgentBackup, patch: BackupPatch, allowed: Set<string>, actor: Actor): AgentBackup | string {
+  const next: AgentBackup = { ...cur, by: actor.email, at: Date.now() };
+  if (patch.enabled !== undefined) { if (typeof patch.enabled !== "boolean") return "Backup is on or off."; next.enabled = patch.enabled; }
+  if (patch.onMissingKey !== undefined) { if (typeof patch.onMissingKey !== "boolean") return "Use when no key is on or off."; next.onMissingKey = patch.onMissingKey; }
+  if (patch.model !== undefined) {
+    const id = patch.model === "" ? "" : cleanModelId(patch.model);
+    if (patch.model !== "" && (!id || !allowed.has(id))) return "Choose one of the models ticked as available to agents.";
+    next.model = id;
+  }
+  return next;
+}
+
+export function setBackup(slug: string, patch: BackupPatch, actor: Actor): Result<{ backup: AgentBackup }> {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  const next = applyBackupPatch({ ...DEFAULT_BACKUP, ...(db.backups?.[slug] ?? {}) }, patch, enabledIds(omniOf(db)), actor);
+  if (typeof next === "string") return fail(next);
+  db.backups = { ...(db.backups ?? {}), [slug]: next };
+  save(db);
+  audit(actor, "backup-set", slug, `Backup ${next.enabled ? "on" : "off"}, model ${next.model || "default"}, ${next.onMissingKey ? "works alone without a key" : "needs the agent's own key"}`);
+  return { ok: true, backup: next };
+}
+
+/** The same change for every agent at once ("turn backup on for every agent", "reset all to the default model"). */
+export function setBackupAll(patch: BackupPatch, actor: Actor): Result<{ changed: number }> {
+  const db = load();
+  const allowed = enabledIds(omniOf(db));
+  const out: Record<string, AgentBackup> = { ...(db.backups ?? {}) };
+  for (const a of db.agents) {
+    const next = applyBackupPatch({ ...DEFAULT_BACKUP, ...(out[a.slug] ?? {}) }, patch, allowed, actor);
+    if (typeof next === "string") return fail(next);
+    out[a.slug] = next;
+  }
+  db.backups = out;
+  save(db);
+  audit(actor, "backup-set-all", "*", `All ${db.agents.length} agents: ${Object.entries(patch).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${v === "" ? "default" : String(v)}`).join(", ")}`);
+  return { ok: true, changed: db.agents.length };
 }
 
 export const getAgentConnectors = (slug: string): AgentConnector[] => load().agentConnectors[slug] ?? [];

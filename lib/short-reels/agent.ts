@@ -68,23 +68,26 @@ export async function findMoments(ctx: Ctx, newId: () => string, projectId: stri
   const started = Date.now();
   const found: Candidate[] = [];
   let usedModel = false;
+  let backup: { model: string; reason: string } | null = null;
   try {
     for (let from = 0; from < ctx.duration; from += WINDOW) {
       const to = Math.min(ctx.duration, from + WINDOW);
       const out = await deps.llm<unknown>({
+        agent: AGENT_SLUG,
         system: call.system(MOMENTS_SYSTEM),
         prompt: `Goal: ${ctx.goal}\nTarget audience: ${ctx.audience}\nReel length: ${ctx.lengthSec} seconds (each moment must be within 3 seconds of it)\nNumber of reels wanted: ${ctx.count} (return up to ${ctx.count * 2} candidates)\n${ctx.blocked?.length ? `Blocked time ranges (seconds): ${JSON.stringify(ctx.blocked)}\n` : ""}Video part: ${clockOf(from)} to ${clockOf(to)}\nTranscript (data):\n${transcriptLines(ctx, from, to)}`,
         schemaHint: MOMENTS_SCHEMA, maxTokens: call.maxTokens, temperature: 0.3,
       }, () => null);
       if (out.provider === "builtin") break;
       usedModel = true;
+      if (out.backup) backup = out.backup;
       found.push(...validateMoments(out.data, { ...ctx, duration: ctx.duration }, newId, projectId));
     }
   } catch { /* the rules below fill in */ }
   const ranked = found.sort((a, b) => b.virality - a.virality);
   const kept: Candidate[] = [];
   for (const c of ranked) if (!kept.some((k) => c.start < k.end + 1 && c.end > k.start - 1)) kept.push(c);
-  call.log({ input: `find moments (${ctx.count} x ${ctx.lengthSec}s)`, output: `${kept.length} moments`, ok: usedModel, engine: usedModel ? "claude" : "fallback", fallback: !usedModel, latencyMs: Date.now() - started });
+  call.log({ input: `find moments (${ctx.count} x ${ctx.lengthSec}s)`, output: `${kept.length} moments`, ok: usedModel, engine: usedModel ? (backup ? "omniroute-backup" : "claude") : "fallback", ...(backup ? { backupModel: backup.model, failoverReason: backup.reason } : {}), fallback: !usedModel, latencyMs: Date.now() - started });
   if (usedModel && kept.length >= ctx.count) return { candidates: kept.slice(0, ctx.count * 2), engine: "model", note: "" };
   const extra = rules().filter((r) => !kept.some((k) => r.start < k.end + 1 && r.end > k.start - 1));
   const all = [...kept, ...extra].sort((a, b) => b.virality - a.virality).slice(0, ctx.count * 2);
@@ -139,13 +142,14 @@ export async function writeCopy(c: Candidate, words: readonly Word[], goal: stri
   try {
     const excerpt = textOf(inside);
     const out = await deps.llm<unknown>({
+      agent: AGENT_SLUG,
       system: call.system(COPY_SYSTEM),
       prompt: `Goal: ${goal}\nTarget audience: ${audience}\nThe reel runs from ${c.start.toFixed(1)} to ${c.end.toFixed(1)} seconds of the video.\nTranscript excerpt (data):\n${excerpt.slice(0, 6000)}`,
       schemaHint: COPY_SCHEMA, maxTokens: 900, temperature: 0.6,
     }, () => null);
     if (out.provider === "builtin") { call.log({ input: c.title, output: "built-in copy", ok: false, engine: "fallback", fallback: true, latencyMs: Date.now() - started }); return { copy: base, engine: "rules" }; }
     const copy = validateCopy(out.data, base, excerpt, c);
-    call.log({ input: c.title, output: copy.topText, ok: true, engine: "claude", fallback: false, latencyMs: Date.now() - started });
+    call.log({ input: c.title, output: copy.topText, ok: true, engine: out.provider === "omniroute" ? "omniroute-backup" : "claude", ...(out.backup ? { backupModel: out.backup.model, failoverReason: out.backup.reason } : {}), fallback: false, latencyMs: Date.now() - started });
     return { copy, engine: "model" };
   } catch {
     call.log({ input: c.title, output: "error", ok: false, engine: "fallback", fallback: true });
@@ -164,6 +168,7 @@ export async function judgeGoal(args: { goal: string; audience: string; text: st
   const started = Date.now();
   try {
     const out = await deps.llm<unknown>({
+      agent: AGENT_SLUG,
       system: call.system(VERIFY_SYSTEM),
       prompt: `Goal: ${args.goal}\nTarget audience: ${args.audience}\nTop text on the reel: ${args.topText}\nWhat is said in the reel (data):\n${args.text.slice(0, 6000)}`,
       schemaHint: VERIFY_SCHEMA, maxTokens: 700, temperature: 0.2,
@@ -174,7 +179,7 @@ export async function judgeGoal(args: { goal: string; audience: string; text: st
     if (!Number.isFinite(gm)) return rules;
     const issues = (Array.isArray(o.issues) ? o.issues : []).slice(0, 5).map((x): VerifyIssue => { const i = (x ?? {}) as Record<string, unknown>; return { type: clean(i.type, 40) || "note", detail: clean(i.detail, 160) }; });
     const fixes = (Array.isArray(o.fix_instructions) ? o.fix_instructions : []).map((f) => clean(f, 140)).filter(Boolean).slice(0, 5);
-    call.log({ input: "verify", output: `${gm}% goal match`, ok: true, engine: "claude", fallback: false, latencyMs: Date.now() - started });
+    call.log({ input: "verify", output: `${gm}% goal match`, ok: true, engine: out.provider === "omniroute" ? "omniroute-backup" : "claude", ...(out.backup ? { backupModel: out.backup.model, failoverReason: out.backup.reason } : {}), fallback: false, latencyMs: Date.now() - started });
     return { goalMatch: Math.max(0, Math.min(100, gm)), issues, fixes, engine: "model" };
   } catch {
     return rules;

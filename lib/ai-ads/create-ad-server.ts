@@ -2,8 +2,8 @@
 // Kept apart from create-ad.ts because that file is also imported by browser components and must not pull in node:fs.
 
 import { liveAdRules } from "@/lib/agents/rules-live";
-import { modelFetch } from "@/lib/agents/provider";
-import { agentApiKey } from "@/lib/agents/keys";
+import { modelFetch, runTags } from "@/lib/agents/provider";
+import { agentApiKey, agentCanCall } from "@/lib/agents/keys";
 import { gateAction, recordAgentRun, resolveAgent, type Resolved } from "@/lib/agents/runtime";
 import { CTAS, IMAGE_THEMES, builtinAd, clean, fit, trailingEmoji, type Cta, type CreateAdInput, type CreatedAd, type ImageTheme } from "./create-ad";
 import { CREATE_AD_SYSTEM } from "./prompts";
@@ -13,7 +13,7 @@ export const AGENT_SLUG = "ai-ads-create-ad";
 const CLAUDE_API_URL = "https://api.anthropic.com/v1/messages";
 const claudeModel = (): string => process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
 
-interface Asked { json: Record<string, unknown> | null; tokensIn: number; tokensOut: number; latencyMs: number; raw: string }
+interface Asked { json: Record<string, unknown> | null; tokensIn: number; tokensOut: number; latencyMs: number; raw: string; tags?: ReturnType<typeof runTags> }
 
 /** The prompt, model and token limit come from the agent's published config (Admin → AI agents); without one, today's built-in values. */
 async function askClaude(input: CreateAdInput, apiKey: string, fetchImpl: typeof fetch, resolved: Resolved): Promise<Asked | null> {
@@ -41,7 +41,7 @@ async function askClaude(input: CreateAdInput, apiKey: string, fetchImpl: typeof
     if (!res.ok) return null;
     const payload = (await res.json()) as { content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
     const text = (payload.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
-    const usage = { tokensIn: Number(payload.usage?.input_tokens) || 0, tokensOut: Number(payload.usage?.output_tokens) || 0, latencyMs: Date.now() - started, raw: text };
+    const usage = { tokensIn: Number(payload.usage?.input_tokens) || 0, tokensOut: Number(payload.usage?.output_tokens) || 0, latencyMs: Date.now() - started, raw: text, tags: runTags(res) };
     try {
       const json = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as unknown;
       return { json: json && typeof json === "object" ? (json as Record<string, unknown>) : null, ...usage };
@@ -66,18 +66,20 @@ export async function createAd(input: CreateAdInput, deps: { apiKey?: string; fe
   const gate = gateAction(AGENT_SLUG, "draft_ad");
   const log = (ad: CreatedAd, ok: boolean, asked: Asked | null, fb: boolean) =>
     recordAgentRun(AGENT_SLUG, {
-      resolved, input: summary, output: JSON.stringify(ad).slice(0, 2000), ok, engine: ad.engine === "claude" ? "claude" : "fallback", tokensIn: asked?.tokensIn, tokensOut: asked?.tokensOut,
+      resolved, input: summary, output: JSON.stringify(ad).slice(0, 2000), ok, engine: ad.engine === "claude" ? asked?.tags?.engine ?? "claude" : "fallback", backupModel: asked?.tags?.backupModel, failoverReason: asked?.tags?.failoverReason, tokensIn: asked?.tokensIn, tokensOut: asked?.tokensOut,
       latencyMs: asked?.latencyMs, tierOutcome: gate.outcome, fallback: fb, outcome: "ad drafted",
     });
 
   // Paused, over its monthly cap, or the draft action is not allowed to run on its own: the built-in draft answers.
   const stopped = (!resolved.ok && resolved.reason !== "no-config") || !gate.allowed;
   const apiKey = (deps.apiKey ?? agentApiKey(AGENT_SLUG)).trim();
-  if (!apiKey || stopped) {
+  // A key given by a test is used as it is; otherwise the agent may also run on OmniRoute alone (no key) or fall back to it.
+  const canCall = deps.apiKey !== undefined ? !!apiKey : agentCanCall(AGENT_SLUG);
+  if (!canCall || stopped) {
     log(fallback, true, null, true);
     return fallback;
   }
-  const asked = await askClaude(input, apiKey, deps.fetchImpl ?? modelFetch(AGENT_SLUG), resolved);
+  const asked = await askClaude(input, apiKey, deps.fetchImpl ?? modelFetch(AGENT_SLUG, { budgetMs: 40_000 }), resolved);
   const j = asked?.json ?? null;
   if (!j) {
     log(fallback, false, asked, true);

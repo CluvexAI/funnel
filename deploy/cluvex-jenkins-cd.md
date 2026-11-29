@@ -1,0 +1,146 @@
+# Jenkins CD: Docker image on a VPS
+
+What the `Jenkinsfile` does on **`main`**, after the CI stages pass:
+
+```
+npm ci → type check · lint · unit tests → docker build → push <repo>:<sha> and <repo>:main
+       → "Deploy <image> to production?" (manual approval, no executor held while waiting)
+       → scp docker-compose.prod.yml + run remote-deploy.sh over SSH
+       → pull → snapshot data/ → replace the one container → health check → rollback if unhealthy
+```
+
+Every other branch and PR runs CI only (with a plain `npm run build` instead of the image).
+
+Files:
+
+| File | Role |
+|---|---|
+| `Jenkinsfile` | Pipeline (CI everywhere, CD on `main`) |
+| `Dockerfile`, `.dockerignore` | Production image: `next start` on port 3000, data on `/app/.data` and `/app/uploads` |
+| `deploy/docker/docker-compose.prod.yml` | Copied to the server on every deploy as `/opt/cluvex/docker-compose.yml` |
+| `deploy/docker/remote-deploy.sh` | Runs on the server: deploy, health check, automatic rollback, `--rollback` |
+
+---
+
+## 1. Rules the deploy keeps
+
+- **Exactly one instance.** Stores are whole documents cached in memory (README, "Hosting notes"). The
+  compose file uses one fixed-name container and no replicas, and the deploy **stops the old container
+  before starting the new one**. Expect a short gap in service on each deploy. Blue/green with two
+  containers sharing `data/` would corrupt data, so don't add it.
+- **Jenkins never holds runtime secrets.** They live in `/opt/cluvex/.env.production` on the server.
+  Jenkins only holds what the *build* needs (`cluvex-prod-build-env`) plus deploy access.
+- **Immutable images.** The deploy always uses `<repo>:<git sha>`. `<repo>:main` is just a moving pointer
+  for people.
+- **Data is snapshotted** to `/opt/cluvex/backups/data-<UTC time>.tgz` before every switch (the last 10
+  are kept). Uploads aren't snapshotted (they're large, and new releases don't rewrite them).
+
+---
+
+## 2. One-time server setup (VPS, Ubuntu/Debian)
+
+```bash
+# Docker Engine + compose plugin: https://docs.docker.com/engine/install/
+sudo adduser --disabled-password --gecos "" deploy
+sudo usermod -aG docker deploy
+sudo mkdir -p /opt/cluvex/{data,uploads,backups}
+sudo chown -R deploy:deploy /opt/cluvex
+# The container runs as uid 1000 (user "node"): it must be able to write data/ and uploads/.
+sudo chown -R 1000:1000 /opt/cluvex/data /opt/cluvex/uploads
+```
+
+1. **Runtime env.** Copy `deploy/production.env.example` to `/opt/cluvex/.env.production`, fill in real
+   values, then `chmod 600`. At minimum: `SESSION_SECRET`, `TOKEN_ENC_KEY`, `PORTAL_ENC_KEY`,
+   `FILES_ENC_KEY`, `KYC_ENC_KEY`, `APP_ORIGIN`, `NEXT_PUBLIC_APP_ORIGIN`, `CRON_SECRET`, `INSFORGE_URL`,
+   `INSFORGE_API_KEY`, `SMTP_*`.
+2. **Deploy SSH key.** Add the public half of the Jenkins key to `/home/deploy/.ssh/authorized_keys`.
+3. **Registry pull access.** As `deploy`, log in once with a read-only token:
+   `echo <token> | docker login ghcr.io -u <user> --password-stdin`
+4. **HTTPS.** Run Caddy on the host and proxy to the container:
+   ```
+   cluvex.in {
+     reverse_proxy 127.0.0.1:3000
+   }
+   ```
+   For reseller custom domains (`DOMAIN_PROVISIONER=caddy`), see `deploy/custom-domains.md`.
+5. **Existing data.** If the app already ran on this server, copy its `.data/` into `/opt/cluvex/data/`
+   and `uploads/` into `/opt/cluvex/uploads/` before the first deploy.
+6. **Cron.** After the first deploy, follow `deploy/cron.md` (`POST /api/cron/tick`, `CRON_SECRET`).
+
+---
+
+## 3. One-time Jenkins setup
+
+**Plugins:** Pipeline, Git, Multibranch Pipeline (or GitHub Branch Source), Docker Pipeline, Credentials
+Binding, SSH Credentials, **Lockable Resources**, **Pipeline: Milestone Step**, JUnit, Timestamper,
+AnsiColor, Workspace Cleanup, HTML Publisher.
+
+**Agents:** label `docker`, Linux, Docker Engine with BuildKit (Docker 23+), at least 4 vCPU / 8 GB RAM /
+30 GB disk. The image build runs on the agent's own Docker; the CI stages run inside `node:22-bookworm`.
+
+**Job:** Multibranch Pipeline on `https://github.com/CluvexAI/funnel.git`, script path `Jenkinsfile`,
+**with no submodule checkout** (`google-maps-scraper-kit` has no `.gitmodules` entry).
+
+**Credentials** (Manage Jenkins → Credentials):
+
+| ID | Kind | Contents |
+|---|---|---|
+| `cluvex-ci-env` | Secret file | CI build env for branches/PRs: CI-only random values (see the Jenkins CI plan, Section 4) |
+| `cluvex-prod-build-env` | Secret file | Env needed **while building** the production image (may be empty, see 5.1). Mounted as a BuildKit secret, never stored in the image |
+| `cluvex-registry` | Username + password | Registry user and a token with **push** rights (GHCR: a PAT with `write:packages`) |
+| `cluvex-prod-ssh` | SSH username with private key | Username `deploy` + the private key from step 2.2 |
+| `cluvex-prod-known-hosts` | Secret file | Output of `ssh-keyscan -t ed25519 <server>` (check the fingerprint against the server). Host key checking stays on |
+
+**Global env vars** (Manage Jenkins → System → Environment variables):
+
+| Name | Example | Required |
+|---|---|---|
+| `CLUVEX_PROD_HOST` | `203.0.113.10` or `app.cluvex.in` | yes |
+| `CLUVEX_IMAGE_REPO` | `ghcr.io/cluvexai/funnel` (default) | no |
+| `CLUVEX_PUBLIC_ORIGIN` | `https://cluvex.in` (default), baked into the browser bundle | no |
+| `CLUVEX_PROD_DIR` | `/opt/cluvex` (default) | no |
+| `CLUVEX_DEPLOYERS` | `cluvex-deployers` (default): the Jenkins user(s)/group(s) allowed to approve | no |
+
+---
+
+## 4. Daily use
+
+- **Deploy:** merge to `main`. When CI and the image push pass, the build waits at **Approve deploy**.
+  Click **Deploy**. If a newer `main` build reaches the approval step, older ones still waiting are
+  cancelled (milestones). A build already deploying is never interrupted (lock).
+- **Rollback (automatic):** if `/login` isn't healthy within 5 minutes, `remote-deploy.sh` starts the
+  previous image again and the build fails.
+- **Rollback (manual):** back to the image before the current one:
+  ```bash
+  ssh deploy@<server> "bash -s -- --rollback" < deploy/docker/remote-deploy.sh
+  ```
+  Or deploy any earlier image by its sha:
+  `ssh deploy@<server> "bash -s -- ghcr.io/cluvexai/funnel:<sha>" < deploy/docker/remote-deploy.sh`
+- **Restore data** (only if a release damaged stores): `docker compose down`, extract the matching
+  `backups/data-*.tgz` over `data/`, then start the previous image.
+- **History:** `/opt/cluvex/releases.log`, plus `release.current` / `release.previous`.
+- **Ops scripts** inside the container (stop writes first where the README says so):
+  `docker exec -it cluvex-app npm run bio:hosts`
+
+---
+
+## 5. Not verified yet / to check on the first run
+
+1. **Build without any env file: verified.** A clean checkout of the committed branch ran `npm ci` and
+   `npm run build` with no env file (309/309 pages), so `cluvex-prod-build-env` can be an empty file. If a
+   later change makes `docker build` fail with `Missing secret: …`, put those names (random build-only
+   values are fine) into that credential.
+2. **Commit everything the build needs.** Jenkins builds only what's committed. The working copy this
+   pipeline was written from has a lot of uncommitted work (for example `lib/outreach/decodo.ts` and
+   `patches/open-higgsfield-seedance.patch` are untracked but used by code or tests). A green local build
+   doesn't prove the committed tree builds.
+3. **Features that need tools the image doesn't have:** Android app builds (Java / Android SDK), Whisper
+   transcription (Python), `yt-dlp`, and the Google Maps scraper engine (submodule, Python) aren't in the
+   image. Those features fail cleanly or stay off until the tools are added (extra `apt-get`/`pip` lines
+   in the runner stage, or separate containers).
+4. **Image size.** The runtime keeps the full `node_modules` (including dev tools such as tsx and
+   TypeScript) so `next.config.ts`, ffmpeg-static and the ops scripts work. Expect roughly 1.5–2 GB.
+   Slimming it (`output: "standalone"`) is a separate change and needs a check that ffmpeg-static and the
+   files read from computed paths are still included.
+5. **Playwright image tag** `mcr.microsoft.com/playwright:v1.64.1-noble`: confirm it exists before
+   enabling `RUN_E2E`.

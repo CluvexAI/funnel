@@ -203,6 +203,9 @@ export interface RunInfo {
   ok: boolean;
   engine: AgentRun["engine"];
   model?: string;
+  /** Set when OmniRoute answered: the model it used and why the main call was not used. */
+  backupModel?: string;
+  failoverReason?: string;
   tokensIn?: number;
   tokensOut?: number;
   latencyMs?: number;
@@ -219,13 +222,15 @@ export function recordAgentRun(slug: string, r: RunInfo): AgentRun | null {
   if (!runtimeEnabled()) return null;
   try {
     const cfg = r.resolved?.ok ? r.resolved.config : null;
-    const model = r.model ?? cfg?.model ?? "";
+    // A run OmniRoute answered shows the backup model (its cost is an estimate: OmniRoute's prices are not known here).
+    const model = r.backupModel || (r.model ?? cfg?.model ?? "");
     const tokensIn = r.tokensIn ?? 0;
     const tokensOut = r.tokensOut ?? 0;
     return recordRun({
       agent: slug, versionId: cfg?.version.id ?? null, versionN: cfg?.version.n ?? null, at: Date.now(), input: r.input, output: r.output, ok: r.ok, engine: r.engine, model,
       tokensIn, tokensOut, costUsd: r.costUsd ?? costUsd(model, tokensIn, tokensOut), latencyMs: r.latencyMs ?? 0, tierOutcome: r.tierOutcome ?? "n/a", fallback: r.fallback ?? false,
       outcome: r.outcome ?? "", source: r.source ?? "run",
+      ...(r.backupModel ? { backupModel: r.backupModel, failoverReason: (r.failoverReason ?? "").slice(0, 40) } : {}),
     });
   } catch {
     return null;

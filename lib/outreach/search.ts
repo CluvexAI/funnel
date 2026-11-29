@@ -158,18 +158,24 @@ export function parseQuery(text: string): { filters: Filters; understood: string
   for (const [w, lvl] of LEVEL_WORDS) if (new RegExp(`[ ,]${w.replace(/[-+]/g, "\\$&")}[ ,]`).test(q) && !f.levels.includes(lvl)) { f.levels.push(lvl); understood.push(`level: ${lvl}`); }
   // "Marketing directors" names a department; "in the marketing industry" names an industry.
   const usedAsDept = new Set<string>();
+  // "Head of marketing", "director of sales": a level and a department, never the marketing industry.
+  if (/[ ,]heads?\s+of\s/.test(q) && !f.levels.includes("Head")) { f.levels.push("Head"); understood.push("level: Head"); }
   for (const [w, d] of DEPT_QUERY) {
-    if (new RegExp(`[ ,]${w.trim()}\\s+(?:director|manager|head|vp|lead|executive|specialist|professional|officer|team|people|engineer|developer)s?\\b`).test(q)) {
+    if (new RegExp(`[ ,]${w.trim()}\\s+(?:director|manager|head|vp|lead|executive|specialist|professional|officer|team|people|engineer|developer)s?\\b`).test(q)
+      || new RegExp(`[ ,](?:heads?|directors?|vps?|vice presidents?|managers?|chief)\\s+of\\s+${w.trim()}\\b`).test(q)) {
       usedAsDept.add(w.trim());
       if (!f.departments.includes(d)) { f.departments.push(d); understood.push(`department: ${d}`); }
     }
   }
   for (const [w, d] of INDUSTRY_QUERY) if (!usedAsDept.has(w) && q.includes(w) && !f.industries.includes(d)) { f.industries.push(d); understood.push(`industry: ${d}`); }
   if (!f.industries.length) for (const [w, d] of DEPT_QUERY) if (new RegExp(`[ ,]${w}`).test(q) && !f.departments.includes(d)) { f.departments.push(d); understood.push(`department: ${d}`); }
-  const loc = /\b(?:in|from|based in|located in|of)\s+(?:the\s+)?([a-z]{2,}(?:\s[a-z]{2,}){0,2})\b(?=\s+(?:companies|company|firms|startups|businesses|clinics|agencies|with|that|who|having)\b|\s*$|\s*,)/i.exec(text.replace(/[.]/g, " "));
+  // The place never runs over a linking word: "head of marketing in Kolkata" is Kolkata, not "marketing in kolkata".
+  const loc = /\b(?:in|from|based in|located in|of)\s+(?:the\s+)?((?!(?:with|that|who|having|and|phone|email|number|in|of|from|at|for)\b)[a-z]{2,}(?:\s(?!(?:with|that|who|having|and|phone|email|number|in|of|from|at|for)\b)[a-z]{2,}){0,2})\b(?=\s+(?:companies|company|firms|startups|businesses|clinics|agencies|with|that|who|having|and|phone|email|number)\b|\s*\+?\d|\s*$|\s*,)/i.exec(text.replace(/[.]/g, " "));
   const place = loc?.[1]?.trim();
   if (place && !INDUSTRY_QUERY.some(([w]) => lc(place).includes(w)) && !/\b(industry|sector)\b/i.test(place)) { f.locations.push(place.replace(/^(us|usa|u s)$/i, "United States")); understood.push(`location: ${f.locations[0]}`); }
   else { const us = /\b(us|usa|american)\b/i.test(text); if (us) { f.locations.push("United States"); understood.push("location: United States"); } }
+  const dial = /(?:^|[\s,(])(\+\d{1,3})(?=[\s,)]|$)/.exec(text);
+  if (dial) { f.phoneCode = cleanDialCode(dial[1]); if (f.phoneCode) understood.push(`phone code: ${f.phoneCode}`); }
   const emp = /(\d[\d,]*)\s*(?:\+|-|to)?\s*(\d[\d,]*)?\s*employees/i.exec(text);
   if (emp) { const b = sizeBucket(emp[2] ?? emp[1]); if (b) { f.sizes.push(b); understood.push(`company size: ${b}`); } }
   const title = /\b(?:titled|job title|title)\s+([a-z ]{3,40})/i.exec(text);

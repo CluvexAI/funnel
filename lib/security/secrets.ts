@@ -42,7 +42,13 @@ export interface Cipher {
 
 /** AES-256-GCM envelope "iv:tag:ciphertext" (base64). `salt` keeps each domain's key distinct. */
 export function makeCipher(salt: string, envNames: string[]): Cipher {
-  const derive = (secret: string) => scryptSync(secret, salt, 32);
+  // scrypt is deliberately slow; the same secret always gives the same key, so derive it once per secret.
+  const derived = new Map<string, Buffer>();
+  const derive = (secret: string): Buffer => {
+    let k = derived.get(secret);
+    if (!k) { k = scryptSync(secret, salt, 32); derived.set(secret, k); }
+    return k;
+  };
 
   function currentKey(): Buffer {
     const v = firstEnv(envNames);

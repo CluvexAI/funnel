@@ -4,7 +4,7 @@
 // absent: the AI agent master switch (settings), consent capture (lead-magnet editor) and the pipeline kill switch.
 
 import { CREATE_AD_SYSTEM, PROMOTE_SYSTEM } from "@/lib/ai-ads/prompts";
-import type { ActionDef, AgentClass, RoleSpec } from "./types";
+import type { ActionDef, AgentClass, OmniTier, RoleSpec } from "./types";
 
 export interface AgentSeed {
   slug: string;
@@ -20,6 +20,9 @@ export interface AgentSeed {
   model: string;
   maxTokens: number;
   params?: Record<string, string>;
+  /** "n/a": this agent never calls a language model, so the OmniRoute backup does not apply to it. `backupNote` says why. */
+  backup?: "n/a";
+  backupNote?: string;
 }
 
 const SONNET_5 = "claude-sonnet-5-5";
@@ -89,6 +92,8 @@ export const AGENT_SEEDS: AgentSeed[] = [
     instructions: "Documentation only: this employee has no prompt. It draws the brief produced by Create Ad. The layout and the five theme colours below are read by the app; change the brief rules in Create Ad's instructions.",
     model: "—",
     maxTokens: 0,
+    backup: "n/a",
+    backupNote: "It draws the image in the browser from a brief; there is no model call to back up.",
   },
 
   // ─── B. Claude AI Agents ──────────────────────────────────────────────────────────────────────────────────────
@@ -183,6 +188,19 @@ export const AGENT_SEEDS: AgentSeed[] = [
     instructions: "",
     model: SONNET_4,
     maxTokens: 4096,
+  },
+  {
+    slug: "ad-offers-agent",
+    name: "Ad offers and copy",
+    cls: "B",
+    codePath: "lib/client-portals/ad-offers.ts",
+    summary: "Writes the headline offers and the three ad copies in the Instant Ad Builder (Paid Ads > Launch Ad), with built-in offers as the fallback.",
+    wired: true,
+    actions: [draft("draft_offers", "Draft headline offers"), draft("draft_copies", "Draft ad copies")],
+    role: role("Write short, honest ad offers and ad copy for a local business's customers.", "Niche, business name, the owner's request, the 360° business profile and the owner's facts.", "JSON arrays: three or more offers under the length limit, and exactly three ad copies of 250 to 450 characters.", "Never invent prices, percentages, awards, guarantees or services the business does not offer.", "The owner reviews the ad before it is published."),
+    instructions: "",
+    model: SONNET_4,
+    maxTokens: 1500,
   },
   {
     slug: "ai-content-agent",
@@ -305,6 +323,8 @@ export const AGENT_SEEDS: AgentSeed[] = [
     instructions: "Documentation only: this employee runs on rules, not a prompt. The numeric parameters below (minimum spend and clicks, the scale and pause lines, the largest budget step) are read by the app; the rest document the rules in components/ai-ads/employee.ts.",
     model: "—",
     maxTokens: 0,
+    backup: "n/a",
+    backupNote: "It runs on rules only; there is no model call to back up.",
     params: { target_roas: "3", monthly_budget: "50000", min_spend: "500", min_clicks: "30", scale_at: "1.2", pause_at: "0.5", max_scale_step_pct: "20", scale_rule: "ROAS at or above 120% of target", hold_rule: "ROAS within the target band", improve_rule: "ROAS below target but above the pause line", pause_rule: "ROAS well below target after the minimum spend" },
   },
   {
@@ -319,6 +339,8 @@ export const AGENT_SEEDS: AgentSeed[] = [
     instructions: "Documentation only: the playbooks stay as they are. The parameters below set what a NEW pipeline starts with and a platform send window every pipeline must respect; Guardrails > banned terms are added to every message check; Approval tiers > send a message can require approval or forbid autonomous sending; Pause stops every send. Consent, DLT/SPF, voice, rate and budget checks stay in code.",
     model: "—",
     maxTokens: 0,
+    backup: "n/a",
+    backupNote: "It runs the pipeline's playbooks and the Policy Gate on rules; there is no model call to back up.",
   },
   {
     slug: "ads-niche-agent",
@@ -332,8 +354,25 @@ export const AGENT_SEEDS: AgentSeed[] = [
     instructions: "Documentation only: deterministic rules, no prompt. The default offer and campaign-draft values below are read by the Instant Ad Builder and by Create Ad's built-in fallback (components/ai-ads/niches.ts).",
     model: "—",
     maxTokens: 0,
+    backup: "n/a",
+    backupNote: "It is deterministic rules; there is no model call to back up.",
   },
 ];
+
+/** Why the OmniRoute backup does not apply to this agent (it never calls a language model), or "" when it does. */
+export const backupNotApplicable = (slug: string): string => {
+  const seed = AGENT_SEEDS.find((a) => a.slug === slug);
+  return seed?.backup === "n/a" ? seed.backupNote ?? "This agent does not call a language model." : "";
+};
+
+/** The tier an agent belongs to for OmniRoute's tier presets (Admin > OmniRoute): what kind of work its model does. */
+const TIER_OF: Record<string, OmniTier> = {
+  "ai-ads-create-ad": "writer", "ai-ads-promote": "writer", "ad-offers-agent": "writer", "ai-product-agent": "writer", "ai-content-agent": "writer", "website-builder-agent": "writer",
+  "outreach-writer": "writer", "seo-geo-fix-writer": "writer", "social-viral-strategist": "writer", "ai-audit-narrative": "writer", "content-studio-video-ai": "writer",
+  "seo-geo-content-judge": "judge", "viral-reel-agent": "judge",
+  "ai-audit-agent": "researcher", "business-profile-inference": "researcher", "outreach-search-lmstudio": "researcher",
+};
+export const backupTier = (slug: string): OmniTier => TIER_OF[slug] ?? "other";
 
 /** Generic actions given to an agent an admin adds by hand. */
 export const GENERIC_ACTIONS: ActionDef[] = [draft("draft_output", "Produce a draft"), approve("take_action", "Take an action with side effects"), never("high_risk", "High-risk action (pricing, refunds, legal, contracts)")];

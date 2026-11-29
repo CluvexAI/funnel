@@ -3,7 +3,8 @@
 // DOGRAH_DIR points at the dograh-voice-agent folder (default: ../dograh-voice-agent). DOGRAH_AUTOSTART=0 turns auto-start off.
 
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import net from "node:net";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { API_PORT, UI_PORT, checkDograh, type DograhStatus } from "./dograh";
 
@@ -40,12 +41,37 @@ export function lockState(lock: { pid: number; at: number } | null, now = Date.n
   return young ? "crashed" : "none";
 }
 
-export function logTail(env: NodeJS.ProcessEnv = process.env, max = 1500): string {
+/** Windows prints this when a .cmd wrapper is killed. It says nothing about why, so it is never shown. */
+const NOISE = /^\s*(\^C)?\s*Terminate batch job \(Y\/N\)\?\s*$/i;
+
+const tailOf = (f: string, max: number): string => {
   try {
-    const f = logFile(env);
     if (!existsSync(/*turbopackIgnore: true*/ f)) return "";
-    return readFileSync(/*turbopackIgnore: true*/ f, "utf8").slice(-max).replace(/\u001b\[[0-9;]*m/g, "").trim();
+    return readFileSync(/*turbopackIgnore: true*/ f, "utf8").slice(-max).replace(/\u001b\[[0-9;]*m/g, "").split(/\r?\n/).filter((l) => !NOISE.test(l)).join("\n").trim();
   } catch { return ""; }
+};
+
+/** The end of the start log, then of the API's own log (logs/latest/uvicorn.log), where the real error is. */
+export function logTail(env: NodeJS.ProcessEnv = process.env, max = 1500): string {
+  const start = tailOf(logFile(env), max);
+  // Only a recent API log: an old one is from an earlier run and would point at a problem that is already gone.
+  const apiFile = path.join(/*turbopackIgnore: true*/ dograhDir(env), "logs", "latest", "uvicorn.log");
+  let fresh = false;
+  try { fresh = Date.now() - statSync(/*turbopackIgnore: true*/ apiFile).mtimeMs < 15 * 60_000; } catch { /* no log */ }
+  const api = fresh ? tailOf(apiFile, max) : "";
+  return [start, api ? `API log:\n${api}` : ""].filter(Boolean).join("\n\n").slice(-max * 2);
+}
+
+/** Is the Docker engine answering (the API needs its Postgres, Redis and MinIO containers)? Checks the engine's socket; never throws. */
+export function dockerUp(timeoutMs = 1500): Promise<boolean> {
+  const sock = process.platform === "win32" ? "//./pipe/dockerDesktopLinuxEngine" : "/var/run/docker.sock";
+  return new Promise((resolve) => {
+    const c = net.connect(sock);
+    const end = (ok: boolean) => { c.destroy(); resolve(ok); };
+    c.setTimeout(timeoutMs, () => end(false));
+    c.once("connect", () => end(true));
+    c.once("error", () => end(false));
+  });
 }
 
 function stop(pid: number): void {
@@ -77,7 +103,12 @@ function launch(status: DograhStatus, env: NodeJS.ProcessEnv): { ok: true } | { 
       first = child.pid ?? 0;
     }
     if (!status.uiUp) {
-      const child = spawn(win ? "npm.cmd" : "npm", ["run", "dev", "--", "-p", String(UI_PORT)], { ...opts, cwd: path.join(/*turbopackIgnore: true*/ dir, "ui"), shell: win });
+      // Next is run directly: the npm.cmd wrapper is what asks "Terminate batch job (Y/N)?" when it is stopped.
+      const uiDir = path.join(/*turbopackIgnore: true*/ dir, "ui");
+      const nextBin = path.join(/*turbopackIgnore: true*/ uiDir, "node_modules", "next", "dist", "bin", "next");
+      const child = existsSync(/*turbopackIgnore: true*/ nextBin)
+        ? spawn(process.execPath, [nextBin, "dev", "-p", String(UI_PORT)], { ...opts, cwd: uiDir })
+        : spawn(win ? "npm.cmd" : "npm", ["run", "dev", "--", "-p", String(UI_PORT)], { ...opts, cwd: uiDir, shell: win });
       child.on("error", () => {});
       child.unref();
       first = child.pid ?? first;
@@ -101,6 +132,9 @@ export async function ensureDograh(env: NodeJS.ProcessEnv = process.env, opts: {
     if (st === "starting" && lock) return { state: "starting", status, since: lock.at };
     if (st === "stuck") return fail("The voice assistant is taking too long to start. See the log below, then press Retry.");
     if (st === "crashed") return fail("The voice assistant stopped while starting. See the log below, then press Retry.");
+  }
+  if (!status.apiUp && env.DOGRAH_DOCKER_CHECK !== "0" && !(await dockerUp())) {
+    return fail("Docker is not running. The voice assistant's database, queue and storage run in Docker. Open Docker Desktop, wait until it says it is running, then press Retry.");
   }
   if (opts.retry && lock && alive(lock.pid)) stop(lock.pid);
   const r = launch(status, env);

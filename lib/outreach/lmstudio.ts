@@ -9,12 +9,13 @@ import { openAgentCall } from "@/lib/agents/use";
 import { agentApiKey, lmBaseUrl, lmSettings, LM_DEFAULT_MODEL, LM_NO_KEY } from "@/lib/agents/keys";
 import { liveParams } from "@/lib/agents/params-live";
 import { extractJson } from "@/lib/content-studio/llm";
+import { backupAnswer } from "@/lib/agents/provider";
 
 export const LMSTUDIO_SLUG = "outreach-search-lmstudio";
 export const LMSTUDIO_DEFAULT_MODEL = LM_DEFAULT_MODEL;
 export { lmBaseUrl };
 
-export interface LmAsked { json: Record<string, unknown> | null; engine: "lmstudio" | "builtin"; why: string }
+export interface LmAsked { json: Record<string, unknown> | null; engine: "lmstudio" | "omniroute" | "builtin"; why: string }
 
 export async function askLmStudio(system: string, sentence: string, maxTokens = 500, payload?: unknown): Promise<LmAsked> {
   const lm = lmSettings();
@@ -25,7 +26,18 @@ export async function askLmStudio(system: string, sentence: string, maxTokens = 
   const timeout = Math.min(120, Math.max(5, Number(p.timeout_s) || 30)) * 1000;
   const key = agentApiKey(LMSTUDIO_SLUG); // its own key, the library's, or LMSTUDIO_API_KEY; never logged
   const started = Date.now();
-  const fail = (why: string, output: string) => { call.log({ input: sentence, output, ok: false, engine: "fallback", fallback: true, latencyMs: Date.now() - started, costUsd: 0 }); return { json: null, engine: "builtin" as const, why }; };
+  // When LM Studio cannot answer, the OmniRoute backup (Admin > OmniRoute) gets one try before the built-in reader takes over.
+  const rescue = async (reason: string): Promise<LmAsked | null> => {
+    const r = await backupAnswer(LMSTUDIO_SLUG, { system: call.system(system), user: JSON.stringify(payload ?? { sentence }), maxTokens: call.maxTokens, temperature: Number(p.temperature) }, reason, timeout);
+    const parsed = r ? extractJson(r.text) : null;
+    if (!r || !parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    call.log({ input: sentence, output: r.text.slice(0, 300), ok: true, engine: "omniroute-backup", backupModel: r.model, failoverReason: r.reason, fallback: false, outcome: "parse_search", tokensIn: r.tokensIn, tokensOut: r.tokensOut, latencyMs: Date.now() - started, costUsd: 0 });
+    return { json: parsed as Record<string, unknown>, engine: "omniroute", why: "" };
+  };
+  const fail = async (why: string, output: string, reason = "failed") => {
+    const saved = await rescue(reason);
+    if (saved) return saved;
+    call.log({ input: sentence, output, ok: false, engine: "fallback", fallback: true, latencyMs: Date.now() - started, costUsd: 0 }); return { json: null, engine: "builtin" as const, why }; };
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -33,15 +45,15 @@ export async function askLmStudio(system: string, sentence: string, maxTokens = 
       body: JSON.stringify({ model: call.model, temperature: Number(p.temperature), max_tokens: call.maxTokens, stream: false, messages: [{ role: "system", content: call.system(system) }, { role: "user", content: JSON.stringify(payload ?? { sentence }) }] }),
       signal: AbortSignal.timeout(timeout),
     });
-    if (res.status === 401 || res.status === 403) return fail("LM Studio refused the API key. Check the key on the agent (Connectors tab) or in the Shared connector library.", `HTTP ${res.status}`);
-    if (!res.ok) return fail(`LM Studio answered ${res.status}. Check the model name in AI Agents.`, `HTTP ${res.status}`);
+    if (res.status === 401 || res.status === 403) return await fail("LM Studio refused the API key. Check the key on the agent (Connectors tab) or in the Shared connector library.", `HTTP ${res.status}`, String(res.status));
+    if (!res.ok) return await fail(`LM Studio answered ${res.status}. Check the model name in AI Agents.`, `HTTP ${res.status}`, String(res.status));
     const answer = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
     const text = String(answer.choices?.[0]?.message?.content ?? "");
     const parsed = extractJson(text);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return fail("LM Studio's answer could not be used.", text.slice(0, 300));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return await fail("LM Studio's answer could not be used.", text.slice(0, 300));
     call.log({ input: sentence, output: text.slice(0, 300), ok: true, engine: "local", fallback: false, outcome: "parse_search", tokensIn: Number(answer.usage?.prompt_tokens) || 0, tokensOut: Number(answer.usage?.completion_tokens) || 0, latencyMs: Date.now() - started, costUsd: 0 });
     return { json: parsed as Record<string, unknown>, engine: "lmstudio", why: "" };
   } catch {
-    return fail("LM Studio could not be reached. Is its server running and is the address in the Shared connector library right?", "Request failed");
+    return await fail("LM Studio could not be reached. Is its server running and is the address in the Shared connector library right?", "Request failed");
   }
 }

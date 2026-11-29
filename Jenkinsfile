@@ -1,0 +1,198 @@
+// Jenkinsfile: CI + CD for Cluvex Funnel (Next.js 16 / React 19).
+//
+//   every branch / PR : npm ci → type check · lint · unit tests → production build
+//   main              : … → Docker image → push → manual approval → deploy to the VPS (docker compose) → health check
+//
+// Setup (credentials, Jenkins env vars, server): deploy/jenkins-cd.md
+
+pipeline {
+  agent none
+
+  options {
+    timestamps()
+    ansiColor('xterm')
+    buildDiscarder(logRotator(numToKeepStr: '30', artifactNumToKeepStr: '10'))
+    skipDefaultCheckout(true)
+  }
+
+  parameters {
+    booleanParam(name: 'RUN_E2E', defaultValue: false, description: 'Run the Playwright parity suite (needs Linux baselines; see the Jenkins CI plan, step 6)')
+  }
+
+  stages {
+    stage('CI and image') {
+      agent { label 'docker' }
+      options { timeout(time: 75, unit: 'MINUTES') }
+      environment {
+        CI = 'true'
+        NEXT_TELEMETRY_DISABLED = '1'
+        // npm cache inside the workspace: writable by the container user and kept between builds on this agent.
+        npm_config_cache = "${WORKSPACE}/.npm-cache"
+        NODE_OPTIONS = '--max-old-space-size=6144'
+      }
+      stages {
+        stage('Checkout') {
+          steps {
+            checkout scm   // no submodules: google-maps-scraper-kit has no .gitmodules entry
+            sh 'rm -rf .data .next .next-e2e reports && mkdir -p reports'
+            script {
+              env.GIT_SHA = sh(returnStdout: true, script: 'git rev-parse --short=12 HEAD').trim()
+              env.IMAGE_REPO = env.CLUVEX_IMAGE_REPO ?: 'ghcr.io/cluvexai/funnel'
+              env.IMAGE_REF = "${env.IMAGE_REPO}:${env.GIT_SHA}"
+            }
+          }
+        }
+
+        stage('Install') {
+          agent { docker { image 'node:22-bookworm'; reuseNode true } }
+          steps {
+            sh 'node -v && npm -v'
+            sh 'npm ci --no-audit --no-fund'
+          }
+        }
+
+        stage('Checks') {
+          parallel {
+            stage('Type check') {
+              agent { docker { image 'node:22-bookworm'; reuseNode true } }
+              steps { sh 'npx tsc --noEmit -p .' }
+            }
+            stage('Lint') {
+              agent { docker { image 'node:22-bookworm'; reuseNode true } }
+              steps {
+                // Non-blocking until the existing lint errors are fixed.
+                catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') { sh 'npm run lint' }
+              }
+            }
+            stage('Unit tests') {
+              agent { docker { image 'node:22-bookworm'; reuseNode true } }
+              steps {
+                sh 'npx vitest run --reporter=default --reporter=junit --outputFile.junit=reports/vitest-junit.xml'
+              }
+              post { always { junit allowEmptyResults: false, testResults: 'reports/vitest-junit.xml' } }
+            }
+          }
+        }
+
+        // Branches and PRs: plain production build with CI-only values. On main the image build below is the build.
+        stage('Build') {
+          when { beforeAgent true; not { branch 'main' } }
+          agent { docker { image 'node:22-bookworm'; reuseNode true } }
+          steps {
+            withCredentials([file(credentialsId: 'cluvex-ci-env', variable: 'CI_ENV_FILE')]) {
+              sh 'cp "$CI_ENV_FILE" .env.production.local'
+              sh 'npm run build'
+            }
+          }
+          post { always { sh 'rm -f .env.production.local' } }
+        }
+
+        stage('E2E parity') {
+          when { beforeAgent true; expression { params.RUN_E2E } }
+          agent { docker { image 'mcr.microsoft.com/playwright:v1.64.1-noble'; reuseNode true } }
+          steps { sh 'npm run e2e:parity' }
+          post {
+            always {
+              publishHTML(target: [reportDir: 'playwright-report', reportFiles: 'index.html', reportName: 'Playwright parity', keepAll: true, allowMissing: true, alwaysLinkToLastBuild: true])
+              archiveArtifacts artifacts: 'test-results/**', allowEmptyArchive: true
+            }
+          }
+        }
+
+        stage('Docker image') {
+          when { branch 'main' }
+          steps {
+            withCredentials([file(credentialsId: 'cluvex-prod-build-env', variable: 'BUILD_ENV_FILE')]) {
+              sh '''
+                set -eu
+                DOCKER_BUILDKIT=1 docker build \
+                  --pull \
+                  --build-arg NEXT_PUBLIC_APP_ORIGIN="${CLUVEX_PUBLIC_ORIGIN:-https://cluvex.in}" \
+                  --secret id=buildenv,src="$BUILD_ENV_FILE" \
+                  --label org.opencontainers.image.revision="$(git rev-parse HEAD)" \
+                  --label org.opencontainers.image.source="https://github.com/CluvexAI/funnel" \
+                  -t "$IMAGE_REF" \
+                  -t "$IMAGE_REPO:main" \
+                  .
+              '''
+            }
+          }
+        }
+
+        stage('Push image') {
+          when { branch 'main' }
+          steps {
+            withCredentials([usernamePassword(credentialsId: 'cluvex-registry', usernameVariable: 'REG_USER', passwordVariable: 'REG_PASS')]) {
+              sh '''
+                set -eu
+                REGISTRY="${IMAGE_REPO%%/*}"
+                echo "$REG_PASS" | docker login "$REGISTRY" -u "$REG_USER" --password-stdin
+                docker push "$IMAGE_REF"
+                docker push "$IMAGE_REPO:main"
+              '''
+            }
+            // The deploy runs in a later stage (maybe on another agent): carry the same commit's deploy files over.
+            stash name: 'deploy-files', includes: 'deploy/docker/**'
+            script { currentBuild.description = "image ${env.IMAGE_REF}" }
+          }
+          post {
+            always { sh 'docker logout "${IMAGE_REPO%%/*}" || true' }
+          }
+        }
+      }
+      post {
+        always {
+          sh 'rm -f .env.production.local || true'
+          cleanWs(deleteDirs: true, notFailBuild: true, patterns: [[pattern: '.data/**', type: 'INCLUDE'], [pattern: '.env*.local', type: 'INCLUDE']])
+        }
+      }
+    }
+
+    // No agent while waiting: an open approval doesn't hold an executor.
+    stage('Approve deploy') {
+      when { branch 'main' }
+      steps {
+        // A newer main build that reaches this point cancels older ones still waiting for approval.
+        milestone(ordinal: 10, label: 'awaiting approval')
+        script {
+          timeout(time: 1, unit: 'DAYS') {
+            input message: "Deploy ${env.IMAGE_REF} to production?", ok: 'Deploy', submitter: (env.CLUVEX_DEPLOYERS ?: 'cluvex-deployers')
+          }
+        }
+        // Once approved, older builds can no longer deploy over this one.
+        milestone(ordinal: 20, label: 'approved')
+      }
+    }
+
+    stage('Deploy') {
+      when { beforeAgent true; branch 'main' }
+      agent { label 'docker' }
+      options { timeout(time: 20, unit: 'MINUTES') }
+      steps {
+        unstash 'deploy-files'
+        // One deploy at a time (needs the Lockable Resources plugin). The app must run as exactly one instance.
+        lock(resource: 'cluvex-production') {
+          withCredentials([
+            sshUserPrivateKey(credentialsId: 'cluvex-prod-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER'),
+            file(credentialsId: 'cluvex-prod-known-hosts', variable: 'KNOWN_HOSTS')
+          ]) {
+            sh '''
+              set -eu
+              : "${CLUVEX_PROD_HOST:?set the CLUVEX_PROD_HOST Jenkins env var (see deploy/jenkins-cd.md)}"
+              APP_DIR="${CLUVEX_PROD_DIR:-/opt/cluvex}"
+              SSH="ssh -i $SSH_KEY -o IdentitiesOnly=yes -o UserKnownHostsFile=$KNOWN_HOSTS -o StrictHostKeyChecking=yes"
+              # Ship this commit's compose file, then run the deploy script on the server.
+              scp -i "$SSH_KEY" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KNOWN_HOSTS" -o StrictHostKeyChecking=yes \
+                deploy/docker/docker-compose.prod.yml "$SSH_USER@$CLUVEX_PROD_HOST:$APP_DIR/docker-compose.yml"
+              $SSH "$SSH_USER@$CLUVEX_PROD_HOST" "CLUVEX_APP_DIR='$APP_DIR' bash -s -- '$IMAGE_REF'" < deploy/docker/remote-deploy.sh
+            '''
+          }
+        }
+      }
+      post {
+        success { echo "Deployed ${env.IMAGE_REF} to ${env.CLUVEX_PROD_HOST}" }
+        failure { echo "Deploy failed. remote-deploy.sh rolls back to the previous image when the health check fails; check the log above." }
+      }
+    }
+  }
+}

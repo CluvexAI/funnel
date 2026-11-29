@@ -12,8 +12,8 @@
 
 import { connectorAllowed } from "@/lib/agents/runtime";
 import { openAgentCall } from "@/lib/agents/use";
-import { modelFetch } from "@/lib/agents/provider";
-import { agentApiKey } from "@/lib/agents/keys";
+import { modelFetch, runTags } from "@/lib/agents/provider";
+import { agentApiKey, agentCanCall } from "@/lib/agents/keys";
 import { classifyCategory, type CategoryDef, type CategoryId } from "./categories";
 import { searchPlacesFree } from "./places";
 
@@ -240,14 +240,14 @@ export const PROFILE_SYSTEM =
 
 /** Claude reads the raw evidence (GMB + site text) and states what the business really offers. */
 export async function synthesize(i: ResearchInput, gmb: GmbEvidence | null, siteText: string): Promise<WebEvidence | null> {
+  if (!agentCanCall(PROFILE_AGENT) || (!gmb && !siteText)) return null;
   const key = agentApiKey(PROFILE_AGENT);
-  if (!key || (!gmb && !siteText)) return null;
   // Prompt additions, model and limit come from the agent's published config (Admin > AI agents); until one is published, today's values.
   const call = openAgentCall(PROFILE_AGENT, { model: process.env.CLAUDE_MODEL || "claude-sonnet-4-5", maxTokens: 700 }, { task: i.businessName, action: "infer_profile" });
   if (call.stopped) return null;
   const started = Date.now();
   try {
-    const res = await modelFetch(PROFILE_AGENT)("https://api.anthropic.com/v1/messages", {
+    const res = await modelFetch(PROFILE_AGENT, { budgetMs: 9_000 })("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({
@@ -269,7 +269,7 @@ export async function synthesize(i: ResearchInput, gmb: GmbEvidence | null, site
     const j = JSON.parse(text.slice(s, e + 1)) as Partial<WebEvidence>;
     const arr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim().slice(0, 60)) : []);
     const out = { offerings: arr(j.offerings).slice(0, 15), notOffered: arr(j.notOffered).slice(0, 10), summary: typeof j.summary === "string" ? j.summary.slice(0, 200) : "" };
-    call.log({ input, output: JSON.stringify(out).slice(0, 2000), ok: true, engine: "claude", fallback: false, outcome: "profile inferred", ...usage });
+    call.log({ input, output: JSON.stringify(out).slice(0, 2000), ok: true, ...runTags(res), fallback: false, outcome: "profile inferred", ...usage });
     return out;
   } catch {
     call.log({ input: i.businessName, output: "Could not reach Claude", ok: false, engine: "fallback", fallback: true });

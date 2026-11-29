@@ -13,10 +13,12 @@ import { cleanFilters, isEmpty, parseQuery, type Filters } from "./search";
 import { buildQuery, cleanSerp, emptySerp, enrichWithAgent, needFrom, type SerpNeed, type SerpQuery } from "./serp";
 import { fetchSerp, googleUsage, serpProvider, SERP_SETUP_HINT, type SerpFetch } from "./serp-provider";
 import { cleanText } from "./model";
+import { dialCodeFor, googleCountry, type GoogleCountry } from "./dial-codes";
 import { newId } from "./model";
 import { logSearch } from "./li-hub";
 import { mutate } from "./store";
 
+const LABEL_OF: Record<string, string> = { decodo: "Decodo", brightdata: "Bright Data", "google-cse": "Google Programmable Search", dataforseo: "DataForSEO" };
 const today = (now: number) => new Date(now).toISOString().slice(0, 10);
 const countGoogle = (now: number) => mutate((db) => { db.googleSearch = db.googleSearch.day === today(now) ? { day: db.googleSearch.day, n: db.googleSearch.n + 1 } : { day: today(now), n: 1 }; });
 
@@ -53,6 +55,10 @@ export interface GoogleFound {
   q: string;
   page: number;
   found: number;
+  /** Why the people found were saved to the list but not to the LinkedIn database (after one retry); "" when they were. */
+  dbError: string;
+  /** Every result the search service returned, LinkedIn or not (a gap with `found` means links that were not recognised as LinkedIn profiles). */
+  results: number;
   added: number;
   duplicates: number;
   /** Results that did not show the place asked for. */
@@ -60,13 +66,16 @@ export interface GoogleFound {
   /** Results the LM Studio agent read. */
   readBy: number;
   engine: string;
+  /** The search service that answered, and the country Google was searched from ("" when the service picked one). */
+  provider: string;
+  country: string;
   used: number;
   limit: number;
 }
 type Fail = { ok: false; status: number; error: string };
-const skip = (why: string, page: number, now: number): GoogleFound => ({ ok: true, skipped: true, why, q: "", page, found: 0, added: 0, duplicates: 0, filtered: 0, readBy: 0, engine: "none", ...googleUsage(now) });
+const skip = (why: string, page: number, now: number): GoogleFound => ({ ok: true, skipped: true, why, q: "", page, found: 0, results: 0, dbError: "", added: 0, duplicates: 0, filtered: 0, readBy: 0, engine: "none", provider: "", country: "", ...googleUsage(now) });
 
-export interface Deps { fetchSerp?: (q: string, page: number) => Promise<SerpFetch>; ask?: typeof askLmStudio; now?: number; configured?: () => boolean }
+export interface Deps { fetchSerp?: (q: string, page: number, country?: GoogleCountry | null) => Promise<SerpFetch>; captureToDatabase?: typeof captureToDatabase; ask?: typeof askLmStudio; now?: number; configured?: () => boolean }
 
 export interface FindOpts { listId?: string; kind?: "google" | "goal"; goal?: string }
 
@@ -99,19 +108,30 @@ export async function googleFind(filtersRaw: unknown, pageRaw: unknown, useAi: b
     if (f.phoneCode && !query.phone) query = { ...query, phone: f.phoneCode };
     const built = buildQuery(query);
     // 2. Google's results for page `page`: meta title, meta description and link.
-    const got = await (deps.fetchSerp ?? ((q, p) => fetchSerp(q, p)))(built.q, page);
+    // Google is searched from the country of the phone code (or of the place), as a person there would see it: "Kolkata" "+91" from the United States finds few.
+    const country = googleCountry(f.phoneCode || query.phone.trim() || dialCodeFor(f.locations));
+    const got = await (deps.fetchSerp ?? ((q, p, c) => fetchSerp(q, p, undefined, undefined, c)))(built.q, page, country);
     if (!got.ok) throw new Error(`__skip__${got.error}`);
     // 3. The agent reads each result; the place in the form is enforced on what is saved.
     const need: SerpNeed = { ...needFrom({ location: f.locations.join(", ") }), email: [], phone: [] };
-    const items = got.items.filter((x) => /linkedin\.com\/(in|company)\//i.test(x.url)).map((x) => ({ kind: "serp" as const, title: x.title, snippet: x.snippet, url: x.url, need }));
-    let readBy = 0, added = 0, duplicates = 0, filtered = 0;
+    const dial = /^\+\d{1,3}$/.test(f.phoneCode) ? f.phoneCode : /^\+\d{1,3}$/.test(query.phone.trim()) ? query.phone.trim() : "";
+    const items = got.items.filter((x) => /linkedin\.com\/(in|company)\//i.test(x.url)).map((x) => ({ kind: "serp" as const, title: x.title, snippet: x.snippet, url: x.url, need, dial }));
+    let readBy = 0, added = 0, duplicates = 0, filtered = 0, dbError = "";
     if (items.length) {
       const e = await enrichWithAgent(items, (system, sentence, max, payload) => (deps.ask ?? askLmStudio)(system, sentence, max, payload));
       readBy = e.read;
       const r = captureProfiles(e.items, now, { listId: opts.listId });
-      if (r.ok) { added = r.added; duplicates = r.duplicates; filtered = r.filtered; await captureToDatabase(r.records); }
+      if (r.ok) {
+        added = r.added; duplicates = r.duplicates; filtered = r.filtered;
+        // The people are in the list already; the LinkedIn database is what the search that follows reads, so a failed write is tried once more and
+        // then said, never dropped (it once left 15 saved people out of the search with no word).
+        const toDb = deps.captureToDatabase ?? captureToDatabase;
+        let db = await toDb(r.records);
+        if (!db.ok) db = await toDb(r.records);
+        if (!db.ok) dbError = db.error;
+      }
     }
-    return { q: built.q, found: items.length, added, duplicates, filtered, readBy, engine: readBy ? "lmstudio" : engine };
+    return { q: built.q, provider: LABEL_OF[got.provider] ?? got.provider, country: country?.name ?? "", found: items.length, results: got.items.length, added, duplicates, filtered, readBy, dbError, engine: readBy ? "lmstudio" : engine };
   });
   if (!out.ok) {
     const at = out.error.indexOf("__skip__");

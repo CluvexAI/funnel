@@ -26,6 +26,7 @@ export const WIRING: Record<string, WiringSpec> = {
   "outreach-search-lmstudio": { files: ["lib/outreach/lmstudio.ts", "lib/outreach/extras.ts"], reads: [...OVERLAY_READS, "LM Studio server address, temperature and time limit"] },
   "seo-geo-fix-writer": { files: ["lib/seo-geo/ai.ts", "lib/seo-geo/fixes.ts"], reads: OVERLAY_READS },
   "ai-product-agent": { files: ["lib/client-portals/ai-products-server.ts", "lib/client-portals/ai-products.ts", "app/api/p/[slug]/ai-products/route.ts"], reads: OVERLAY_READS },
+  "ad-offers-agent": { files: ["lib/client-portals/ad-offers.ts", "app/api/p/[slug]/ad-offers/route.ts", "app/api/p/[slug]/ad-copy/route.ts"], reads: OVERLAY_READS },
   "ai-content-agent": { files: ["lib/client-portals/ai-content.ts", "app/api/p/[slug]/ai-content/route.ts"], reads: OVERLAY_READS },
   "business-profile-inference": { files: ["lib/client-portals/business-profile.ts"], reads: OVERLAY_READS },
   "social-viral-strategist": { files: ["lib/social-ai/employee.ts", "lib/social-ai/ai.ts", "lib/social-ai/rules.ts"], reads: OVERLAY_READS },

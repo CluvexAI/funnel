@@ -1,0 +1,908 @@
+diff --git a/public/providers/README.md b/public/providers/README.md
+index 16f8acc..444e673 100644
+--- a/public/providers/README.md
++++ b/public/providers/README.md
+@@ -18,3 +18,5 @@ Sources verified on 2026-11-02 unless otherwise noted:
+ 
+ The application serves these files locally. `ProviderMark` preserves their aspect
+ ratios and uses the same assets in provider cards, provider details and model pickers.
++
++`seedance.svg` is a neutral placeholder mark drawn for this project (an "S" on a gradient), not an official logo: Seedance is ByteDance's model and muapi.ai is the service that sells access to it. Replace it with an official asset if you have the right to use one.
+diff --git a/public/providers/seedance.svg b/public/providers/seedance.svg
+new file mode 100644
+index 0000000..c71d2ce
+--- /dev/null
++++ b/public/providers/seedance.svg
+@@ -0,0 +1,5 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Seedance">
++  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs>
++  <rect width="512" height="512" rx="128" fill="url(#g)"/>
++  <path d="M352 176c-24-24-56-32-96-32-56 0-96 28-96 68 0 96 192 32 192 112 0 40-40 68-96 68-48 0-84-12-108-40" fill="none" stroke="#fff" stroke-width="40" stroke-linecap="round"/>
++</svg>
+diff --git a/scripts/verify-runtime-provider-config.mjs b/scripts/verify-runtime-provider-config.mjs
+index fd7dd23..143a17e 100644
+--- a/scripts/verify-runtime-provider-config.mjs
++++ b/scripts/verify-runtime-provider-config.mjs
+@@ -82,7 +82,7 @@ test("removed Freepik connections and custom models cannot reenter the runtime c
+         const definitions = loader.load("src/providers/definitions.ts");
+         const catalog = loader.load("src/server/catalog/runtime.ts");
+         assert.equal(definitions.isProviderId("freepik"), false);
+-        assert.equal(definitions.PROVIDER_DEFINITIONS.length, 6);
++        assert.equal(definitions.PROVIDER_DEFINITIONS.length, 7);
+         assert.deepEqual(Array.from(await store.listProviderConnections()), []);
+         assert.equal(await store.getProviderConnection("retired_connection"), undefined);
+         assert.equal(await store.selectProviderConnection("freepik"), undefined);
+@@ -126,7 +126,10 @@ test("Studio lists only models from providers with enabled credentials", async (
+             const first = await store.saveProviderConnection({ providerId, label: "Disabled", secret: "synthetic-hidden-key", enabled: false });
+             assert.equal((await store.getConnectedProviderIds()).has(providerId), false);
+             const second = await store.saveProviderConnection({ providerId, label: "Active", secret: "synthetic-active-key", enabled: true });
+-            for (const media of ["image", "video"]) {
++            // A provider lists the media it supports (Seedance is video only); the other kind must stay empty for it.
++            const supported = Array.from(definitions.getProviderDefinition(providerId).mediaTypes);
++            for (const media of ["image", "video"].filter(kind => !supported.includes(kind))) assert.equal((await catalog.getRuntimeCapabilityList(media)).length, 0, `${providerId} has no ${media} models`);
++            for (const media of supported) {
+                 const models = await catalog.getRuntimeCapabilityList(media);
+                 assert.ok(models.length > 0, `${providerId} has ${media} models`);
+                 assert.ok(models.every(model => model.provider === providerId));
+diff --git a/scripts/verify-seedance-models.mjs b/scripts/verify-seedance-models.mjs
+new file mode 100644
+index 0000000..ab07c2c
+--- /dev/null
++++ b/scripts/verify-seedance-models.mjs
+@@ -0,0 +1,276 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { createModuleLoader } from "./test-module-loader.mjs";
++
++const fixture = createModuleLoader();
++const { buildSeedanceBody, SeedanceProvider } = fixture.load("src/server/providers/seedance.ts");
++const { SEEDANCE_CONTRACTS: contracts, SEEDANCE_VIDEO_CAPABILITIES: videos, getSeedanceContract, seedanceModelId } = fixture.load("src/server/catalog/seedance.ts");
++const { PROVIDER_DEFINITIONS, isProviderId, getProviderDefinition } = fixture.load("src/providers/definitions.ts");
++
++const ORIGIN = "https://api.muapi.ai/api/v1";
++const PHOTO = "https://fixtures.example.test/photo.png";
++const CLIP = "https://fixtures.example.test/clip.mp4";
++const RESULT = "https://cdn.fixtures.example.test/result.mp4";
++const plain = (value) => JSON.parse(JSON.stringify(value));
++const json = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
++
++/** A request for one endpoint with the media it needs, overridable per test. */
++const req = (endpoint, { params = {}, slots } = {}) => {
++    const c = contracts.find((x) => x.endpoint === endpoint);
++    assert.ok(c, endpoint);
++    const media = { slots: slots ?? {} };
++    if (!slots) for (const s of c.slots) if (s.required) media.slots[s.id] = [s.kind === "video" ? CLIP : PHOTO];
++    return { modelId: seedanceModelId(c), providerModelId: endpoint, mediaType: "video", capabilities: videos[seedanceModelId(c)], params: { model_id: seedanceModelId(c), prompt: "A cinematic shot of a neon city", ...params }, media, connection: { id: "c1", providerId: "seedance", secret: "test-secret-key", metadata: {} } };
++};
++const urlsOf = (r) => plain(r.media.slots ?? {});
++const fails = (request, code) => assert.throws(() => buildSeedanceBody(request, urlsOf(request)), (e) => e.code === `ERR_SEEDANCE_${code}`);
++
++/** A recording fake of muapi: routes by path. */
++function muapi(handlers) {
++    const calls = [];
++    const fetcher = async (url, init = {}) => {
++        const path = String(url).replace(`${ORIGIN}/`, "");
++        calls.push({ url: String(url), path, method: init.method, headers: init.headers, body: init.body, redirect: init.redirect });
++        const h = handlers[path] ?? handlers["*"];
++        assert.ok(h, `unexpected request to ${path}`);
++        return h(init);
++    };
++    return { fetcher, calls };
++}
++
++test("Seedance is a connectable provider that holds its key as an API key and reads MUAPI_API_KEY", () => {
++    assert.ok(isProviderId("seedance"));
++    const d = getProviderDefinition("seedance");
++    assert.equal(d.secretKind, "api-key");
++    assert.deepEqual(plain(d.mediaTypes), ["video"]);
++    assert.deepEqual(plain(d.envKeys), ["MUAPI_API_KEY"]);
++    assert.equal(d.discovery, "manual");
++    assert.equal(PROVIDER_DEFINITIONS.filter((p) => p.id === "seedance").length, 1);
++});
++
++test("Seedance catalogue: six video models with unique ids, the documented options and no internal fields leaked to the UI", () => {
++    assert.equal(contracts.length, 6);
++    assert.equal(new Set(contracts.map((c) => c.endpoint)).size, 6);
++    assert.equal(Object.keys(videos).length, 6);
++    for (const c of contracts) {
++        const caps = videos[seedanceModelId(c)];
++        assert.equal(caps.provider, "seedance");
++        assert.equal(caps.provider_model_id, c.endpoint);
++        assert.equal(caps.provider_mode, "video");
++        assert.equal(caps.group, "Seedance");
++        assert.equal(caps.prompt_required, true);
++        assert.deepEqual(plain(caps.aspect_ratio.options), [["16:9", "16:9"], ["9:16", "9:16"], ["4:3", "4:3"], ["3:4", "3:4"]]);
++        assert.equal(new Set(c.slots.map((s) => s.id)).size, c.slots.length, `${c.endpoint}: duplicate slot ids`);
++        assert.equal(caps.media_slots.length, c.slots.length);
++        for (const s of caps.media_slots) assert.equal("target" in s, false, "the muapi field name is internal");
++        assert.equal(caps.duration === false, !c.durations);
++        assert.equal(caps.resolution_variant === false, !c.qualities);
++    }
++    assert.deepEqual(plain(videos["seedance__seedance-v2.0-t2v"].duration.options), ["5", "10", "15"]);
++    assert.deepEqual(plain(videos["seedance__seedance-v2.0-t2v"].resolution_variant.options), ["basic", "high"]);
++    assert.equal(videos["seedance__seedance-v2.0-video-edit"].duration, false);
++    assert.equal(videos["seedance__seedance-2.0-t2v-480p"].resolution_variant, false);
++});
++
++test("Seedance catalogue lookups are video only and exact", () => {
++    assert.ok(getSeedanceContract("seedance-v2.0-t2v", "video"));
++    assert.equal(getSeedanceContract("seedance-v2.0-t2v", "image"), undefined);
++    assert.equal(getSeedanceContract("seedance-v2.0-t2v/../x", "video"), undefined);
++    assert.equal(getSeedanceContract(undefined, "video"), undefined);
++});
++
++test("Seedance text to video builds the documented muapi body", () => {
++    const { body, contract } = buildSeedanceBody(req("seedance-v2.0-t2v", { params: { aspect_ratio: "9:16", duration: "10", resolution: "high", field_values: { remove_watermark: true } } }), {});
++    assert.equal(contract.endpoint, "seedance-v2.0-t2v");
++    assert.deepEqual(plain(body), { prompt: "A cinematic shot of a neon city", aspect_ratio: "9:16", duration: 10, quality: "high", remove_watermark: true });
++});
++
++test("Seedance defaults to the first documented option and does not send what it was not asked for", () => {
++    const { body } = buildSeedanceBody(req("seedance-v2.0-t2v"), {});
++    assert.deepEqual(plain(body), { prompt: "A cinematic shot of a neon city", aspect_ratio: "16:9", duration: 5, quality: "basic", remove_watermark: false });
++    assert.equal("images_list" in body, false);
++});
++
++test("Seedance image to video needs an image and maps it to images_list", () => {
++    const r = req("seedance-v2.0-i2v");
++    assert.deepEqual(plain(buildSeedanceBody(r, urlsOf(r)).body.images_list), [PHOTO]);
++    fails(req("seedance-v2.0-i2v", { slots: {} }), "MEDIA_REQUIRED");
++    const many = req("seedance-v2.0-i2v", { slots: { reference_images: Array.from({ length: 10 }, () => PHOTO) } });
++    fails(many, "MEDIA_LIMIT");
++});
++
++test("Seedance omni reference maps images, videos and audio to their own muapi lists", () => {
++    const r = req("seedance-2.0-omni-reference", { slots: { reference_images: [PHOTO], reference_videos: [CLIP], reference_audios: ["https://fixtures.example.test/a.mp3"] } });
++    const { body } = buildSeedanceBody(r, urlsOf(r));
++    assert.deepEqual(plain(body.images_list), [PHOTO]);
++    assert.deepEqual(plain(body.video_files), [CLIP]);
++    assert.deepEqual(plain(body.audio_files), ["https://fixtures.example.test/a.mp3"]);
++    const text = buildSeedanceBody(req("seedance-2.0-omni-reference"), {}).body;
++    for (const k of ["images_list", "video_files", "audio_files"]) assert.equal(k in text, false, "optional lists are omitted when empty");
++});
++
++test("Seedance video edit needs the video, always sends images_list, and has no duration", () => {
++    const r = req("seedance-v2.0-video-edit");
++    const { body } = buildSeedanceBody(r, urlsOf(r));
++    assert.deepEqual(plain(body.video_urls), [CLIP]);
++    assert.deepEqual(plain(body.images_list), []);
++    assert.equal("duration" in body, false);
++    fails(req("seedance-v2.0-video-edit", { slots: {} }), "MEDIA_REQUIRED");
++    fails(req("seedance-v2.0-video-edit", { params: { duration: "5" } }), "DURATION");
++});
++
++test("Seedance 480p endpoints take no quality choice and always send basic", () => {
++    assert.equal(buildSeedanceBody(req("seedance-2.0-t2v-480p"), {}).body.quality, "basic");
++    fails(req("seedance-2.0-t2v-480p", { params: { resolution: "high" } }), "QUALITY");
++    assert.equal("remove_watermark" in buildSeedanceBody(req("seedance-2.0-t2v-480p"), {}).body, false);
++});
++
++test("Seedance refuses anything outside the documented contract before a billable request", () => {
++    fails(req("seedance-v2.0-t2v", { params: { aspect_ratio: "21:9" } }), "ASPECT_RATIO");
++    fails(req("seedance-v2.0-t2v", { params: { duration: "7" } }), "DURATION");
++    fails(req("seedance-v2.0-t2v", { params: { resolution: "ultra" } }), "QUALITY");
++    fails(req("seedance-v2.0-t2v", { params: { prompt: "   " } }), "PROMPT");
++    fails(req("seedance-v2.0-t2v", { params: { prompt: "x".repeat(4001) } }), "PROMPT");
++    fails(req("seedance-v2.0-t2v", { params: { field_values: { made_up: 1 } } }), "UNSUPPORTED_PARAMETER");
++    fails(req("seedance-v2.0-t2v", { params: { field_values: { remove_watermark: "yes" } } }), "PARAMETER");
++    fails(req("seedance-v2.0-t2v", { slots: { reference_images: [PHOTO] } }), "UNSUPPORTED_MEDIA");
++    const elements = req("seedance-v2.0-t2v"); elements.media.elements = [{ frontal_image_url: PHOTO }];
++    fails(elements, "UNSUPPORTED_MEDIA");
++    const unknown = req("seedance-v2.0-t2v"); unknown.providerModelId = "seedance-v9";
++    assert.throws(() => buildSeedanceBody(unknown, {}), (e) => e.code === "ERR_SEEDANCE_UNSUPPORTED_MODEL");
++    const image = req("seedance-v2.0-t2v"); image.mediaType = "image";
++    assert.throws(() => buildSeedanceBody(image, {}), (e) => e.code === "ERR_SEEDANCE_UNSUPPORTED_MODEL");
++});
++
++test("Seedance submit posts to the fixed muapi address with the key in a header, and returns a task with no secret in it", async () => {
++    const api = muapi({ "seedance-v2.0-t2v": () => json(200, { request_id: "req_abc-123" }) });
++    const result = await new SeedanceProvider({ fetcher: api.fetcher }).submit(req("seedance-v2.0-t2v"));
++    assert.equal(api.calls.length, 1);
++    const call = api.calls[0];
++    assert.equal(call.url, `${ORIGIN}/seedance-v2.0-t2v`);
++    assert.equal(call.method, "POST");
++    assert.equal(call.headers["x-api-key"], "test-secret-key");
++    assert.equal(call.redirect, "error", "a redirect must never carry the key to another host");
++    assert.deepEqual(plain(JSON.parse(call.body)), { prompt: "A cinematic shot of a neon city", aspect_ratio: "16:9", duration: 5, quality: "basic", remove_watermark: false });
++    assert.equal(result.status, "CREATED");
++    assert.equal(result.providerTaskId, "req_abc-123");
++    assert.deepEqual(plain(result.operation), { version: 1, requestId: "req_abc-123", endpoint: "seedance-v2.0-t2v" });
++    assert.equal(JSON.stringify(result).includes("test-secret-key"), false);
++});
++
++test("Seedance without a key fails with a clear code and sends nothing", async () => {
++    const api = muapi({ "*": () => json(200, {}) });
++    const request = req("seedance-v2.0-t2v"); delete request.connection;
++    await assert.rejects(() => new SeedanceProvider({ fetcher: api.fetcher }).submit(request), (e) => e.code === "ERR_SEEDANCE_NOT_CONFIGURED");
++    assert.equal(api.calls.length, 0);
++});
++
++test("Seedance reports the provider's refusal by status and marks an unsure submit", async () => {
++    for (const status of [401, 402, 403, 429]) {
++        const api = muapi({ "*": () => json(status, { detail: "the secret prompt text must not be kept" }) });
++        await assert.rejects(() => new SeedanceProvider({ fetcher: api.fetcher }).submit(req("seedance-v2.0-t2v")), (e) => e.code === `ERR_SEEDANCE_HTTP_${status}` && !e.message.includes("secret prompt"));
++    }
++    const down = muapi({ "*": () => json(503, {}) });
++    await assert.rejects(() => new SeedanceProvider({ fetcher: down.fetcher }).submit(req("seedance-v2.0-t2v")), (e) => e.code === "ERR_SEEDANCE_HTTP_503" && e.submissionUncertain === true);
++});
++
++test("Seedance rejects an answer with no usable task id", async () => {
++    for (const body of [{}, { request_id: 5 }, { request_id: "../../x" }, { request_id: "a b" }, []]) {
++        const api = muapi({ "*": () => json(200, body) });
++        await assert.rejects(() => new SeedanceProvider({ fetcher: api.fetcher }).submit(req("seedance-v2.0-t2v")), (e) => e.code === "ERR_SEEDANCE_RESPONSE");
++    }
++});
++
++test("Seedance uses a public https media address as it is, without uploading", async () => {
++    const api = muapi({ "seedance-v2.0-i2v": () => json(200, { request_id: "r1" }) });
++    let loaded = 0;
++    const provider = new SeedanceProvider({ fetcher: api.fetcher, loadMedia: async () => { loaded++; return { data: new Uint8Array([1]), mimeType: "image/png" }; } });
++    await provider.submit(req("seedance-v2.0-i2v"));
++    assert.equal(loaded, 0);
++    assert.deepEqual(api.calls.map((c) => c.path), ["seedance-v2.0-i2v"]);
++    assert.deepEqual(plain(JSON.parse(api.calls[0].body).images_list), [PHOTO]);
++});
++
++test("Seedance copies the studio's own (non-public) media to muapi first and sends the hosted address", async () => {
++    const hosted = "https://cdn.fixtures.example.test/uploaded.png";
++    const api = muapi({ upload_file: () => json(200, { url: hosted }), "seedance-v2.0-i2v": () => json(200, { request_id: "r2" }) });
++    const sources = [];
++    const provider = new SeedanceProvider({ fetcher: api.fetcher, loadMedia: async (url) => { sources.push(url); return { data: new Uint8Array([137, 80, 78, 71]), mimeType: "image/png" }; } });
++    const request = req("seedance-v2.0-i2v", { slots: { reference_images: ["http://localhost:3010/uploads/a.png"] } });
++    await provider.submit(request);
++    assert.deepEqual(sources, ["http://localhost:3010/uploads/a.png"]);
++    assert.deepEqual(api.calls.map((c) => c.path), ["upload_file", "seedance-v2.0-i2v"]);
++    assert.equal(api.calls[0].headers["x-api-key"], "test-secret-key");
++    assert.equal(api.calls[0].headers["Content-Type"], undefined, "multipart sets its own boundary");
++    assert.ok(api.calls[0].body instanceof FormData);
++    assert.deepEqual(plain(JSON.parse(api.calls[1].body).images_list), [hosted]);
++    for (const shape of [{ data: { url: hosted } }, { file_url: hosted }]) {
++        const alt = muapi({ upload_file: () => json(200, shape), "seedance-v2.0-i2v": () => json(200, { request_id: "r3" }) });
++        await new SeedanceProvider({ fetcher: alt.fetcher, loadMedia: async () => ({ data: new Uint8Array([1]), mimeType: "image/png" }) }).submit(request);
++        assert.deepEqual(plain(JSON.parse(alt.calls[1].body).images_list), [hosted]);
++    }
++});
++
++test("Seedance stops when the upload gives no address or an unsafe one, and does not create a video", async () => {
++    for (const answer of [{}, { url: "http://insecure.example.test/a.png" }, { url: "https://localhost/a.png" }, { url: 5 }]) {
++        const api = muapi({ upload_file: () => json(200, answer), "seedance-v2.0-i2v": () => json(200, { request_id: "never" }) });
++        const provider = new SeedanceProvider({ fetcher: api.fetcher, loadMedia: async () => ({ data: new Uint8Array([1]), mimeType: "image/png" }) });
++        await assert.rejects(() => provider.submit(req("seedance-v2.0-i2v", { slots: { reference_images: ["/uploads/a.png"] } })));
++        assert.equal(api.calls.some((c) => c.path === "seedance-v2.0-i2v"), false);
++    }
++});
++
++test("Seedance checks a request before uploading or billing anything", async () => {
++    const api = muapi({ "*": () => json(200, { request_id: "never" }) });
++    const provider = new SeedanceProvider({ fetcher: api.fetcher, loadMedia: async () => { throw new Error("must not load"); } });
++    await assert.rejects(() => provider.submit(req("seedance-v2.0-i2v", { params: { duration: "99" }, slots: { reference_images: ["/uploads/a.png"] } })), (e) => e.code === "ERR_SEEDANCE_DURATION");
++    assert.equal(api.calls.length, 0);
++});
++
++test("Seedance polls the documented result address and reports progress", async () => {
++    const op = { version: 1, requestId: "req_abc-123", endpoint: "seedance-v2.0-t2v" };
++    const base = { providerModelId: "seedance-v2.0-t2v", mediaType: "video", operation: op, connection: { id: "c", providerId: "seedance", secret: "k", metadata: {} } };
++    for (const status of ["pending", "processing", "queued", "starting", "something-new"]) {
++        const api = muapi({ "*": () => json(200, { status }) });
++        const out = await new SeedanceProvider({ fetcher: api.fetcher }).poll(base);
++        assert.equal(out.status, "IN_PROGRESS", status);
++        assert.equal(api.calls[0].url, `${ORIGIN}/predictions/req_abc-123/result`);
++        assert.equal(api.calls[0].method, "GET");
++        assert.equal(api.calls[0].headers["x-api-key"], "k");
++    }
++});
++
++test("Seedance returns the finished video from outputs or url, only over public https", async () => {
++    const op = { version: 1, requestId: "r1", endpoint: "seedance-v2.0-t2v" };
++    const base = { providerModelId: "seedance-v2.0-t2v", mediaType: "video", operation: op, connection: { id: "c", providerId: "seedance", secret: "k", metadata: {} } };
++    const done = async (body) => new SeedanceProvider({ fetcher: muapi({ "*": () => json(200, body) }).fetcher }).poll(base);
++    const a = await done({ status: "completed", outputs: [RESULT] });
++    assert.equal(a.status, "COMPLETED");
++    assert.deepEqual(plain(a.assets), [{ url: RESULT, mimeType: "video/mp4" }]);
++    assert.deepEqual(plain((await done({ status: "completed", url: RESULT })).assets.map((x) => x.url)), [RESULT]);
++    assert.equal((await done({ status: "COMPLETED", outputs: [RESULT] })).status, "COMPLETED", "status is case-insensitive");
++    for (const body of [{ status: "completed" }, { status: "completed", outputs: [] }, { status: "completed", outputs: [5] }, { status: "completed", outputs: ["http://insecure.example.test/a.mp4"] }, { status: "completed", outputs: ["https://localhost/a.mp4"] }, { status: "completed", outputs: [RESULT, RESULT, RESULT, RESULT, RESULT] }]) {
++        await assert.rejects(() => done(body), (e) => e.code === "ERR_SEEDANCE_RESPONSE" || e.code === "ERR_SEEDANCE_MEDIA_URL", JSON.stringify(body));
++    }
++});
++
++test("Seedance reports a failed video with a safe code and never keeps the provider's text", async () => {
++    const op = { version: 1, requestId: "r1", endpoint: "seedance-v2.0-t2v" };
++    const base = { providerModelId: "seedance-v2.0-t2v", mediaType: "video", operation: op, connection: { id: "c", providerId: "seedance", secret: "k", metadata: {} } };
++    const failed = await new SeedanceProvider({ fetcher: muapi({ "*": () => json(200, { status: "failed", error: "your prompt: secret words" }) }).fetcher }).poll(base);
++    assert.deepEqual(plain({ status: failed.status, error: failed.error }), { status: "FAILED", error: "ERR_SEEDANCE_TASK_FAILED" });
++    assert.equal(JSON.stringify(failed).includes("secret words"), false);
++    const cancelled = await new SeedanceProvider({ fetcher: muapi({ "*": () => json(200, { status: "cancelled" }) }).fetcher }).poll(base);
++    assert.equal(cancelled.status, "CANCELLED");
++});
++
++test("Seedance poll treats a transient provider error as retryable and refuses a tampered task", async () => {
++    const good = { version: 1, requestId: "r1", endpoint: "seedance-v2.0-t2v" };
++    const base = { providerModelId: "seedance-v2.0-t2v", mediaType: "video", operation: good, connection: { id: "c", providerId: "seedance", secret: "k", metadata: {} } };
++    await assert.rejects(() => new SeedanceProvider({ fetcher: muapi({ "*": () => json(503, {}) }).fetcher }).poll(base), (e) => e.code === "ERR_SEEDANCE_HTTP_503" && e.retryable === true);
++    const api = muapi({ "*": () => json(200, { status: "completed", outputs: [RESULT] }) });
++    for (const operation of [{ ...good, requestId: "../../account" }, { ...good, requestId: "a/b" }, { ...good, version: 2 }, { ...good, endpoint: "seedance-v2.0-i2v" }, { ...good, endpoint: "nope" }, null, "x"]) {
++        await assert.rejects(() => new SeedanceProvider({ fetcher: api.fetcher }).poll({ ...base, operation }));
++    }
++    assert.equal(api.calls.length, 0, "a bad task never reaches the network");
++});
+diff --git a/src/features/providers/components/ProviderMark.tsx b/src/features/providers/components/ProviderMark.tsx
+index adb0180..0771188 100644
+--- a/src/features/providers/components/ProviderMark.tsx
++++ b/src/features/providers/components/ProviderMark.tsx
+@@ -10,6 +10,7 @@ const providerLogos = {
+     toapis: "/providers/toapis.svg",
+     magnific: "/providers/magnific.png",
+     runware: "/providers/runware.svg",
++    seedance: "/providers/seedance.svg",
+ } satisfies Record<ProviderId, string>;
+ 
+ export function ProviderMark({ id, large = false }: { id: string; large?: boolean }) {
+diff --git a/src/messages/en.json b/src/messages/en.json
+index 09226fc..a731cab 100644
+--- a/src/messages/en.json
++++ b/src/messages/en.json
+@@ -264,6 +264,12 @@
+     "ERR_RUNWARE_HTTP_401": "Runware did not accept this API key.",
+     "ERR_RUNWARE_HTTP_402": "Your Runware account has insufficient balance.",
+     "ERR_RUNWARE_HTTP_403": "This Runware key does not have the required permission.",
++    "ERR_SEEDANCE_HTTP_401": "muapi.ai did not accept this API key.",
++    "ERR_SEEDANCE_HTTP_402": "Your muapi.ai account has insufficient credit.",
++    "ERR_SEEDANCE_HTTP_403": "This muapi.ai key does not have the required permission.",
++    "ERR_SEEDANCE_HTTP_429": "muapi.ai is busy or your plan limit was reached. Try again in a moment.",
++    "ERR_SEEDANCE_NOT_CONFIGURED": "Add your muapi.ai key in Providers before generating with Seedance.",
++    "ERR_SEEDANCE_TASK_FAILED": "Seedance could not make this video. Check your prompt and inputs, then try again.",
+     "ERR_GOOGLE_HTTP_401": "Google did not accept this API key.",
+     "ERR_GOOGLE_HTTP_403": "This Google key does not have permission for this model.",
+     "ERR_GOOGLE_HTTP_429": "Google AI Studio has no quota left for this model on your plan. Image and video models need a Google AI Studio project with billing enabled. Enable billing, or connect another provider.",
+@@ -828,7 +834,8 @@
+       "provider_settings_vidu_audio": "Provider Settings · Vidu · Audio",
+       "provider_settings_alibaba_audio": "Provider Settings · Alibaba · Audio",
+       "provider_settings_alibaba_shot_type": "Provider Settings · Alibaba · Shot Type",
+-      "settings_shot_type": "Settings · Shot Type"
++      "settings_shot_type": "Settings · Shot Type",
++      "remove_watermark": "Remove watermark"
+     },
+     "slots": {
+       "reference_images": "Reference images",
+@@ -1021,6 +1028,12 @@
+       "ERR_RUNWARE_HTTP_401": "Runware did not accept this API key.",
+       "ERR_RUNWARE_HTTP_402": "Your Runware account has insufficient balance.",
+       "ERR_RUNWARE_HTTP_403": "This Runware key does not have the required permission.",
++      "ERR_SEEDANCE_HTTP_401": "muapi.ai did not accept this API key.",
++      "ERR_SEEDANCE_HTTP_402": "Your muapi.ai account has insufficient credit.",
++      "ERR_SEEDANCE_HTTP_403": "This muapi.ai key does not have the required permission.",
++      "ERR_SEEDANCE_HTTP_429": "muapi.ai is busy or your plan limit was reached. Try again in a moment.",
++      "ERR_SEEDANCE_NOT_CONFIGURED": "Add your muapi.ai key in Providers before generating with Seedance.",
++      "ERR_SEEDANCE_TASK_FAILED": "Seedance could not make this video. Check your prompt and inputs, then try again.",
+       "ERR_GOOGLE_HTTP_401": "Google did not accept this API key.",
+       "ERR_GOOGLE_HTTP_403": "This Google key does not have permission for this model.",
+       "ERR_GOOGLE_HTTP_429": "Google AI Studio has no quota left for this model on your plan. Image and video models need a Google AI Studio project with billing enabled. Enable billing, or connect another provider."
+@@ -1031,7 +1044,8 @@
+       "vercel-ai-gateway": "Access models from multiple providers with one gateway key.",
+       "toapis": "Connect your ToAPIs account for image and video models.",
+       "magnific": "Generate, edit and upscale with Magnific's creative tools.",
+-      "runware": "Generate images and videos with FLUX, Gemini, GPT Image and other models on Runware."
++      "runware": "Generate images and videos with FLUX, Gemini, GPT Image and other models on Runware.",
++      "seedance": "Generate Seedance 2.0 videos from text, images, video and audio through muapi.ai."
+     },
+     "keyHint": "Use a key from your provider account.",
+     "modelIdPlaceholder": "provider/model-id"
+@@ -3880,7 +3894,13 @@
+       "text_4ec4c989_6": "Wan2.6",
+       "text_57f40113_12": "Wan2.6 Flash",
+       "text_4dc4c7f6_6": "Wan2.7",
+-      "text_80568cd7_12": "Wan3.0 Prime"
++      "text_80568cd7_12": "Wan3.0 Prime",
++      "text_db9267c_39": "Seedance 2.0 · Text to video - Seedance",
++      "text_289f0fe2_40": "Seedance 2.0 · Image to video - Seedance",
++      "text_f6dee4d1_40": "Seedance 2.0 · Omni reference - Seedance",
++      "text_2069152_36": "Seedance 2.0 · Video edit - Seedance",
++      "text_64cbf53a_44": "Seedance 2.0 · Text to video 480p - Seedance",
++      "text_5b5e5e4_45": "Seedance 2.0 · Image to video 480p - Seedance"
+     }
+   }
+ }
+diff --git a/src/messages/es.json b/src/messages/es.json
+index 7ab9514..2bc7301 100644
+--- a/src/messages/es.json
++++ b/src/messages/es.json
+@@ -264,6 +264,12 @@
+     "ERR_RUNWARE_HTTP_401": "Runware no aceptó esta clave de API.",
+     "ERR_RUNWARE_HTTP_402": "Tu cuenta Runware no tiene saldo suficiente.",
+     "ERR_RUNWARE_HTTP_403": "Esta clave Runware no tiene el permiso necesario.",
++    "ERR_SEEDANCE_HTTP_401": "muapi.ai no aceptó esta clave API.",
++    "ERR_SEEDANCE_HTTP_402": "Tu cuenta de muapi.ai no tiene crédito suficiente.",
++    "ERR_SEEDANCE_HTTP_403": "Esta clave de muapi.ai no tiene el permiso necesario.",
++    "ERR_SEEDANCE_HTTP_429": "muapi.ai está ocupado o se alcanzó el límite de tu plan. Inténtalo de nuevo en un momento.",
++    "ERR_SEEDANCE_NOT_CONFIGURED": "Añade tu clave de muapi.ai en Proveedores antes de generar con Seedance.",
++    "ERR_SEEDANCE_TASK_FAILED": "Seedance no pudo crear este vídeo. Revisa el prompt y las entradas e inténtalo de nuevo.",
+     "ERR_GOOGLE_HTTP_401": "Google no aceptó esta clave de API.",
+     "ERR_GOOGLE_HTTP_403": "Esta clave de Google no tiene permiso para este modelo.",
+     "ERR_GOOGLE_HTTP_429": "Google AI Studio no tiene cuota para este modelo en tu plan. Los modelos de imagen y video requieren un proyecto de Google AI Studio con facturación activada. Activa la facturación o conecta otro proveedor.",
+@@ -825,7 +831,8 @@
+       "provider_settings_vidu_audio": "Proveedor Configuración · Vidu · Audio",
+       "provider_settings_alibaba_audio": "Proveedor Configuración · Alibaba · Audio",
+       "provider_settings_alibaba_shot_type": "Proveedor Configuración · Alibaba · Toma Tipo",
+-      "settings_shot_type": "Configuración · Toma Tipo"
++      "settings_shot_type": "Configuración · Toma Tipo",
++      "remove_watermark": "Quitar marca de agua"
+     },
+     "slots": {
+       "reference_images": "Imágenes de referencia",
+@@ -1009,6 +1016,12 @@
+       "ERR_RUNWARE_HTTP_401": "Runware no aceptó esta clave de API.",
+       "ERR_RUNWARE_HTTP_402": "Tu cuenta Runware no tiene saldo suficiente.",
+       "ERR_RUNWARE_HTTP_403": "Esta clave Runware no tiene el permiso necesario.",
++      "ERR_SEEDANCE_HTTP_401": "muapi.ai no aceptó esta clave API.",
++      "ERR_SEEDANCE_HTTP_402": "Tu cuenta de muapi.ai no tiene crédito suficiente.",
++      "ERR_SEEDANCE_HTTP_403": "Esta clave de muapi.ai no tiene el permiso necesario.",
++      "ERR_SEEDANCE_HTTP_429": "muapi.ai está ocupado o se alcanzó el límite de tu plan. Inténtalo de nuevo en un momento.",
++      "ERR_SEEDANCE_NOT_CONFIGURED": "Añade tu clave de muapi.ai en Proveedores antes de generar con Seedance.",
++      "ERR_SEEDANCE_TASK_FAILED": "Seedance no pudo crear este vídeo. Revisa el prompt y las entradas e inténtalo de nuevo.",
+       "ERR_GOOGLE_HTTP_401": "Google no aceptó esta clave de API.",
+       "ERR_GOOGLE_HTTP_403": "Esta clave de Google no tiene permiso para este modelo.",
+       "ERR_GOOGLE_HTTP_429": "Google AI Studio no tiene cuota para este modelo en tu plan. Los modelos de imagen y video requieren un proyecto de Google AI Studio con facturación activada. Activa la facturación o conecta otro proveedor."
+@@ -1019,7 +1032,8 @@
+       "vercel-ai-gateway": "Accede a modelos de varios proveedores con una sola clave del gateway.",
+       "toapis": "Conecta tu cuenta de ToAPIs para usar modelos de imagen y vídeo.",
+       "magnific": "Genera, edita y amplía imágenes con las herramientas creativas de Magnific.",
+-      "runware": "Genera imágenes y vídeos con FLUX, Gemini, GPT Image y otros modelos en Runware."
++      "runware": "Genera imágenes y vídeos con FLUX, Gemini, GPT Image y otros modelos en Runware.",
++      "seedance": "Genera vídeos Seedance 2.0 a partir de texto, imágenes, vídeo y audio con muapi.ai."
+     },
+     "keyHint": "Usa una clave de tu cuenta del proveedor.",
+     "firstTitle": "Empieza con un proveedor que ya uses",
+@@ -3875,7 +3889,13 @@
+       "text_4ec4c989_6": "Wan2.6",
+       "text_57f40113_12": "Wan2.6 Flash",
+       "text_4dc4c7f6_6": "Wan2.7",
+-      "text_80568cd7_12": "Wan3.0 Prime"
++      "text_80568cd7_12": "Wan3.0 Prime",
++      "text_db9267c_39": "Seedance 2.0 · Texto a vídeo - Seedance",
++      "text_289f0fe2_40": "Seedance 2.0 · Imagen a vídeo - Seedance",
++      "text_f6dee4d1_40": "Seedance 2.0 · Referencia omni - Seedance",
++      "text_2069152_36": "Seedance 2.0 · Edición de vídeo - Seedance",
++      "text_64cbf53a_44": "Seedance 2.0 · Texto a vídeo 480p - Seedance",
++      "text_5b5e5e4_45": "Seedance 2.0 · Imagen a vídeo 480p - Seedance"
+     }
+   },
+   "validation": {
+diff --git a/src/messages/pt-BR.json b/src/messages/pt-BR.json
+index 8802d47..1f67fd2 100644
+--- a/src/messages/pt-BR.json
++++ b/src/messages/pt-BR.json
+@@ -264,6 +264,12 @@
+     "ERR_RUNWARE_HTTP_401": "A Runware não aceitou esta chave de API.",
+     "ERR_RUNWARE_HTTP_402": "Sua conta Runware não tem saldo suficiente.",
+     "ERR_RUNWARE_HTTP_403": "Esta chave Runware não tem a permissão necessária.",
++    "ERR_SEEDANCE_HTTP_401": "A muapi.ai não aceitou esta chave de API.",
++    "ERR_SEEDANCE_HTTP_402": "Sua conta da muapi.ai está sem crédito suficiente.",
++    "ERR_SEEDANCE_HTTP_403": "Esta chave da muapi.ai não tem a permissão necessária.",
++    "ERR_SEEDANCE_HTTP_429": "A muapi.ai está ocupada ou o limite do seu plano foi atingido. Tente de novo em instantes.",
++    "ERR_SEEDANCE_NOT_CONFIGURED": "Adicione sua chave da muapi.ai em Provedores antes de gerar com o Seedance.",
++    "ERR_SEEDANCE_TASK_FAILED": "O Seedance não conseguiu criar este vídeo. Revise o prompt e as entradas e tente de novo.",
+     "ERR_GOOGLE_HTTP_401": "O Google não aceitou esta chave de API.",
+     "ERR_GOOGLE_HTTP_403": "Esta chave do Google não tem permissão para este modelo.",
+     "ERR_GOOGLE_HTTP_429": "O Google AI Studio não tem cota para este modelo no seu plano. Modelos de imagem e vídeo exigem um projeto do Google AI Studio com faturamento ativado. Ative o faturamento ou conecte outro provedor.",
+@@ -828,7 +834,8 @@
+       "provider_settings_vidu_audio": "Provedor Configurações · Vidu · Áudio",
+       "provider_settings_alibaba_audio": "Provedor Configurações · Alibaba · Áudio",
+       "provider_settings_alibaba_shot_type": "Provedor Configurações · Alibaba · Tomada Tipo",
+-      "settings_shot_type": "Configurações · Tomada Tipo"
++      "settings_shot_type": "Configurações · Tomada Tipo",
++      "remove_watermark": "Remover marca d'água"
+     },
+     "slots": {
+       "reference_images": "Imagens de referência",
+@@ -1021,6 +1028,12 @@
+       "ERR_RUNWARE_HTTP_401": "A Runware não aceitou esta chave de API.",
+       "ERR_RUNWARE_HTTP_402": "Sua conta Runware não tem saldo suficiente.",
+       "ERR_RUNWARE_HTTP_403": "Esta chave Runware não tem a permissão necessária.",
++      "ERR_SEEDANCE_HTTP_401": "A muapi.ai não aceitou esta chave de API.",
++      "ERR_SEEDANCE_HTTP_402": "Sua conta da muapi.ai está sem crédito suficiente.",
++      "ERR_SEEDANCE_HTTP_403": "Esta chave da muapi.ai não tem a permissão necessária.",
++      "ERR_SEEDANCE_HTTP_429": "A muapi.ai está ocupada ou o limite do seu plano foi atingido. Tente de novo em instantes.",
++      "ERR_SEEDANCE_NOT_CONFIGURED": "Adicione sua chave da muapi.ai em Provedores antes de gerar com o Seedance.",
++      "ERR_SEEDANCE_TASK_FAILED": "O Seedance não conseguiu criar este vídeo. Revise o prompt e as entradas e tente de novo.",
+       "ERR_GOOGLE_HTTP_401": "O Google não aceitou esta chave de API.",
+       "ERR_GOOGLE_HTTP_403": "Esta chave do Google não tem permissão para este modelo.",
+       "ERR_GOOGLE_HTTP_429": "O Google AI Studio não tem cota para este modelo no seu plano. Modelos de imagem e vídeo exigem um projeto do Google AI Studio com faturamento ativado. Ative o faturamento ou conecte outro provedor."
+@@ -1031,7 +1044,8 @@
+       "vercel-ai-gateway": "Acesse modelos de vários provedores com uma chave do gateway.",
+       "toapis": "Conecte sua conta ToAPIs para usar modelos de imagem e vídeo.",
+       "magnific": "Gere, edite e amplie imagens com as ferramentas do Magnific.",
+-      "runware": "Gere imagens e vídeos com FLUX, Gemini, GPT Image e outros modelos na Runware."
++      "runware": "Gere imagens e vídeos com FLUX, Gemini, GPT Image e outros modelos na Runware.",
++      "seedance": "Gere vídeos Seedance 2.0 a partir de texto, imagens, vídeo e áudio pela muapi.ai."
+     },
+     "keyHint": "Use uma chave da sua conta no provedor.",
+     "modelIdPlaceholder": "provedor/id-do-modelo"
+@@ -3880,7 +3894,13 @@
+       "text_4ec4c989_6": "Wan2.6",
+       "text_57f40113_12": "Wan2.6 Flash",
+       "text_4dc4c7f6_6": "Wan2.7",
+-      "text_80568cd7_12": "Wan3.0 Prime"
++      "text_80568cd7_12": "Wan3.0 Prime",
++      "text_db9267c_39": "Seedance 2.0 · Texto para vídeo - Seedance",
++      "text_289f0fe2_40": "Seedance 2.0 · Imagem para vídeo - Seedance",
++      "text_f6dee4d1_40": "Seedance 2.0 · Referência omni - Seedance",
++      "text_2069152_36": "Seedance 2.0 · Edição de vídeo - Seedance",
++      "text_64cbf53a_44": "Seedance 2.0 · Texto para vídeo 480p - Seedance",
++      "text_5b5e5e4_45": "Seedance 2.0 · Imagem para vídeo 480p - Seedance"
+     }
+   }
+ }
+diff --git a/src/providers/definitions.ts b/src/providers/definitions.ts
+index de1c314..f725f9f 100644
+--- a/src/providers/definitions.ts
++++ b/src/providers/definitions.ts
+@@ -81,6 +81,17 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = [
+         discovery: "provider-api",
+         envKeys: ["RUNWARE_API_KEY"],
+     },
++    {
++        id: "seedance",
++        docsUrl: "https://muapi.ai/",
++        label: "Seedance",
++        description: "ByteDance Seedance 2.0 video models through muapi.ai.",
++        secretKind: "api-key",
++        mediaTypes: ["video"],
++        supportsMultipleConnections: true,
++        discovery: "manual",
++        envKeys: ["MUAPI_API_KEY"],
++    },
+ ];
+ 
+ export function getProviderDefinition(id: ProviderId): ProviderDefinition {
+diff --git a/src/providers/types.ts b/src/providers/types.ts
+index c86d61f..b839ca1 100644
+--- a/src/providers/types.ts
++++ b/src/providers/types.ts
+@@ -1,7 +1,7 @@
+ import type { CanonicalMediaInputs, CanonicalParams } from "@/models/canonical";
+ import type { ModelCapabilities } from "@/models/capabilities/types";
+ 
+-export type ProviderId = "magnific" | "google-ai-studio" | "google-vertex" | "vercel-ai-gateway" | "toapis" | "runware";
++export type ProviderId = "magnific" | "google-ai-studio" | "google-vertex" | "vercel-ai-gateway" | "toapis" | "runware" | "seedance";
+ export type GenerationStatus = "CREATED" | "IN_PROGRESS" | "COMPLETED" | "FAILED" | "ERROR" | "CANCELLED";
+ 
+ export interface GeneratedAsset {
+diff --git a/src/server/catalog/custom-validation.ts b/src/server/catalog/custom-validation.ts
+index 13a11a3..06ea03d 100644
+--- a/src/server/catalog/custom-validation.ts
++++ b/src/server/catalog/custom-validation.ts
+@@ -9,6 +9,7 @@ import { VIDEO_CAPABILITIES } from "./video";
+ import { getMagnificContract } from "./magnific";
+ import { getToapisContract } from "./toapis";
+ import { getRunwareContract } from "./runware";
++import { getSeedanceContract } from "./seedance";
+ 
+ const unsafeKeys = new Set(["__proto__", "prototype", "constructor"]);
+ const identifier = z.string().regex(/^[A-Za-z0-9_.:-]{1,180}$/).refine(value => value.split(/[.:]/).every(part => !unsafeKeys.has(part)));
+@@ -105,7 +106,8 @@ export function assertCustomModelCapabilities(value: unknown, mediaType: "image"
+     if (mediaType === "video" && model.provider_mode !== "video" || mediaType === "image" && model.provider_mode === "video") throw new Error("ERR_CUSTOM_MODEL_MEDIA_TYPE");
+     if (model.provider === "magnific" && !getMagnificContract(model.provider_model_id, mediaType)
+         || model.provider === "toapis" && !getToapisContract(model.provider_model_id, mediaType, model.provider_action)
+-        || model.provider === "runware" && !getRunwareContract(model.provider_model_id, mediaType)) throw new Error("ERR_CUSTOM_MODEL_ADAPTER_REQUIRED");
++        || model.provider === "runware" && !getRunwareContract(model.provider_model_id, mediaType)
++        || model.provider === "seedance" && !getSeedanceContract(model.provider_model_id, mediaType)) throw new Error("ERR_CUSTOM_MODEL_ADAPTER_REQUIRED");
+     if (model.provider !== "runware" && model.provider_model_id.includes("@")) throw new Error("ERR_CUSTOM_MODEL_INVALID");
+     for (const fields of [model.custom_fields, model.media_slots]) {
+         if (new Set(fields.map(field => field.id)).size !== fields.length) throw new Error("ERR_CUSTOM_MODEL_INVALID");
+diff --git a/src/server/catalog/seedance.ts b/src/server/catalog/seedance.ts
+new file mode 100644
+index 0000000..cfdab1e
+--- /dev/null
++++ b/src/server/catalog/seedance.ts
+@@ -0,0 +1,95 @@
++import "server-only";
++
++/**
++ * Seedance 2.0 (ByteDance) through muapi.ai. Shared by the UI and the server.
++ *
++ * Contracts come from the public `seedance-2-api` SDK (https://pypi.org/project/seedance-2-api/, MIT) which wraps https://api.muapi.ai/api/v1.
++ * muapi does not publish the exact limits of every field, so only what the SDK documents is offered: 16:9, 9:16, 4:3 and 3:4; 5, 10 and 15 seconds;
++ * "basic" and "high" (2K) quality. Reference counts follow Seedance 2.0's documented 9 images, 3 videos and 3 audio files.
++ */
++import type { CustomFieldCapability, MediaSlotCapability, ModelCapabilities } from "@/models/capabilities/types";
++
++export interface SeedanceSlot extends MediaSlotCapability {
++    /** The field of the muapi request this slot fills (always a list of URLs). */
++    target: "images_list" | "video_files" | "video_urls" | "audio_files";
++}
++
++export interface SeedanceContract {
++    /** The muapi endpoint, which is also the provider model id. */
++    endpoint: string;
++    label: string;
++    mediaType: "video";
++    promptMax: number;
++    ratios: string[];
++    /** Seconds the endpoint accepts. Omitted when the endpoint has no duration (video edit). */
++    durations?: number[];
++    /** "basic" or "high" (2K). Omitted when the endpoint has a fixed quality (the 480p ones). */
++    qualities?: string[];
++    fields: CustomFieldCapability[];
++    slots: SeedanceSlot[];
++    sort: number;
++}
++
++const RATIOS = ["16:9", "9:16", "4:3", "3:4"];
++const DURATIONS = [5, 10, 15];
++const QUALITIES = ["basic", "high"];
++const MB = 1024 * 1024;
++
++const watermark: CustomFieldCapability = { id: "remove_watermark", label: "Remove watermark", type: "checkbox", default: false };
++
++const slot = (id: string, label: string, kind: SeedanceSlot["kind"], target: SeedanceSlot["target"], max: number, required = false): SeedanceSlot => ({
++    id, label, kind, target, max_count: max, min_count: required ? 1 : 0, multiple: max > 1, required,
++    max_bytes: (kind === "image" ? 10 : kind === "video" ? 50 : 15) * MB,
++});
++
++export const SEEDANCE_CONTRACTS: ReadonlyArray<SeedanceContract> = [
++    {
++        endpoint: "seedance-v2.0-t2v", label: "Seedance 2.0 · Text to video", mediaType: "video", promptMax: 4000,
++        ratios: RATIOS, durations: DURATIONS, qualities: QUALITIES, fields: [watermark], slots: [], sort: 10,
++    },
++    {
++        endpoint: "seedance-v2.0-i2v", label: "Seedance 2.0 · Image to video", mediaType: "video", promptMax: 4000,
++        ratios: RATIOS, durations: DURATIONS, qualities: QUALITIES, fields: [watermark], slots: [slot("reference_images", "Images", "image", "images_list", 9, true)], sort: 20,
++    },
++    {
++        endpoint: "seedance-2.0-omni-reference", label: "Seedance 2.0 · Omni reference", mediaType: "video", promptMax: 4000,
++        ratios: RATIOS, durations: DURATIONS, qualities: QUALITIES, fields: [],
++        slots: [slot("reference_images", "Images", "image", "images_list", 9), slot("reference_videos", "Videos", "video", "video_files", 3), slot("reference_audios", "Audio", "audio", "audio_files", 3)], sort: 30,
++    },
++    {
++        endpoint: "seedance-v2.0-video-edit", label: "Seedance 2.0 · Video edit", mediaType: "video", promptMax: 4000,
++        ratios: RATIOS, qualities: QUALITIES, fields: [watermark],
++        slots: [slot("source_video", "Video to edit", "video", "video_urls", 1, true), slot("reference_images", "Images", "image", "images_list", 4)], sort: 40,
++    },
++    {
++        endpoint: "seedance-2.0-t2v-480p", label: "Seedance 2.0 · Text to video 480p", mediaType: "video", promptMax: 4000,
++        ratios: RATIOS, durations: DURATIONS, fields: [], slots: [], sort: 50,
++    },
++    {
++        endpoint: "seedance-2.0-i2v-480p", label: "Seedance 2.0 · Image to video 480p", mediaType: "video", promptMax: 4000,
++        ratios: RATIOS, durations: DURATIONS, fields: [], slots: [slot("reference_images", "Images", "image", "images_list", 9, true)], sort: 60,
++    },
++];
++
++export const seedanceModelId = (c: Pick<SeedanceContract, "endpoint">): string => `seedance__${c.endpoint}`;
++
++export function getSeedanceContract(endpoint: unknown, mediaType: "image" | "video"): SeedanceContract | undefined {
++    return mediaType === "video" ? SEEDANCE_CONTRACTS.find((c) => c.endpoint === endpoint) : undefined;
++}
++
++function capabilities(c: SeedanceContract): ModelCapabilities {
++    return {
++        id: seedanceModelId(c), label: `${c.label} - Seedance`, family: "Seedance 2.0", variant: "BYOK", group: "Seedance", category: "Generate",
++        provider: "seedance", provider_model_id: c.endpoint, provider_mode: "video",
++        prompt_required: true, prompt_max: c.promptMax,
++        duration: c.durations ? { options: c.durations.map(String), default: String(c.durations[0]) } : false,
++        aspect_ratio: { options: c.ratios.map((r) => [r, r] as [string, string]), default: [c.ratios[0], c.ratios[0]] },
++        size: false,
++        resolution_variant: c.qualities ? { options: c.qualities, default: c.qualities[0] } : false,
++        negative_prompt: false, cfg_scale: false, style: false, shot_type: false, prompt_expansion: false, elements: false,
++        media_slots: c.slots.map((s) => { const { target, ...ui } = s; void target; return ui; }),
++        custom_fields: c.fields, sort_key: c.sort,
++    };
++}
++
++export const SEEDANCE_VIDEO_CAPABILITIES: Record<string, ModelCapabilities> = Object.fromEntries(SEEDANCE_CONTRACTS.map((c) => [seedanceModelId(c), capabilities(c)]));
+diff --git a/src/server/catalog/video.ts b/src/server/catalog/video.ts
+index 3f8f02b..6b0f97f 100644
+--- a/src/server/catalog/video.ts
++++ b/src/server/catalog/video.ts
+@@ -10,6 +10,7 @@ import { TOAPIS_VIDEO_CAPABILITIES } from "@/server/catalog/toapis";
+ import { GOOGLE_VIDEO_CAPABILITIES } from "@/server/catalog/google";
+ import { GATEWAY_VIDEO_CAPABILITIES } from "@/server/catalog/gateway";
+ import { RUNWARE_VIDEO_CAPABILITIES } from "@/server/catalog/runware";
++import { SEEDANCE_VIDEO_CAPABILITIES } from "@/server/catalog/seedance";
+ 
+ export const VIDEO_CAPABILITIES: Record<string, ModelCapabilities> = {
+     ...EXTERNAL_VIDEO_CAPABILITIES,
+@@ -18,11 +19,12 @@ export const VIDEO_CAPABILITIES: Record<string, ModelCapabilities> = {
+     ...GATEWAY_VIDEO_CAPABILITIES,
+     ...TOAPIS_VIDEO_CAPABILITIES,
+     ...RUNWARE_VIDEO_CAPABILITIES,
++    ...SEEDANCE_VIDEO_CAPABILITIES,
+ };
+ 
+ /** Ordered list of group IDs for display */
+ export const VIDEO_CAPABILITY_GROUPS = [
+-    "Magnific", "Google AI Studio", "Google Vertex AI", "Vercel AI Gateway", "ToAPIs", "Runware",
++    "Magnific", "Google AI Studio", "Google Vertex AI", "Vercel AI Gateway", "ToAPIs", "Runware", "Seedance",
+ ];
+ 
+ /** Get all capabilities for models in a given group */
+diff --git a/src/server/config/provider-store.ts b/src/server/config/provider-store.ts
+index 60b5e21..c92bba3 100644
+--- a/src/server/config/provider-store.ts
++++ b/src/server/config/provider-store.ts
+@@ -332,7 +332,8 @@ export function connectionFromEnv(providerId: ProviderId): ProviderConnectionCon
+             : providerId === "vercel-ai-gateway" ? process.env.AI_GATEWAY_API_KEY
+                 : providerId === "toapis" ? process.env.TOAPIS_API_KEY
+                     : providerId === "magnific" ? process.env.MAGNIFIC_API_KEY
+-                        : providerId === "runware" ? process.env.RUNWARE_API_KEY : undefined;
++                        : providerId === "runware" ? process.env.RUNWARE_API_KEY
++                            : providerId === "seedance" ? process.env.MUAPI_API_KEY : undefined;
+     if (!key?.trim()) return undefined;
+     const metadata: Record<string, unknown> = {};
+     if (providerId === "google-vertex") { metadata.project = process.env.GOOGLE_CLOUD_PROJECT ?? process.env.GCLOUD_PROJECT; metadata.location = process.env.GOOGLE_CLOUD_LOCATION; metadata.veoLocation = process.env.GOOGLE_VEO_LOCATION; }
+diff --git a/src/server/providers/registry.ts b/src/server/providers/registry.ts
+index b7ccfb3..39fbd9b 100644
+--- a/src/server/providers/registry.ts
++++ b/src/server/providers/registry.ts
+@@ -7,6 +7,7 @@ import { VercelAiGatewayProvider } from "@/server/providers/vercel-ai-gateway";
+ import { ToapisProvider } from "@/server/providers/toapis";
+ import { MagnificProvider } from "@/server/providers/magnific-provider";
+ import { RunwareProvider } from "@/server/providers/runware";
++import { SeedanceProvider } from "@/server/providers/seedance";
+ 
+ const providers = new Map<ProviderId, GenerationProvider>([
+     ["google-ai-studio", new GoogleProvider("google-ai-studio")],
+@@ -15,6 +16,7 @@ const providers = new Map<ProviderId, GenerationProvider>([
+     ["toapis", new ToapisProvider()],
+     ["magnific", new MagnificProvider()],
+     ["runware", new RunwareProvider()],
++    ["seedance", new SeedanceProvider()],
+ ]);
+ 
+ export function resolveProvider(caps: ModelCapabilities): {
+diff --git a/src/server/providers/seedance.ts b/src/server/providers/seedance.ts
+new file mode 100644
+index 0000000..a324fe1
+--- /dev/null
++++ b/src/server/providers/seedance.ts
+@@ -0,0 +1,149 @@
++import "server-only";
++
++import type { GenerationProvider, ProviderGenerationRequest, ProviderPollRequest, ProviderPollResult, ProviderSubmission } from "@/providers/types";
++import { getSeedanceContract, type SeedanceContract } from "@/server/catalog/seedance";
++import { mediaExtension } from "@/server/media/transfer";
++import { createProviderTransport, invalidProviderResponse, providerHttpError, providerObject, ProviderRequestError, publicMediaUrl } from "@/server/providers/request-error";
++import { fetchMedia, getMediaSlot } from "@/server/providers/utils";
++
++/** Seedance 2.0 (ByteDance) through muapi.ai. The address is fixed: nothing a user sends can change where the key goes. */
++const ORIGIN = "https://api.muapi.ai/api/v1";
++const REQUEST_ID = /^[A-Za-z0-9_-]{1,200}$/;
++type Json = Record<string, unknown>;
++interface Operation { version: 1; requestId: string; endpoint: string }
++interface Options { fetcher?: typeof fetch; loadMedia?: typeof fetchMedia }
++
++const fail = (suffix: string): never => { throw new ProviderRequestError(`ERR_SEEDANCE_${suffix}`); };
++
++/** The request body for one muapi endpoint, with every value checked before anything billable is sent. Media are already URLs here. */
++export function buildSeedanceBody(request: ProviderGenerationRequest, urlsBySlot: Record<string, string[]>): { body: Json; contract: SeedanceContract } {
++    const contract = getSeedanceContract(request.providerModelId, request.mediaType);
++    if (!contract) fail("UNSUPPORTED_MODEL");
++    const c = contract as SeedanceContract;
++    const p = request.params;
++    const prompt = p.prompt?.trim() ?? "";
++    if (!prompt || [...prompt].length > c.promptMax) fail("PROMPT");
++    const body: Json = { prompt };
++
++    if (p.aspect_ratio !== undefined && !c.ratios.includes(p.aspect_ratio)) fail("ASPECT_RATIO");
++    body.aspect_ratio = p.aspect_ratio ?? c.ratios[0];
++
++    if (c.durations) {
++        const d = p.duration === undefined ? c.durations[0] : Number(p.duration);
++        if (!c.durations.includes(d)) fail("DURATION");
++        body.duration = d;
++    } else if (p.duration !== undefined) fail("DURATION");
++
++    if (c.qualities) {
++        if (p.resolution !== undefined && !c.qualities.includes(p.resolution)) fail("QUALITY");
++        body.quality = p.resolution ?? c.qualities[0];
++    } else {
++        if (p.resolution !== undefined) fail("QUALITY");
++        body.quality = "basic"; // the 480p endpoints take no choice; the SDK always sends "basic"
++    }
++
++    const values = p.field_values ?? {};
++    for (const key of Object.keys(values)) if (!c.fields.some((f) => f.id === key)) fail("UNSUPPORTED_PARAMETER");
++    for (const f of c.fields) {
++        const v = values[f.id] ?? f.default;
++        if (v === undefined) continue;
++        if (f.type === "checkbox" && typeof v !== "boolean") fail("PARAMETER");
++        body[f.id] = v;
++    }
++
++    if (request.media.elements?.length) fail("UNSUPPORTED_MEDIA");
++    for (const s of c.slots) {
++        const urls = urlsBySlot[s.id] ?? [];
++        if (urls.length > (s.max_count ?? 1)) fail("MEDIA_LIMIT");
++        if (s.required && urls.length < Math.max(1, s.min_count ?? 1)) fail("MEDIA_REQUIRED");
++        if (!urls.length) continue;
++        body[s.target] = [...(Array.isArray(body[s.target]) ? (body[s.target] as string[]) : []), ...urls];
++    }
++    for (const id of Object.keys(urlsBySlot)) if (urlsBySlot[id].length && !c.slots.some((s) => s.id === id)) fail("UNSUPPORTED_MEDIA");
++    if (c.endpoint === "seedance-v2.0-video-edit" && !body.images_list) body.images_list = [];
++    return { body, contract: c };
++}
++
++/** The media of a request by slot id, from the studio's canonical inputs. */
++function slotUrls(request: ProviderGenerationRequest, ids: string[]): Record<string, string[]> {
++    const out: Record<string, string[]> = {};
++    for (const id of ids) { const urls = getMediaSlot(request.media, id); if (urls.length) out[id] = urls; }
++    return out;
++}
++
++export class SeedanceProvider implements GenerationProvider {
++    readonly id = "seedance" as const;
++    constructor(private readonly options: Options = {}) {}
++
++    private key(secret?: string): string {
++        const key = secret ?? process.env.MUAPI_API_KEY;
++        if (!key?.trim()) fail("NOT_CONFIGURED");
++        return key as string;
++    }
++
++    private async send(path: string, phase: "submit" | "poll", signal: AbortSignal | undefined, secret: string | undefined, init: { json?: Json; form?: FormData } = {}): Promise<Json> {
++        const key = this.key(secret);
++        const transport = createProviderTransport("SEEDANCE", phase, signal, this.options.fetcher);
++        transport.assertActive();
++        try {
++            const headers: Record<string, string> = { "x-api-key": key, Accept: "application/json" };
++            if (init.json) headers["Content-Type"] = "application/json";
++            const response = await transport.fetch(`${ORIGIN}/${path}`, {
++                method: init.json || init.form ? "POST" : "GET", cache: "no-store", headers,
++                ...(init.json ? { body: JSON.stringify(init.json) } : init.form ? { body: init.form } : {}),
++            });
++            if (!response.ok) { await response.body?.cancel(); throw providerHttpError("SEEDANCE", phase, response.status, response.headers.get("retry-after")); }
++            let result: unknown;
++            try { result = await response.json(); } catch { throw invalidProviderResponse("SEEDANCE", phase); }
++            return providerObject(result, "SEEDANCE", phase);
++        } catch (error) { throw transport.classify(error); }
++    }
++
++    /** muapi needs a public address for every input. A public https address is used as it is; anything else (the studio's own uploads) is copied to muapi first. */
++    private async hostedUrl(value: string, signal: AbortSignal | undefined, secret: string | undefined): Promise<string> {
++        try { return publicMediaUrl(value, "ERR_SEEDANCE_MEDIA_URL", 2048); } catch { /* not a public address: upload it */ }
++        const media = await (this.options.loadMedia ?? fetchMedia)(value, { signal });
++        const form = new FormData();
++        form.append("file", new Blob([new Uint8Array(media.data)], { type: media.mimeType }), `input${mediaExtension(media.mimeType) || ""}`);
++        const answer = await this.send("upload_file", "submit", signal, secret, { form });
++        const data = (answer.data && typeof answer.data === "object" ? answer.data : {}) as Json;
++        const url = [answer.url, answer.file_url, data.url, data.file_url].find((v) => typeof v === "string");
++        if (typeof url !== "string") throw invalidProviderResponse("SEEDANCE", "submit");
++        return publicMediaUrl(url, "ERR_SEEDANCE_MEDIA_URL", 2048);
++    }
++
++    async submit(request: ProviderGenerationRequest): Promise<ProviderSubmission> {
++        if (request.signal?.aborted) fail("ABORTED");
++        const contract = getSeedanceContract(request.providerModelId, request.mediaType);
++        if (!contract) return fail("UNSUPPORTED_MODEL");
++        const secret = request.connection?.secret;
++        this.key(secret);
++        // Check everything on the raw inputs first: nothing is uploaded or billed for a request that is already wrong.
++        buildSeedanceBody(request, slotUrls(request, contract.slots.map((s) => s.id)));
++        const hosted: Record<string, string[]> = {};
++        for (const [id, urls] of Object.entries(slotUrls(request, contract.slots.map((s) => s.id)))) {
++            hosted[id] = [];
++            for (const url of urls) hosted[id].push(await this.hostedUrl(url, request.signal, secret));
++        }
++        const { body } = buildSeedanceBody(request, hosted);
++        const response = await this.send(contract.endpoint, "submit", request.signal, secret, { json: body });
++        const id = response.request_id;
++        if (typeof id !== "string" || !REQUEST_ID.test(id)) throw invalidProviderResponse("SEEDANCE", "submit");
++        const operation: Operation = { version: 1, requestId: id, endpoint: contract.endpoint };
++        return { status: "CREATED", providerTaskId: id, operation };
++    }
++
++    async poll(request: ProviderPollRequest): Promise<ProviderPollResult> {
++        const op = providerObject(request.operation, "SEEDANCE", "poll") as unknown as Operation;
++        if (op.version !== 1 || typeof op.requestId !== "string" || !REQUEST_ID.test(op.requestId) || op.endpoint !== request.providerModelId || !getSeedanceContract(op.endpoint, request.mediaType)) fail("OPERATION");
++        const result = await this.send(`predictions/${encodeURIComponent(op.requestId)}/result`, "poll", request.signal, request.connection?.secret);
++        const status = String(result.status ?? "").toLowerCase();
++        // The provider's own error text is not kept: only a safe code reaches the task.
++        if (status === "failed" || status === "error" || status === "cancelled") return { status: status === "cancelled" ? "CANCELLED" : "FAILED", error: `ERR_SEEDANCE_TASK_${status.toUpperCase()}`, operation: op };
++        if (status !== "completed") return { status: "IN_PROGRESS", operation: op };
++        const outputs = Array.isArray(result.outputs) ? result.outputs : typeof result.url === "string" ? [result.url] : [];
++        const urls = outputs.filter((v): v is string => typeof v === "string");
++        if (!urls.length || urls.length > 4) throw invalidProviderResponse("SEEDANCE", "poll");
++        return { status: "COMPLETED", assets: urls.map((url) => ({ url: publicMediaUrl(url, "ERR_SEEDANCE_MEDIA_URL"), mimeType: "video/mp4" })), operation: op };
++    }
++}

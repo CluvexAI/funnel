@@ -64,3 +64,31 @@ export function lastPassRate(testRuns: TestRun[]): number | null {
   const last = testRuns.filter((t) => t.total > 0).sort((a, b) => b.at - a.at)[0];
   return last ? Math.round((last.passed / last.total) * 100) : null;
 }
+
+export interface BackupStats {
+  /** Real runs answered by the OmniRoute backup. */
+  answered: number;
+  runs: number;
+  /** Share of real runs the backup answered (null with no runs). */
+  rate: number | null;
+  lastReason: string;
+  lastModel: string;
+  lastAt: number;
+  costUsd: number;
+}
+
+/** How often the OmniRoute backup answered instead of the main model, and why the last time (newest run first in `runs`). */
+export function backupStats(runs: AgentRun[]): BackupStats {
+  const real = runs.filter((r) => r.source === "run");
+  const hit = real.filter((r) => r.engine === "omniroute-backup");
+  const last = hit.reduce<AgentRun | null>((a, r) => (!a || r.at > a.at ? r : a), null);
+  return {
+    answered: hit.length,
+    runs: real.length,
+    rate: pct(hit.length, real.length),
+    lastReason: last?.failoverReason ?? "",
+    lastModel: last?.backupModel ?? "",
+    lastAt: last?.at ?? 0,
+    costUsd: Math.round(hit.reduce((n, r) => n + r.costUsd, 0) * 10_000) / 10_000,
+  };
+}

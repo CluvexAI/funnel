@@ -6,8 +6,8 @@
 // the prompt forbids new numbers, prices, awards, dates or claims, and `onlyKnown` drops any number that is not in the source text.
 
 import { openAgentCall } from "@/lib/agents/use";
-import { modelFetch } from "@/lib/agents/provider";
-import { agentApiKey } from "@/lib/agents/keys";
+import { modelFetch, runTags } from "@/lib/agents/provider";
+import { agentApiKey, agentCanCall } from "@/lib/agents/keys";
 import { extractJson } from "@/lib/content-studio/llm";
 
 const API = "https://api.anthropic.com/v1/messages";
@@ -33,13 +33,13 @@ export interface Asked { json: Record<string, unknown> | null; engine: "claude" 
 /** One agent-backed Claude call that returns a JSON object, or null with the reason (no key, paused, over its cap, bad answer). */
 /** `user` is plain text, or content blocks (text and image blocks) when the model has to look at pictures. */
 export async function askAgent(slug: string, action: string, system: string, user: string | unknown[], task: string, maxTokens = 1200): Promise<Asked> {
+  if (!agentCanCall(slug)) return { json: null, engine: "builtin", why: "No AI key is set up." };
   const key = agentApiKey(slug);
-  if (!key) return { json: null, engine: "builtin", why: "No AI key is set up." };
   const call = openAgentCall(slug, { model: MODEL, maxTokens }, { task, action });
   if (call.stopped) return { json: null, engine: "builtin", why: "The AI agent is paused or has reached its limit." };
   const started = Date.now();
   try {
-    const res = await modelFetch(slug)(API, {
+    const res = await modelFetch(slug, { budgetMs: 40_000 })(API, {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({ model: call.model, max_tokens: call.maxTokens, system: call.system(system), messages: [{ role: "user", content: user }] }),
@@ -51,7 +51,7 @@ export async function askAgent(slug: string, action: string, system: string, use
     const usage = { tokensIn: Number(payload.usage?.input_tokens) || 0, tokensOut: Number(payload.usage?.output_tokens) || 0, latencyMs: Date.now() - started };
     const parsed = extractJson(text);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) { call.log({ input: task, output: text.slice(0, 300), ok: false, engine: "fallback", fallback: true, ...usage }); return { json: null, engine: "builtin", why: "The AI answer could not be used." }; }
-    call.log({ input: task, output: text.slice(0, 300), ok: true, engine: "claude", fallback: false, outcome: action, ...usage });
+    call.log({ input: task, output: text.slice(0, 300), ok: true, ...runTags(res), fallback: false, outcome: action, ...usage });
     return { json: parsed as Record<string, unknown>, engine: "claude", why: "" };
   } catch {
     call.log({ input: task, output: "Request failed", ok: false, engine: "fallback", fallback: true });

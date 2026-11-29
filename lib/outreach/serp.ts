@@ -193,9 +193,20 @@ export function missingNeeds(p: Pick<SerpProfile, "email" | "phone" | "location"
   return missing;
 }
 
+/** The location to save for a result that passed the place check: as read, or with the place asked for put in front when the reader's
+ *  location does not name it ("India" becomes "Kolkata, India"). `text` is the result's own text; the first place asked for that it shows is used. */
+export function withPlace(location: string, places: string[], text = ""): string {
+  const have = location.toLowerCase();
+  if (!places.length || places.some((w) => have.includes(w))) return location;
+  const hay = text.toLowerCase();
+  const w = places.find((x) => hay.includes(x)) ?? places[0];
+  const shown = w.replace(/(^|[\s-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
+  return (location ? `${shown}, ${location}` : shown).slice(0, 100);
+}
+
 // ── Reading one result ────────────────────────────────────────────────────────
 
-export interface SerpResultIn { kind?: unknown; title?: unknown; snippet?: unknown; url?: unknown; ai?: unknown }
+export interface SerpResultIn { kind?: unknown; title?: unknown; snippet?: unknown; url?: unknown; ai?: unknown; /** The phone country code the search asked for ("+91"): Google often drops the plus, so "91 98300 25496" is read with it. */ dial?: unknown }
 export interface SerpProfile { kind: "person" | "company"; name: string; headline: string; title: string; company: string; location: string; url: string; email: string; phone: string; source: "google-serp" }
 
 const text = (v: unknown, n: number): string => (typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
@@ -218,6 +229,15 @@ const PHONE = /(?:\+|\b00)\d{1,3}[\s().-]*\d(?:[\s().-]*\d){7,12}/;
 const PLACE = /^[\p{L}][\p{L}\p{M} .'’-]{1,40}(?:,\s*[\p{L}][\p{L}\p{M} .'’-]{1,40}){0,3}$/u;
 const PLACE_WORDS = /\b(?:area|region|metropolitan|district|county|state|province|city|india|united|kingdom|states|canada|australia|germany|france|nigeria|kenya|pakistan|bangladesh|dubai|emirates|singapore)\b/i;
 
+const CITY = "[A-Z][\\p{L}\\p{M}'’-]+(?:\\s[A-Z][\\p{L}\\p{M}'’-]+){0,2}";
+/** "Kolkata, West Bengal, India", "Greater Kolkata Area" or "Bengaluru Metropolitan Area", wherever it is in a description. */
+export function placeIn(snippet: string): string {
+  const area = new RegExp(`\\b((?:Greater\\s)?${CITY}\\s(?:Metropolitan\\s)?(?:Area|Region))\\b`, "u").exec(snippet);
+  const triple = new RegExp(`(?:^|[.·•|…]\\s*|\\s)(${CITY},\\s${CITY},\\s${CITY})(?=\\s*(?:[.·•|…]|$))`, "u").exec(snippet);
+  const hit = triple?.[1] ?? area?.[1] ?? "";
+  return hit && !/\b(?:View|Experience|Education|Contact|Email|LinkedIn)\b/.test(hit) ? hit.trim() : "";
+}
+
 export function parseSerpResult(raw: SerpResultIn): SerpProfile | null {
   const link = linkedinFromResult(raw?.url);
   if (!link) return null;
@@ -233,7 +253,9 @@ export function parseSerpResult(raw: SerpResultIn): SerpProfile | null {
   let company = "";
   if (parts.length >= 3) { jobTitle = parts[1]; company = parts[parts.length - 1]; }
   else if (parts.length === 2) { const m = /^(.*?)\s+(?:at|@)\s+(.+)$/i.exec(parts[1]); jobTitle = m ? m[1].trim() : parts[1]; company = m ? m[2].trim() : ""; }
-  const headline = parts.length > 1 ? parts.slice(1).join(" - ") : "";
+  // "Nimesh Shah (ex-BNI, Eden Founder Member, Kolkata)": with no " - " the brackets hold the headline.
+  const bracket = parts.length === 1 ? /\(([^()]{3,120})\)/.exec(parts[0])?.[1]?.trim() ?? "" : "";
+  const headline = parts.length > 1 ? parts.slice(1).join(" - ") : bracket;
 
   // The description of a LinkedIn profile usually starts "Place · Title · Company · …" or "Place. About text…".
   let location = "";
@@ -241,12 +263,21 @@ export function parseSerpResult(raw: SerpResultIn): SerpProfile | null {
   const labelled = /\bLocation:\s*([^·•|.]{2,60})/i.exec(snippet);
   if (labelled) location = labelled[1].trim();
   else for (const seg of segs) { if (seg.length <= 70 && !/[.!?]$/.test(seg) && PLACE.test(seg) && (seg.includes(",") || PLACE_WORDS.test(seg))) { location = seg; break; } }
+  // Google often puts the place later in the description ("... 9 months. Kolkata, West Bengal, India ...", "Greater Kolkata Area"), or only a
+  // country first ("India · Founder ..."). A fuller place found anywhere in the text wins over none or a bare country.
+  if (!location || !location.includes(",")) { const later = placeIn(snippet); if (later && (!location || later.toLowerCase().includes(location.toLowerCase()))) location = later; }
   if (!company) { const exp = /\bExperience:\s*([^·•|]{2,60})/i.exec(snippet); if (exp) company = exp[1].trim(); }
 
   const found = `${title} ${snippet}`;
   const email = (EMAIL.exec(found)?.[0] ?? "").toLowerCase();
   const digits = (PHONE.exec(found)?.[0] ?? "").replace(/[^\d+]/g, "");
-  const phone = /^\+?\d{8,15}$/.test(digits) ? (digits.startsWith("00") ? `+${digits.slice(2)}` : digits.startsWith("+") ? digits : `+${digits}`) : "";
+  let phone = /^\+?\d{8,15}$/.test(digits) ? (digits.startsWith("00") ? `+${digits.slice(2)}` : digits.startsWith("+") ? digits : `+${digits}`) : "";
+  const code = typeof raw.dial === "string" && /^\+\d{1,3}$/.test(raw.dial.trim()) ? raw.dial.trim().slice(1) : "";
+  if (!phone && code) {
+    const bare = new RegExp(`(?:^|[^\\d+])${code}[\\s-]?(\\d(?:[\\s-]?\\d){6,11})(?!\\d)`).exec(found);
+    const rest = bare?.[1].replace(/\D/g, "") ?? "";
+    if (rest.length >= 7 && code.length + rest.length <= 15) phone = `+${code}${rest}`;
+  }
   const base: SerpProfile = { kind: "person", name, headline: headline.slice(0, 160), title: jobTitle.slice(0, 100), company: company.slice(0, 100), location: location.slice(0, 100), url: link.url, email: /@linkedin\.com$/i.test(email) ? "" : email, phone, source: "google-serp" };
   return applyAi(base, found, raw.ai);
 }

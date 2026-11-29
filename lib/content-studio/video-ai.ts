@@ -4,8 +4,8 @@
 // touches files or ffmpeg. Without a key a built-in planner picks well-spread shots at scene cuts.
 
 import { openAgentCall, type AgentCall } from "@/lib/agents/use";
-import { modelFetch } from "@/lib/agents/provider";
-import { agentApiKey } from "@/lib/agents/keys";
+import { modelFetch, runTags } from "@/lib/agents/provider";
+import { agentApiKey, agentCanCall } from "@/lib/agents/keys";
 import { extractJson } from "./llm";
 import { MAX_OUTPUT_SECONDS, MIN_CLIP_SECONDS, sanitizeSpec, type EditClip } from "./video-edit";
 
@@ -73,7 +73,7 @@ const SYSTEM =
 
 const SCHEMA = '{"reels":[{"title":string,"hook":string,"reason":string,"clips":[{"start":number,"end":number,"caption":string}]}]}';
 
-async function askClaude(req: PlanRequest, apiKey: string, call: AgentCall): Promise<{ raw: unknown; tokensIn: number; tokensOut: number }> {
+async function askClaude(req: PlanRequest, apiKey: string, call: AgentCall): Promise<{ raw: unknown; tokensIn: number; tokensOut: number; tags: ReturnType<typeof runTags> }> {
   const content: unknown[] = [
     {
       type: "text",
@@ -94,7 +94,7 @@ async function askClaude(req: PlanRequest, apiKey: string, call: AgentCall): Pro
       `each about ${req.targetSeconds} seconds long.\nOwner's instruction: ${req.instruction || "Pick the best moments."}\n` +
       `Reply with JSON only, matching: ${SCHEMA}. Times are seconds in the ORIGINAL video.`,
   });
-  const res = await modelFetch("content-studio-video-ai")("https://api.anthropic.com/v1/messages", {
+  const res = await modelFetch("content-studio-video-ai", { budgetMs: 90_000 })("https://api.anthropic.com/v1/messages", {
     method: "POST",
     signal: AbortSignal.timeout(90_000),
     headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
@@ -106,6 +106,7 @@ async function askClaude(req: PlanRequest, apiKey: string, call: AgentCall): Pro
     raw: extractJson((body.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n")),
     tokensIn: Number(body.usage?.input_tokens) || 0,
     tokensOut: Number(body.usage?.output_tokens) || 0,
+    tags: runTags(res),
   };
 }
 
@@ -141,7 +142,7 @@ export function cleanPlans(raw: unknown, durationSec: number, targetSeconds: num
 
 export async function planEdits(req: PlanRequest): Promise<PlanResult> {
   const key = agentApiKey("content-studio-video-ai");
-  if (key) {
+  if (agentCanCall("content-studio-video-ai")) {
     // Prompt additions, model and limit come from the agent's published config (Admin > AI agents); until then, today's values.
     const call = openAgentCall("content-studio-video-ai", { model: process.env.CS_ANTHROPIC_MODEL || "claude-sonnet-4-5", maxTokens: 3000 }, { task: req.businessName ?? "", action: "draft_video_script" });
     if (call.stopped) return { plans: builtinPlans(req), provider: "builtin", note: "The video planner is paused or has reached its spend cap, so a built-in plan was made instead." };
@@ -152,7 +153,7 @@ export async function planEdits(req: PlanRequest): Promise<PlanResult> {
       const plans = cleanPlans(got.raw, req.durationSec, req.targetSeconds);
       const usage = { tokensIn: got.tokensIn, tokensOut: got.tokensOut, latencyMs: Date.now() - started };
       if (plans.length > 0) {
-        call.log({ input: label, output: plans.map((p) => p.title).join(" | "), ok: true, engine: "claude", fallback: false, outcome: "video plan drafted", ...usage });
+        call.log({ input: label, output: plans.map((p) => p.title).join(" | "), ok: true, ...got.tags, fallback: false, outcome: "video plan drafted", ...usage });
         return { plans, provider: "anthropic" };
       }
       call.log({ input: label, output: "No usable plan", ok: false, engine: "fallback", fallback: true, ...usage });

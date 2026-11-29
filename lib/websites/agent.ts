@@ -39,20 +39,20 @@ const analysisSchema = (): string => `{"summary": string (what the business is a
 
 const briefData = (b: SiteBrief) => JSON.stringify({ name: b.businessName, what_it_does: b.description, category: b.category, city: b.city, main_goal: b.goal, tone: b.tone, language: b.language, has_phone: !!(b.phone || b.whatsapp), has_email: !!b.email, has_hours: !!b.hours });
 
-const engineOf = (p: LlmProvider): AgentResult["engine"] => (p === "anthropic" ? "claude" : p === "builtin" ? "rules" : "fallback");
+const engineOf = (p: LlmProvider): AgentResult["engine"] => (p === "anthropic" || p === "omniroute" ? "claude" : p === "builtin" ? "rules" : "fallback");
 
 /** Step 1. */
 async function analyse(brief: SiteBrief, deps: Deps): Promise<{ analysis: BusinessAnalysis; provider: LlmProvider }> {
   const call = openAgentCall(AGENT_SLUG, BUILTIN, { task: brief.businessName, action: "analyze_business" });
   if (call.stopped) return { analysis: analysisFor(brief), provider: "builtin" };
   const started = Date.now();
-  const out = await deps.llm<unknown>({
+  const out = await deps.llm<unknown>({ agent: AGENT_SLUG,
     system: call.system(ANALYSIS_SYSTEM),
     prompt: `Business brief (data):\n${briefData(brief)}\nThe owner's main goal is "${GOAL_LABEL[brief.goal]}". Analyse this business and decide how its website should be built.`,
     schemaHint: analysisSchema(), maxTokens: call.maxTokens, temperature: 0.4,
   }, () => null);
   const analysis = out.provider === "builtin" ? analysisFor(brief) : validateAnalysis(out.data, brief);
-  call.log({ input: `analyse ${brief.businessName} (${brief.category}, ${brief.goal})`, output: `${analysis.pages.join(",")} | ${analysis.style} | ${analysis.source}`, ok: true, engine: engineOf(out.provider), fallback: out.provider === "builtin", latencyMs: Date.now() - started });
+  call.log({ input: `analyse ${brief.businessName} (${brief.category}, ${brief.goal})`, output: `${analysis.pages.join(",")} | ${analysis.style} | ${analysis.source}`, ok: true, engine: out.provider === "omniroute" ? "omniroute-backup" : engineOf(out.provider), ...(out.backup ? { backupModel: out.backup.model, failoverReason: out.backup.reason } : {}), fallback: out.provider === "builtin", latencyMs: Date.now() - started });
   return { analysis, provider: out.provider };
 }
 
@@ -63,9 +63,9 @@ async function writeCopy(brief: SiteBrief, analysis: BusinessAnalysis, deps: Dep
   if (call.stopped) return { plan: base, provider: "builtin" };
   const started = Date.now();
   const prompt = `Business brief (data):\n${briefData(brief)}\nAnalysis of the business (from step 1):\n${JSON.stringify({ audience: analysis.audience, visitor_needs: analysis.visitorNeeds, positioning: analysis.positioning, primary_action: analysis.primaryAction, services_section_title: analysis.servicesTitle })}\nWrite the website text in ${brief.language}, in a ${brief.tone} tone. Answer what the visitors need, in that order, and lead every page towards "${analysis.primaryAction}". The services list must fit a ${brief.category} business: name real kinds of offers, never prices.`;
-  const out = await deps.llm<unknown>({ system: call.system(COPY_SYSTEM), prompt, schemaHint: COPY_SCHEMA, maxTokens: call.maxTokens, temperature: 0.6 }, () => null);
+  const out = await deps.llm<unknown>({ agent: AGENT_SLUG, system: call.system(COPY_SYSTEM), prompt, schemaHint: COPY_SCHEMA, maxTokens: call.maxTokens, temperature: 0.6 }, () => null);
   const copy = out.provider === "builtin" ? base.copy : validateCopy(out.data, base.copy, brief);
-  call.log({ input: `write ${brief.businessName}`, output: copy.heroTitle, ok: true, engine: engineOf(out.provider), fallback: out.provider === "builtin", latencyMs: Date.now() - started });
+  call.log({ input: `write ${brief.businessName}`, output: copy.heroTitle, ok: true, engine: out.provider === "omniroute" ? "omniroute-backup" : engineOf(out.provider), ...(out.backup ? { backupModel: out.backup.model, failoverReason: out.backup.reason } : {}), fallback: out.provider === "builtin", latencyMs: Date.now() - started });
   return { plan: { ...base, copy }, provider: out.provider };
 }
 

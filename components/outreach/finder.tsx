@@ -19,7 +19,8 @@ interface Recent { at: number; kind: Kind; filters: Filters; label: string }
 const DEFAULT_EMAIL = "@gmail.com";
 const DEFAULT_CODE = "+91";
 const blank = (): Filters => ({ ...emptyFilters(), email: DEFAULT_EMAIL, phoneCode: DEFAULT_CODE });
-const withTerms = (x: Partial<Filters>): Filters => ({ ...blank(), ...x, email: x.email || DEFAULT_EMAIL, phoneCode: x.phoneCode || DEFAULT_CODE });
+// The defaults fill a field that is missing (an older saved search), never one the person emptied: an empty Email id means no email term on Google.
+const withTerms = (x: Partial<Filters>): Filters => ({ ...blank(), ...x, email: x.email ?? DEFAULT_EMAIL, phoneCode: x.phoneCode ?? DEFAULT_CODE });
 
 const RECENT_KEY = "outreach.recent-searches";
 const readRecent = (): Recent[] => { try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"); return Array.isArray(v) ? v.slice(0, 8) : []; } catch { return []; } };
@@ -155,7 +156,7 @@ function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, i
                 ) : null}
               </tr>
             ))}
-            {searching ? <tr><td colSpan={8} style={{ padding: 16, color: "var(--text-muted)" }} role="status">{searched || "Searching…"}</td></tr> : !res.rows.length ? <tr><td colSpan={8} style={{ padding: 16, color: "var(--text-muted)" }}>Nothing matches. The database holds what you captured from LinkedIn with the extension and what the AI Employee read from Google; search again with other words, capture more pages, or loosen the filters.</td></tr> : null}
+            {searching ? <tr><td colSpan={8} style={{ padding: 16, color: "var(--text-muted)" }} role="status">{searched || "Searching…"}</td></tr> : !res.rows.length ? <tr><td colSpan={8} style={{ padding: 16, color: "var(--text-muted)" }}>{searched && searched !== "Searching…" ? <><strong>{searched}</strong><br /></> : null}Nothing matches. The database holds what you captured from LinkedIn with the extension and what the AI Employee read from Google; search again with other words, capture more pages, or loosen the filters.</td></tr> : null}
           </tbody>
         </table>
       </div>
@@ -254,8 +255,8 @@ export function Finder({ snap, act }: { snap: Snap; act: Act }) {
       setBusy(false);
       if (!g.ok) setGmsg(g.error);
       else {
-        const d = g.data as unknown as { skipped: boolean; why: string; q: string; found: number; added: number; filtered: number; readBy: number; page: number; used: number; limit: number };
-        setGmsg(d.skipped ? d.why : `Google page ${d.page + 1}: ${d.found} LinkedIn result${d.found === 1 ? "" : "s"}, ${d.added} new saved${d.filtered ? `, ${d.filtered} left out (place not shown)` : ""}${d.readBy ? `, read by the AI Employee` : ""}. Search used: ${d.q}`);
+        const d = g.data as unknown as { skipped: boolean; why: string; q: string; provider?: string; country?: string; results?: number; dbError?: string; found: number; added: number; filtered: number; readBy: number; page: number; used: number; limit: number };
+        setGmsg(d.skipped ? d.why : `Google page ${d.page + 1}: ${d.found} LinkedIn result${d.found === 1 ? "" : "s"}${d.results !== undefined && d.results > d.found ? ` (of ${d.results} returned)` : ""}, ${d.added} new saved${d.filtered ? `, ${d.filtered} left out (place not shown)` : ""}${d.readBy ? `, read by the AI Employee` : ""}${d.provider ? ` (${d.provider}${d.country ? `, searched from ${d.country}` : ""})` : ""}. Search used: ${d.q}${d.dbError ? ` ${d.dbError}` : ""}`);
         if (!d.skipped) setGpage(pg + 1);
       }
       void refreshLi();

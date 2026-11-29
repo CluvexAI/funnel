@@ -2,8 +2,8 @@
 // Kept apart from ai-products.ts because that file is also imported by browser components and must not pull in node:fs.
 
 import { openAgentCall } from "@/lib/agents/use";
-import { modelFetch } from "@/lib/agents/provider";
-import { agentApiKey } from "@/lib/agents/keys";
+import { modelFetch, runTags } from "@/lib/agents/provider";
+import { agentApiKey, agentCanCall } from "@/lib/agents/keys";
 import { MAX_ITEMS_PER_RUN, type AiGeneratedProduct, type GeneratedCatalog } from "./ai-products";
 
 // ── Claude engine (used when ANTHROPIC_API_KEY is configured) ────────────────
@@ -85,8 +85,8 @@ export async function generateWithClaude(input: {
   productCategory?: string;
   existingNames?: string[];
 }): Promise<GeneratedCatalog | null> {
+  if (!agentCanCall(AGENT)) return null;
   const apiKey = agentApiKey(AGENT);
-  if (!apiKey) return null;
 
   const built = buildClaudePrompt({
     prompt: input.prompt,
@@ -104,7 +104,7 @@ export async function generateWithClaude(input: {
 
   let lastError = "";
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await modelFetch(AGENT)(CLAUDE_API_URL, {
+    const response = await modelFetch(AGENT, { budgetMs: 30_000 })(CLAUDE_API_URL, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -141,7 +141,7 @@ export async function generateWithClaude(input: {
         categories: string[];
         products: unknown[];
       };
-      call.log({ input: input.prompt.slice(0, 300), output: text.slice(0, 2000), ok: true, engine: "claude", fallback: false, outcome: "catalogue drafted", tokensIn: Number(payload.usage?.input_tokens) || 0, tokensOut: Number(payload.usage?.output_tokens) || 0, latencyMs: Date.now() - started });
+      call.log({ input: input.prompt.slice(0, 300), output: text.slice(0, 2000), ok: true, ...runTags(response), fallback: false, outcome: "catalogue drafted", tokensIn: Number(payload.usage?.input_tokens) || 0, tokensOut: Number(payload.usage?.output_tokens) || 0, latencyMs: Date.now() - started });
       return {
         category:
           typeof parsed.businessCategory === "string" && parsed.businessCategory

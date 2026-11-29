@@ -45,3 +45,19 @@ export function cleanEmailDomain(v: unknown): string {
   const s = typeof v === "string" ? v.trim().toLowerCase().replace(/^@/, "") : "";
   return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(s) ? `@${s}` : "";
 }
+
+/** The country Google is searched from, for a phone code: two-letter `gl`, the country's name (Decodo's `geo`), and DataForSEO's location code
+ *  (2000 + the ISO 3166 number). +1 is the United States. null for a code not listed, so the search service's own default is used. */
+export interface GoogleCountry { gl: string; name: string; locationCode: number }
+const COUNTRY_BY_DIAL: Record<string, [string, string, number]> = {
+  "+91": ["in", "India", 356], "+1": ["us", "United States", 840], "+44": ["gb", "United Kingdom", 826], "+61": ["au", "Australia", 36], "+64": ["nz", "New Zealand", 554],
+  "+353": ["ie", "Ireland", 372], "+65": ["sg", "Singapore", 702], "+60": ["my", "Malaysia", 458], "+62": ["id", "Indonesia", 360], "+63": ["ph", "Philippines", 608],
+  "+880": ["bd", "Bangladesh", 50], "+92": ["pk", "Pakistan", 586], "+94": ["lk", "Sri Lanka", 144], "+977": ["np", "Nepal", 524], "+971": ["ae", "United Arab Emirates", 784],
+  "+966": ["sa", "Saudi Arabia", 682], "+974": ["qa", "Qatar", 634], "+234": ["ng", "Nigeria", 566], "+254": ["ke", "Kenya", 404], "+27": ["za", "South Africa", 710],
+  "+49": ["de", "Germany", 276], "+33": ["fr", "France", 250], "+39": ["it", "Italy", 380], "+34": ["es", "Spain", 724], "+31": ["nl", "Netherlands", 528],
+  "+55": ["br", "Brazil", 76], "+52": ["mx", "Mexico", 484], "+81": ["jp", "Japan", 392],
+};
+export function googleCountry(dial: unknown): GoogleCountry | null {
+  const c = COUNTRY_BY_DIAL[cleanDialCode(dial)];
+  return c ? { gl: c[0], name: c[1], locationCode: 2000 + c[2] } : null;
+}

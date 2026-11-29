@@ -1,0 +1,48 @@
+# Keep the build context small and free of secrets and local data.
+
+# Secrets and local config: never in an image
+.env*
+!.env.example
+client_secret*.json
+.insforge/
+.claude/
+*.pem
+*.key
+
+# Dependencies and build output (rebuilt inside the image)
+node_modules/
+.next/
+.next-e2e*/
+.npm-cache/
+*.tsbuildinfo
+
+# Runtime data (mounted as volumes in production)
+.data/
+uploads/
+
+# Separate projects / submodules not used by the web app build
+open-higgsfield/
+google-maps-scraper-kit/
+
+# Test and tooling output
+reports/
+playwright-report/
+test-results/
+coverage/
+scratch/
+Claude outputs/
+dev.log
+*.log
+
+# VCS and editor
+.git/
+.gitignore
+.vscode/
+.idea/
+
+# Root-level planning docs and screenshots (not used by the app)
+/*.md
+!README.md
+/*.jpg
+/*.png
+/code.html

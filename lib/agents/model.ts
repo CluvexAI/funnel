@@ -5,7 +5,7 @@ import { MODEL_PRICE } from "./defs";
 
 export const CLAUDE_API_URL = "https://api.anthropic.com/v1/messages";
 
-export interface ModelCall { system: string; user: string; model: string; maxTokens: number; apiKey?: string; fetchImpl?: typeof fetch; timeoutMs?: number }
+export interface ModelCall { system: string; user: string; model: string; maxTokens: number; apiKey?: string; fetchImpl?: typeof fetch; timeoutMs?: number; /** Go on with no key: the caller's fetch (modelFetch) is able to answer from OmniRoute alone. */ keyless?: boolean }
 export interface ModelResult { text: string; tokensIn: number; tokensOut: number; latencyMs: number }
 
 export const anthropicKey = (): string => (process.env.ANTHROPIC_API_KEY ?? "").trim();
@@ -19,7 +19,7 @@ export function costUsd(model: string, tokensIn: number, tokensOut: number): num
 /** Returns null when there is no key or the call fails (callers fall back / skip). Never throws. */
 export async function callClaude(c: ModelCall): Promise<ModelResult | null> {
   const apiKey = (c.apiKey ?? anthropicKey()).trim();
-  if (!apiKey) return null;
+  if (!apiKey && !c.keyless) return null;
   const started = Date.now();
   try {
     const res = await (c.fetchImpl ?? fetch)(CLAUDE_API_URL, {

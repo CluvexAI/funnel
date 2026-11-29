@@ -304,6 +304,34 @@ A raw JSON object only (no markdown, no commentary), in the shape the system pro
     ],
   },
 
+  "ad-offers-agent": {
+    contract: ["3", "250", "450", "{{Target Area Name}}", "{{Business Name}}", "emoji"],
+    files: [
+      skill("ad-offers", "Write short, honest headline offers and three ad copies for a local business's customers in the Instant Ad Builder.", `
+# Ad offers and copy
+
+Use for the Instant Ad Builder (Paid Ads, Launch Ad, Create New Ad) when it asks for headline offers or for the final ad copies.
+
+## Headline offers
+1. Reply with a JSON array of strings only. At least 3 offers are needed; the app keeps the ones under the length limit.
+2. Each offer ends with one relevant emoji.
+3. Only promise what any business in the niche could honestly offer. Never invent prices, percentages, awards or guarantees.
+
+## Ad copies
+1. Reply with a JSON array of exactly 3 strings, each 250 to 450 characters, with a few emoji and line breaks.
+2. Write for the business's customers, never to the business category itself.
+3. Give the three ads three different angles: benefit-led, question or problem-led, and reasons to choose.
+4. Keep the literal variables {{Target Area Name}} and {{Business Name}} where a place or a business name belongs.
+5. Promote only the offer you are given. Never name something the business does not offer.
+`),
+      memory("Ad offers and copy", [
+        "If the model's answer is not a clean JSON array, or has the wrong number of copies, the built-in offers and copies are used instead.",
+        "A copy that names a product the 360 business profile says the business does not offer is dropped before the owner sees it.",
+        "The owner reviews the ad before it is published.",
+      ]),
+    ],
+  },
+
   "ai-content-agent": {
     contract: ["60", "40", "120", "bestseller", "chefs_pick", "new", "tagline", "story", "highlights", "productCopy"],
     files: [

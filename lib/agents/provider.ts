@@ -3,9 +3,17 @@
 // OpenAI-compatible chat request, and turns the answer back into the shape the agent already reads (content[].text and usage), so the
 // agent's own prompt, parsing and limits do not change. The agent's key is sent as a Bearer token, except LM Studio's "no key" stand-in.
 //
+// OmniRoute is the backup route (Admin > OmniRoute). It speaks the same OpenAI-compatible chat protocol, so it shares `chatCompletions` with LM Studio:
+//   - the main call fails (network error, timeout, 401, 403, 408, 429 or 5xx): the SAME request is sent once through OmniRoute;
+//   - the agent has no main key: OmniRoute answers by itself, when "use when no key" is on;
+//   - OmniRoute fails too: the caller gets the original response or error, so the agent uses its built-in fallback exactly as before.
+// A 400, 404, 413 or 422 is a bug in the request itself, so it is not retried elsewhere. One retry only, never a loop.
+//
 // Server only.
 
-import { agentApiKey, lmSettings, LM_DEFAULT_MODEL, LM_NO_KEY, providerFor } from "./keys";
+import { agentApiKey, backupFor, lmSettings, LM_DEFAULT_MODEL, LM_NO_KEY, providerFor } from "./keys";
+import { getBackup } from "./store";
+import type { AgentRun } from "./types";
 
 type Block = { type?: string; text?: string; source?: { type?: string; url?: string; media_type?: string; data?: string } };
 type Part = { type: string; text?: string; image_url?: { url: string } };
@@ -39,24 +47,121 @@ export function lmModel(requested: unknown, connectorModel: string): string {
   return r && !/^claude/i.test(r) && r !== LM_DEFAULT_MODEL ? r : connectorModel;
 }
 
-export function modelFetch(slug: string): typeof fetch {
+/** One OpenAI-compatible chat call (LM Studio, OmniRoute), answered in the shape the agents read: content[].text, usage and stop_reason. A refusal keeps its status. */
+export async function chatCompletions(c: { baseUrl: string; key: string; body: Record<string, unknown>; model: string; signal?: AbortSignal }): Promise<Response> {
+  const res = await fetch(`${c.baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(c.key && c.key !== LM_NO_KEY ? { authorization: `Bearer ${c.key}` } : {}) },
+    body: JSON.stringify(toChatRequest(c.body, c.model)),
+    signal: c.signal,
+  });
+  if (!res.ok) return new Response(await res.text().catch(() => ""), { status: res.status });
+  const j = (await res.json().catch(() => ({}))) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+  return new Response(
+    JSON.stringify({ content: [{ type: "text", text: String(j.choices?.[0]?.message?.content ?? "") }], usage: { input_tokens: Number(j.usage?.prompt_tokens) || 0, output_tokens: Number(j.usage?.completion_tokens) || 0 }, stop_reason: "end_turn" }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  );
+}
+
+// ─── The OmniRoute backup ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Statuses that mean "the main model could not answer": try the backup. A 400, 404, 413 or 422 is a request bug: the backup would fail the same way. */
+export function shouldFailOver(status: number): boolean {
+  return status === 401 || status === 403 || status === 408 || status === 429 || (status >= 500 && status <= 599);
+}
+
+/** How long one agent call may take in all (main call plus backup) when the caller does not say: most agents give themselves 20 to 45 seconds. */
+export const DEFAULT_BUDGET_MS = 30_000;
+/** The main call gets this share of the budget, so the backup still has time left. */
+export const PRIMARY_SHARE = 0.6;
+const MIN_BACKUP_MS = 5_000;
+
+export const ENGINE_HEADER = "x-agent-engine";
+export const MODEL_HEADER = "x-agent-backup-model";
+export const REASON_HEADER = "x-agent-failover-reason";
+
+const reasonOf = (err: unknown): string => {
+  const name = (err as { name?: string } | null)?.name;
+  return name === "TimeoutError" || name === "AbortError" ? "timeout" : "network";
+};
+
+/** The same request through OmniRoute, answered in the Anthropic shape and tagged so the run log can say who answered. Null when it is not set up or it fails too. */
+async function callBackup(slug: string, body: Record<string, unknown>, signal: AbortSignal | undefined, reason: string, timeoutMs: number): Promise<Response | null> {
+  const b = backupFor(slug);
+  if (!b) return null;
+  try {
+    const res = await chatCompletions({ baseUrl: b.baseUrl, key: b.key, body, model: b.model, signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(Math.max(MIN_BACKUP_MS, timeoutMs))]) });
+    if (!res.ok) return null;
+    const text = await res.text();
+    return new Response(text, { status: 200, headers: { "content-type": "application/json", [ENGINE_HEADER]: "omniroute-backup", [MODEL_HEADER]: b.model, [REASON_HEADER]: reason } });
+  } catch {
+    return null;
+  }
+}
+
+/** A plain text answer from OmniRoute for a caller that is not on `modelFetch` (the shared JSON helper, the LM Studio agent). Null when backup is off or not set up for this
+ *  agent, when it is `missing-key` and the agent does not allow OmniRoute to run alone, or when OmniRoute fails. */
+export async function backupAnswer(
+  slug: string,
+  body: { system?: string; user: string; maxTokens?: number; temperature?: number },
+  reason: string,
+  budgetMs = DEFAULT_BUDGET_MS,
+): Promise<{ text: string; model: string; reason: string; tokensIn: number; tokensOut: number } | null> {
+  if (reason === "missing-key" && !getBackup(slug).onMissingKey) return null;
+  const res = await callBackup(slug, { system: body.system ?? "", messages: [{ role: "user", content: body.user }], max_tokens: body.maxTokens ?? 2048, ...(body.temperature !== undefined ? { temperature: body.temperature } : {}) }, undefined, reason, budgetMs);
+  if (!res) return null;
+  try {
+    const j = (await res.json()) as { content?: { text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
+    const text = String(j.content?.[0]?.text ?? "");
+    return { text, model: res.headers.get(MODEL_HEADER) ?? "", reason, tokensIn: Number(j.usage?.input_tokens) || 0, tokensOut: Number(j.usage?.output_tokens) || 0 };
+  } catch {
+    return null;
+  }
+}
+
+/** What a finished call tells the run log: the engine, and for a backup answer the model and why the main call was not used. Spread it into `call.log({ ... })`. */
+export function runTags(res: Response | undefined | null, base: "claude" | "local" = "claude"): { engine: AgentRun["engine"]; backupModel?: string; failoverReason?: string } {
+  if (res?.headers?.get(ENGINE_HEADER) === "omniroute-backup") return { engine: "omniroute-backup", backupModel: res.headers.get(MODEL_HEADER) ?? "", failoverReason: res.headers.get(REASON_HEADER) ?? "" };
+  return { engine: base };
+}
+
+export function modelFetch(slug: string, opts: { budgetMs?: number } = {}): typeof fetch {
+  const budget = Math.max(2 * MIN_BACKUP_MS, opts.budgetMs ?? DEFAULT_BUDGET_MS);
   return (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    if (providerFor(slug) !== "lmstudio") return fetch(input, init);
-    const lm = lmSettings();
+    const lm = providerFor(slug) === "lmstudio";
+    const key = agentApiKey(slug);
+    const backup = backupFor(slug);
     let body: Record<string, unknown> = {};
     try { body = JSON.parse(String(init?.body ?? "{}")); } catch { /* an empty request */ }
-    const key = agentApiKey(slug);
-    const res = await fetch(`${lm.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(key && key !== LM_NO_KEY ? { authorization: `Bearer ${key}` } : {}) },
-      body: JSON.stringify(toChatRequest(body, lmModel(body.model, lm.model))),
-      signal: init?.signal,
-    });
-    if (!res.ok) return new Response(await res.text().catch(() => ""), { status: res.status });
-    const j = (await res.json().catch(() => ({}))) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
-    return new Response(
-      JSON.stringify({ content: [{ type: "text", text: String(j.choices?.[0]?.message?.content ?? "") }], usage: { input_tokens: Number(j.usage?.prompt_tokens) || 0, output_tokens: Number(j.usage?.completion_tokens) || 0 }, stop_reason: "end_turn" }),
-      { status: 200, headers: { "content-type": "application/json" } },
-    );
+
+    // No main key: OmniRoute answers by itself when the agent allows it, otherwise the call goes as it always did.
+    if (!key) {
+      if (backup && getBackup(slug).onMissingKey) return (await callBackup(slug, body, init?.signal ?? undefined, "missing-key", budget)) ?? new Response("", { status: 503 });
+      return fetch(input, init);
+    }
+
+    const started = Date.now();
+    // With a backup ready the main call gets a share of the time; without one it runs exactly as today, on the caller's own signal.
+    const signal = backup ? AbortSignal.any([...(init?.signal ? [init.signal] : []), AbortSignal.timeout(Math.round(budget * PRIMARY_SHARE))]) : init?.signal ?? undefined;
+    const main = (): Promise<Response> => {
+      if (!lm) return fetch(input, backup ? { ...init, signal } : init);
+      const s = lmSettings();
+      return chatCompletions({ baseUrl: s.baseUrl, key, body, model: lmModel(body.model, s.model), signal });
+    };
+
+    let res: Response;
+    try {
+      res = await main();
+    } catch (err) {
+      if (init?.signal?.aborted) throw err; // the caller gave up: nothing to retry
+      const rescued = backup ? await callBackup(slug, body, init?.signal ?? undefined, reasonOf(err), budget - (Date.now() - started)) : null;
+      if (rescued) return rescued;
+      throw err;
+    }
+    if (backup && shouldFailOver(res.status)) {
+      const rescued = await callBackup(slug, body, init?.signal ?? undefined, String(res.status), budget - (Date.now() - started));
+      if (rescued) return rescued;
+    }
+    return res;
   }) as typeof fetch;
 }

@@ -125,6 +125,8 @@ export interface Q {
 const gap = (t: string): string => t.trim().replace(/\s+/g, "*");
 const anyOf = (cols: string[], terms: string[]): string => terms.flatMap((t) => cols.map((c) => `${c}.ilike.*${gap(t)}*`)).join(",");
 
+const STOP_WORDS = new Set(["of", "the", "in", "and", "&", "for", "at"]);
+
 export function applyFilters<T extends Q>(q: T, f: Filters, kind: "person" | "company"): T {
   let x: Q = q.eq("kind", kind);
   const groups: string[] = []; // every OR group; sent as ONE or(), because the database refuses a second or() on the same query
@@ -151,8 +153,26 @@ export function applyFilters<T extends Q>(q: T, f: Filters, kind: "person" | "co
   return x as T;
 }
 
-/** The same rule as the database's wildcard: the words of a term must appear in that order, with anything between them. */
-const has = (hay: string, needles: string[]) => !needles.length || needles.some((n) => { const words = n.toLowerCase().split(/\s+/).filter(Boolean); let at = 0; const h = hay.toLowerCase(); for (const w of words) { const i = h.indexOf(w, at); if (i < 0) return false; at = i + w.length; } return true; });
+const matchWords = (h: string, words: string[]) => {
+  let at = 0;
+  for (const w of words) {
+    const i = h.indexOf(w, at);
+    if (i < 0) return false;
+    at = i + w.length;
+  }
+  return true;
+};
+
+/** The same rule as the database's wildcard: the words of a term must appear in that order, with anything between them.
+ *  If connecting stop words are present (e.g. "Head of Marketing"), matching without the stop words in order (e.g. "Head Marketing", "Head - Marketing") is also accepted. */
+const has = (hay: string, needles: string[]) => !needles.length || needles.some((n) => {
+  const words = n.toLowerCase().split(/\s+/).filter(Boolean);
+  const h = hay.toLowerCase();
+  if (matchWords(h, words)) return true;
+  const sig = words.filter((w) => !STOP_WORDS.has(w));
+  if (sig.length >= 2 && sig.length !== words.length && matchWords(h, sig)) return true;
+  return false;
+});
 export function matchRecord(r: LiRecord, f: Filters, kind: "person" | "company"): boolean {
   if (r.kind !== kind) return false;
   const t = (a: string[]) => a.map(safeTerm).filter(Boolean);

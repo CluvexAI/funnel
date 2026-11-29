@@ -4,7 +4,9 @@
 // fallback so the pipeline still runs on a bare server (same philosophy as
 // lib/client-portals/ai-content.ts). API keys are only ever read server-side.
 
-export type LlmProvider = "anthropic" | "openai" | "gemini" | "builtin";
+import { backupAnswer } from "@/lib/agents/provider";
+
+export type LlmProvider = "anthropic" | "openai" | "gemini" | "omniroute" | "builtin";
 
 export interface StructuredRequest {
   system: string;
@@ -13,6 +15,8 @@ export interface StructuredRequest {
   schemaHint: string;
   maxTokens?: number;
   temperature?: number;
+  /** The Agent Configuration Center slug making this call. When set, OmniRoute (Admin > OmniRoute) answers if no provider is set up or every one fails. */
+  agent?: string;
 }
 
 export interface StructuredResult<T> {
@@ -21,6 +25,8 @@ export interface StructuredResult<T> {
   provider: LlmProvider;
   raw: string;
   error?: string;
+  /** Set when OmniRoute answered: the model and why the usual providers were not used. */
+  backup?: { model: string; reason: string };
 }
 
 const TIMEOUT_MS = 45_000;
@@ -132,9 +138,11 @@ export async function generateStructured<T>(
   req: StructuredRequest,
   fallback: () => T,
 ): Promise<StructuredResult<T>> {
+  let tried = false;
   for (const provider of PROVIDER_CHAIN) {
     const key = provider.key?.trim();
     if (!key) continue;
+    tried = true;
     try {
       const raw = await provider.call(req, key);
       const parsed = extractJson(raw);
@@ -145,6 +153,12 @@ export async function generateStructured<T>(
     } catch {
       /* try next provider */
     }
+  }
+  // Every provider failed, or none is set up: the agent's OmniRoute backup answers once before the built-in fallback.
+  if (req.agent) {
+    const rescued = await backupAnswer(req.agent, { system: req.system, user: `${req.prompt}\n\nRespond with JSON only, matching: ${req.schemaHint}`, maxTokens: req.maxTokens, temperature: req.temperature }, tried ? "failed" : "missing-key", TIMEOUT_MS);
+    const parsed = rescued ? extractJson(rescued.text) : null;
+    if (rescued && parsed && typeof parsed === "object") return { ok: true, data: parsed as T, provider: "omniroute", raw: rescued.text, backup: { model: rescued.model, reason: rescued.reason } };
   }
   return { ok: true, data: fallback(), provider: "builtin", raw: "" };
 }

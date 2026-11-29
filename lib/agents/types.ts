@@ -95,7 +95,7 @@ export const EMPTY_GUARDRAILS: Guardrails = { brandVoice: "", bannedTerms: [], n
 
 export type TierMap = Record<string, { tier: Tier; limit: string }>;
 
-export const CONNECTOR_TYPES = ["anthropic", "openai", "gemini", "fal", "facebook", "google", "maps", "search", "seo", "llm", "lmstudio", "brightdata", "whatsapp", "email", "storage", "other"] as const;
+export const CONNECTOR_TYPES = ["anthropic", "openai", "gemini", "fal", "facebook", "google", "maps", "search", "seo", "llm", "lmstudio", "omniroute", "brightdata", "decodo", "whatsapp", "email", "storage", "other"] as const;
 export type ConnectorType = (typeof CONNECTOR_TYPES)[number];
 export interface Connector {
   id: string;
@@ -187,7 +187,7 @@ export interface AgentRun {
   input: string;
   output: string;
   ok: boolean;
-  engine: "claude" | "fallback" | "rules" | "local";
+  engine: "claude" | "fallback" | "rules" | "local" | "omniroute-backup";
   model: string;
   tokensIn: number;
   tokensOut: number;
@@ -203,7 +203,33 @@ export interface AgentRun {
   outcome: string;
   /** "run" = a normal run; "test" / "improve" = spend by the Configuration Center itself. */
   source: "run" | "test" | "improve";
+  /** Only on a run OmniRoute answered: the model it used, and why the main call was not used ("missing-key", "529", "timeout", "network"...). */
+  backupModel?: string;
+  failoverReason?: string;
 }
+
+// ─── OmniRoute (the backup model route for every agent; Admin > OmniRoute) ────────────────────────────────────────────
+
+/** A model OmniRoute offers. Only the ones an admin ticks are selectable by agents. */
+export interface OmniRouteModel { id: string; label: string; enabled: boolean }
+export const OMNI_TIERS = ["writer", "judge", "researcher", "other"] as const;
+export type OmniTier = (typeof OMNI_TIERS)[number];
+export interface OmniRouteSettings {
+  /** Master switch: the OmniRoute backup for every agent. */
+  enabled: boolean;
+  models: OmniRouteModel[];
+  /** When the list was last fetched from OmniRoute. */
+  modelsAt: number | null;
+  /** Used by every agent that has no choice of its own. */
+  defaultModel: string;
+  tierDefaults: Partial<Record<OmniTier, string>>;
+  lastTest?: { ok: boolean; at: number; latencyMs: number; error?: string };
+}
+export const DEFAULT_OMNIROUTE: OmniRouteSettings = { enabled: true, models: [], modelsAt: null, defaultModel: "", tierDefaults: {} };
+
+/** One agent's backup settings. `model: ""` means "use the default". */
+export interface AgentBackup { enabled: boolean; model: string; onMissingKey: boolean; by: string; at: number }
+export const DEFAULT_BACKUP: AgentBackup = { enabled: true, model: "", onMissingKey: true, by: "", at: 0 };
 
 export type SuggestionTarget = "role" | "instructions" | "file";
 export const SUGGESTION_TARGETS: SuggestionTarget[] = ["role", "instructions", "file"];

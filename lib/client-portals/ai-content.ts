@@ -13,8 +13,8 @@
 import { randomUUID } from "node:crypto";
 import { connectorAllowed } from "@/lib/agents/runtime";
 import { openAgentCall } from "@/lib/agents/use";
-import { modelFetch } from "@/lib/agents/provider";
-import { agentApiKey } from "@/lib/agents/keys";
+import { modelFetch, runTags } from "@/lib/agents/provider";
+import { agentApiKey, agentCanCall } from "@/lib/agents/keys";
 import { saveUploadBytes } from "@/lib/uploads/storage";
 import {
   classifyIndustry,
@@ -337,8 +337,8 @@ export async function generateStoreContent(input: {
   products: { name: string; type: string }[];
 }): Promise<ContentCopyDraft> {
   const builtin = builtinStoreContent(input);
+  if (!agentCanCall("ai-content-agent")) return builtin;
   const apiKey = agentApiKey("ai-content-agent");
-  if (!apiKey) return builtin;
 
   const { system: baseSystem, user } = buildContentPrompt(input);
   const call = openAgentCall("ai-content-agent", { model: CLAUDE_MODEL, maxTokens: 4096 }, { task: input.businessName, action: "draft_store_copy" });
@@ -347,7 +347,7 @@ export async function generateStoreContent(input: {
   const started = Date.now();
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const response = await modelFetch("ai-content-agent")(CLAUDE_API_URL, {
+      const response = await modelFetch("ai-content-agent", { budgetMs: 30_000 })(CLAUDE_API_URL, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -371,7 +371,7 @@ export async function generateStoreContent(input: {
         .map((block) => block.text ?? "")
         .join("");
       const draft = claudeDraft(parseContentJson(text), input);
-      call.log({ input: input.businessName, output: text.slice(0, 2000), ok: true, engine: "claude", fallback: false, outcome: "store copy drafted", tokensIn: Number(payload.usage?.input_tokens) || 0, tokensOut: Number(payload.usage?.output_tokens) || 0, latencyMs: Date.now() - started });
+      call.log({ input: input.businessName, output: text.slice(0, 2000), ok: true, ...runTags(response), fallback: false, outcome: "store copy drafted", tokensIn: Number(payload.usage?.input_tokens) || 0, tokensOut: Number(payload.usage?.output_tokens) || 0, latencyMs: Date.now() - started });
       return draft;
     } catch {
       // Malformed JSON or network hiccup: retry once, then fall back to builtin.

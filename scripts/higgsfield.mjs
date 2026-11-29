@@ -37,6 +37,7 @@ const TOKEN_FILE = ".cluvex-studio-token";
 const BASE_MARK = ".cluvex-base-path";
 const BUILD_MARK = ".cluvex-build";
 const PATCH = "patches/open-higgsfield-embed.patch";
+const SEEDANCE_PATCH = "patches/open-higgsfield-seedance.patch";
 
 /** The private token Cluvex sends with every request to the studio: made once, kept in the studio folder, never printed. */
 export function readOrMakeToken(dir, makeKey = () => randomBytes(32).toString("base64url")) {
@@ -70,10 +71,13 @@ export const productionEnv = (port, dir) => ({
 
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
 
-/** A fingerprint of the Cluvex patch: the studio is built again when it changes. */
+/** A fingerprint of the Cluvex patches (the embed patch, and the Seedance provider on top of it): the studio is built again when either changes. */
 export function patchHash(root) {
-  const file = path.join(root, PATCH);
-  return existsSync(file) ? createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 16) : "none";
+  const files = [PATCH, SEEDANCE_PATCH].map((name) => path.join(root, name)).filter((file) => existsSync(file));
+  if (!files.length) return "none";
+  const hash = createHash("sha256");
+  for (const file of files) hash.update(readFileSync(file));
+  return hash.digest("hex").slice(0, 16);
 }
 
 /** The studio source has the Cluvex changes (base path, embedding, token) once src/lib/base-path.ts exists. */
@@ -88,6 +92,19 @@ export function applyPatch(root, dir) {
   return r.status === 0 ? "applied" : `git apply failed: ${(r.stderr || r.stdout || "").trim()}`;
 }
 
+/** The Seedance provider (video models through muapi.ai) is in the studio once its adapter file exists. */
+export const seedanceApplied = (dir) => existsSync(path.join(dir, "src", "server", "providers", "seedance.ts"));
+
+/** Applies patches/open-higgsfield-seedance.patch on top of the embed patch. Returns "applied", "already", "skipped" (no patch file here) or an error text. */
+export function applySeedancePatch(root, dir) {
+  if (seedanceApplied(dir)) return "already";
+  const file = path.join(root, SEEDANCE_PATCH);
+  if (!existsSync(file)) return "skipped";
+  if (!patchApplied(dir)) return "The Cluvex changes must be applied before the Seedance provider.";
+  const r = spawnSync("git", ["apply", "--whitespace=nowarn", file], { cwd: dir, encoding: "utf8" });
+  return r.status === 0 ? "applied" : `git apply failed: ${(r.stderr || r.stdout || "").trim()}`;
+}
+
 export function main() {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
   const dir = path.join(root, "open-higgsfield");
@@ -98,6 +115,10 @@ export function main() {
   const patched = applyPatch(root, dir);
   if (patched !== "already" && patched !== "applied") { console.error(patched); process.exit(1); }
   if (patched === "applied") console.log("Applied the Cluvex changes to the studio.");
+  // Seedance is an addition: if it cannot be applied the studio still starts, without it.
+  const seedance = applySeedancePatch(root, dir);
+  if (seedance === "applied") console.log("Added the Seedance provider to the studio.");
+  else if (seedance !== "already" && seedance !== "skipped") console.warn(`Seedance was not added: ${seedance}`);
   if (!existsSync(path.join(dir, "node_modules"))) {
     console.log("Installing the studio's packages (first run only)...");
     const r = spawnSync("npm install", { cwd: dir, stdio: "inherit", shell: true });

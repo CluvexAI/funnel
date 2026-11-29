@@ -5,7 +5,7 @@
 import { builtinAd } from "@/lib/ai-ads/create-ad";
 import { builtinOffers } from "@/lib/ai-ads/promote";
 import { callClaude, costUsd, type ModelResult } from "./model";
-import { agentApiKey } from "./keys";
+import { agentApiKey, agentCanCall } from "./keys";
 import { modelFetch } from "./provider";
 import { promptForVersion } from "./runtime";
 import { draftVersion, getAgent, listTests, liveVersion, recordTestRun, capStatus } from "./store";
@@ -48,7 +48,7 @@ export async function runTestSuite(slug: string, opts: RunSuiteOptions = {}): Pr
   if (!version) return { ok: false, error: "This agent has no version to test.", status: 404 };
 
   const call = opts.call ?? callClaude;
-  const useModel = agent.cls !== "C" && version.model !== "—" && version.maxTokens > 0 && (opts.call !== undefined || !!agentApiKey(slug));
+  const useModel = agent.cls !== "C" && version.model !== "—" && version.maxTokens > 0 && (opts.call !== undefined || agentCanCall(slug));
   const fallback = FALLBACK_RUNNERS[slug];
   const mode: TestRun["mode"] = useModel ? "model" : fallback ? "fallback" : "skipped";
   const now = opts.now ?? Date.now();
@@ -63,7 +63,7 @@ export async function runTestSuite(slug: string, opts: RunSuiteOptions = {}): Pr
         results.push({ caseId: tc.id, name: tc.name, pass: false, output: "", note: "Stopped: the monthly spend cap was reached." });
         break;
       }
-      const r: ModelResult | null = await call({ system: promptForVersion(slug, version, tc.input), user: tc.input, model: version.model, maxTokens: Math.min(version.maxTokens || 1000, 2000), apiKey: opts.call ? undefined : agentApiKey(slug), fetchImpl: opts.call ? undefined : modelFetch(slug) });
+      const r: ModelResult | null = await call({ system: promptForVersion(slug, version, tc.input), user: tc.input, model: version.model, maxTokens: Math.min(version.maxTokens || 1000, 2000), apiKey: opts.call ? undefined : agentApiKey(slug), fetchImpl: opts.call ? undefined : modelFetch(slug, { budgetMs: 45_000 }), keyless: !opts.call });
       if (!r) {
         results.push({ caseId: tc.id, name: tc.name, pass: false, output: "", note: "The model call failed." });
         continue;

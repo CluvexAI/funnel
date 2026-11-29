@@ -1,0 +1,29 @@
+# Production compose file for the VPS. The Jenkins Deploy stage copies it to $CLUVEX_PROD_DIR/docker-compose.yml
+# (default /opt/cluvex) and remote-deploy.sh starts it with CLUVEX_IMAGE set to the exact image to run.
+#
+# Exactly ONE instance: stores are whole documents cached in memory (README "Hosting notes"). There's no
+# replicas/scale setting, and the fixed container_name stops a second copy from starting next to it.
+services:
+  app:
+    image: ${CLUVEX_IMAGE:?CLUVEX_IMAGE must be set (remote-deploy.sh sets it)}
+    container_name: cluvex-app
+    restart: unless-stopped
+    # Runtime secrets live only on the server (see deploy/production.env.example). Jenkins never sees them.
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+    # Only reachable from the host: Caddy (or nginx) on the host terminates HTTPS and proxies to it.
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./data:/app/.data
+      - ./uploads:/app/uploads
+    # Give the app time to flush in-memory stores on shutdown.
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"

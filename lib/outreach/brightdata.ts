@@ -44,7 +44,13 @@ export function itemsFrom(rows: unknown): Item[] {
     if (!x || typeof x !== "object") return;
     const r = x as Record<string, unknown>;
     // Bright Data can leave its own session tail on a link: https://www.linkedin.com/in/name&gsessionid=... (no "?" before it). Cut it off.
-    const url = clip(r.link ?? r.url, 500).replace(/^([^?#]*?)&gsessionid=.*$/i, "$1");
+    let url = clip(r.link ?? r.url, 500).replace(/^([^?#]*?)&gsessionid=.*$/i, "$1");
+    // Google sometimes hides a profile link behind its own redirect (google.com/goto?url=<opaque>). Its shown address, "https://in.linkedin.com › name-123",
+    // still names the profile, so the link is rebuilt from that. When it only shows "...", the link cannot be known and the row stays as it is.
+    if (/^https?:\/\/(www\.)?google\.[a-z.]+\/goto\?/i.test(url)) {
+      const shown = /^https?:\/\/([a-z.]*linkedin\.com)\s*[›>]\s*([A-Za-z0-9%_-]{3,})\s*$/i.exec(clip(r.display_link, 200));
+      if (shown) url = `https://${shown[1]}/in/${shown[2]}`;
+    }
     if (url && (r.title || r.description || r.snippet)) out.push({ title: clip(r.title, 300), snippet: clip(r.description ?? r.snippet, 600), url });
   };
   const walk = (r: unknown) => {
@@ -57,10 +63,40 @@ export function itemsFrom(rows: unknown): Item[] {
   return out;
 }
 
+/** Resolves any Google redirect links (e.g. google.com/goto?url=...) in parallel by fetching the location header or target HTML. */
+export async function unwrapGoogleRedirectUrls(items: Item[], fetchImpl: typeof fetch = fetch): Promise<void> {
+  const gotoItems = items.filter((x) => /^https?:\/\/(www\.)?google\.[a-z.]+\/goto\?/i.test(x.url));
+  if (!gotoItems.length) return;
+  await Promise.all(
+    gotoItems.map(async (item) => {
+      const cleanUrl = item.url.replace(/&gsessionid=.*$/i, "");
+      try {
+        const res = await fetchImpl(cleanUrl, {
+          method: "GET",
+          redirect: "manual",
+          signal: AbortSignal.timeout(8000),
+        });
+        const loc = res.headers.get("location");
+        if (loc) {
+          item.url = loc;
+          return;
+        }
+        const text = await res.text().catch(() => "");
+        const hrefMatch = /href=["'](https?:\/\/[^"']*linkedin\.com\/[^"']+)["']/i.exec(text);
+        if (hrefMatch?.[1]) {
+          item.url = hrefMatch[1];
+        }
+      } catch {
+        // Leave url as is on network error
+      }
+    })
+  );
+}
+
 /** One Google results page through Bright Data's Google Search scraper. A long collection (about 4 minutes) is polled for up to about 3 minutes after the first 90 seconds. */
 async function viaDataset(cfg: BrightConfig, req: SerpRequest, fetchImpl: typeof fetch, sleep: (ms: number) => Promise<void>, env: NodeJS.ProcessEnv): Promise<BrightSerp | BrightFail> {
   // The search address itself, https://www.google.com/search?q=<words>&num=10 (with &start= for later pages), is the input: no keyword, and never just https://www.google.com/.
-  const input = [{ url: req.url, keyword: "", language: "", uule: "", brd_mobile: "", tbs: "", tbm: "", nfpr: "", index: "" }];
+  const input = [{ url: cfg.country ? `${req.url}&gl=${cfg.country}&hl=en` : req.url, keyword: "", language: "", uule: "", brd_mobile: "", tbs: "", tbm: "", nfpr: "", index: "" }];
   const res = await fetchImpl(`${BD_API}/datasets/v3/scrape?dataset_id=${encodeURIComponent(cfg.serpDataset)}&notify=false&include_errors=true`, {
     method: "POST", headers: auth(cfg), body: JSON.stringify({ input, limit_per_input: null }), signal: AbortSignal.timeout(90_000),
   });
@@ -75,13 +111,18 @@ async function viaDataset(cfg: BrightConfig, req: SerpRequest, fetchImpl: typeof
       if (status === "failed") return { ok: false, error: "Bright Data could not collect this search." };
       if (status === "ready") {
         const d = await fetchImpl(`${BD_API}/datasets/v3/snapshot/${encodeURIComponent(snap)}?format=json`, { headers: auth(cfg), signal: AbortSignal.timeout(30_000) });
-        return d.ok ? { ok: true, items: itemsFrom(await d.json().catch(() => [])) } : { ok: false, error: `Bright Data answered ${d.status}.` };
+        if (!d.ok) return { ok: false, error: `Bright Data answered ${d.status}.` };
+        const items = itemsFrom(await d.json().catch(() => []));
+        await unwrapGoogleRedirectUrls(items, fetchImpl);
+        return { ok: true, items };
       }
     }
     return { ok: false, error: "Bright Data is still collecting this search. Try again in a minute." };
   }
   if (!res.ok) return { ok: false, error: `Bright Data answered ${res.status}.` };
-  return { ok: true, items: itemsFrom(await res.json().catch(() => [])) };
+  const items = itemsFrom(await res.json().catch(() => []));
+  await unwrapGoogleRedirectUrls(items, fetchImpl);
+  return { ok: true, items };
 }
 
 /** One Google results page through a SERP API zone, as Bright Data's parsed JSON. Asked two ways: brd_json=1 in the address, then data_format "parsed_light".
@@ -111,7 +152,10 @@ async function viaZone(cfg: BrightConfig, req: SerpRequest, fetchImpl: typeof fe
     try { json = JSON.parse(text); } catch { last = clip(text, 160); continue; }
     seenJson = true;
     const items = itemsFrom(json);
-    if (items.length) return { ok: true, items };
+    if (items.length) {
+      await unwrapGoogleRedirectUrls(items, fetchImpl);
+      return { ok: true, items };
+    }
   }
   return seenJson ? { ok: true, items: [] } : { ok: false, error: `Bright Data's answer could not be read${last ? `: ${last}` : ""}. Check that the zone is a SERP API zone.` };
 }

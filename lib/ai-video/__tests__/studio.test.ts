@@ -1,11 +1,11 @@
 // AI Video Creation: where the Open-Higgsfield studio is, whether it is running, and the script that starts it. No network, nothing started.
 import { describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkStudio, STUDIO_BASE, studioLinks, studioOrigin } from "../studio";
 // scripts/higgsfield.mjs is a plain Node script
-import { STUDIO_BASE as SCRIPT_BASE, readOrMakeToken, studioEnv, studioPort, withEncryptionKey } from "../../../scripts/higgsfield.mjs";
+import { STUDIO_BASE as SCRIPT_BASE, applySeedancePatch, patchHash, readOrMakeToken, seedanceApplied, studioEnv, studioPort, withEncryptionKey } from "../../../scripts/higgsfield.mjs";
 
 const env = (o: Record<string, string>) => o as unknown as NodeJS.ProcessEnv;
 const json = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status });
@@ -88,5 +88,60 @@ describe("how the studio is started under Cluvex", () => {
       expect(readOrMakeToken(dir, () => "c".repeat(40))).toBe("c".repeat(40));
       expect(() => readOrMakeToken(mkdtempSync(path.join(tmpdir(), "hf-")), () => "x")).toThrow();
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe("the Seedance provider patch", () => {
+  const folder = () => mkdtempSync(path.join(tmpdir(), "seedance-patch-"));
+  const put = (root: string, rel: string, text = "x") => { mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); writeFileSync(path.join(root, rel), text); };
+
+  it("ships next to the embed patch and adds the provider, its catalogue and its messages", async () => {
+    const { readFileSync } = await import("node:fs");
+    const patch = readFileSync(path.join(process.cwd(), "patches", "open-higgsfield-seedance.patch"), "utf8");
+    for (const file of ["src/server/providers/seedance.ts", "src/server/catalog/seedance.ts", "src/providers/definitions.ts", "src/server/providers/registry.ts", "src/messages/en.json", "src/messages/es.json", "src/messages/pt-BR.json"]) expect(patch, file).toContain(`diff --git a/${file} b/${file}`);
+    expect(patch).toContain("https://api.muapi.ai/api/v1");
+    expect(patch).toContain("MUAPI_API_KEY");
+  });
+  it("never carries a key: no real-looking secret is in the patch", async () => {
+    const { readFileSync } = await import("node:fs");
+    const patch = readFileSync(path.join(process.cwd(), "patches", "open-higgsfield-seedance.patch"), "utf8");
+    expect(patch).not.toMatch(/MUAPI_API_KEY\s*=\s*[0-9a-f]{20,}/i);
+    expect(patch).not.toMatch(/[0-9a-f]{64}/i);
+  });
+  it("knows the provider is in the studio once its adapter file is there", () => {
+    const dir = folder();
+    try {
+      expect(seedanceApplied(dir)).toBe(false);
+      put(dir, "src/server/providers/seedance.ts");
+      expect(seedanceApplied(dir)).toBe(true);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  it("does nothing when it is already in, says so when the patch file is not here, and will not go before the embed patch", () => {
+    const dir = folder(), root = folder();
+    try {
+      put(dir, "src/server/providers/seedance.ts");
+      expect(applySeedancePatch(root, dir)).toBe("already");
+      const bare = folder();
+      expect(applySeedancePatch(root, bare)).toBe("skipped");
+      put(root, "patches/open-higgsfield-seedance.patch", "diff --git a/x b/x");
+      expect(applySeedancePatch(root, bare)).toMatch(/embed|Cluvex changes must be applied/i);
+      rmSync(bare, { recursive: true, force: true });
+    } finally { rmSync(dir, { recursive: true, force: true }); rmSync(root, { recursive: true, force: true }); }
+  });
+  it("changes the build fingerprint when either patch changes, so the studio is built again", () => {
+    const root = folder();
+    try {
+      expect(patchHash(root)).toBe("none");
+      put(root, "patches/open-higgsfield-embed.patch", "embed v1");
+      const embedOnly = patchHash(root);
+      expect(embedOnly).toMatch(/^[0-9a-f]{16}$/);
+      put(root, "patches/open-higgsfield-seedance.patch", "seedance v1");
+      const both = patchHash(root);
+      expect(both).not.toBe(embedOnly);
+      put(root, "patches/open-higgsfield-seedance.patch", "seedance v2");
+      expect(patchHash(root)).not.toBe(both);
+      put(root, "patches/open-higgsfield-embed.patch", "embed v2");
+      expect(patchHash(root)).not.toBe(both);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });

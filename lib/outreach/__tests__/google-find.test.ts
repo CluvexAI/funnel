@@ -152,3 +152,43 @@ describe("the plain-words box searches Google too", () => {
     });
   });
 });
+
+describe("the country Google is searched from", () => {
+  const seen: (string | undefined)[] = [];
+  const deps: import("../google-find").Deps = {
+    configured: () => true,
+    fetchSerp: async (_q, _p, country) => { seen.push(country?.gl); return { ok: true, provider: "decodo", items: [] }; },
+    ask: async () => ({ json: null, engine: "builtin" as const, why: "off" }),
+  };
+  it("follows the phone code, else the place, and is reported with the service that answered", async () => {
+    process.env.OUTREACH_GOOGLE_SEARCHES_PER_DAY = "100"; // three searches here, past the file's daily number of 3
+    await runInWorkspace("rs_2", async () => {
+      const a = await G.googleFind(f({ levels: ["Owner / Founder"], locations: ["Kolkata"], phoneCode: "+44" }), 0, false, meter, deps);
+      const b = await G.googleFind(f({ levels: ["Owner / Founder"], locations: ["Kolkata"] }), 0, false, meter, deps);
+      const c = await G.googleFind(f({ levels: ["Owner / Founder"], locations: ["Atlantis"] }), 0, false, meter, deps);
+      expect(seen).toEqual(["gb", "in", undefined]);
+      expect(a).toMatchObject({ ok: true, provider: "Decodo", country: "United Kingdom" });
+      expect(b).toMatchObject({ country: "India" });
+      expect(c).toMatchObject({ ok: true, country: "" });
+      process.env.OUTREACH_GOOGLE_SEARCHES_PER_DAY = "3";
+    });
+  });
+});
+
+describe("writing the people found to the LinkedIn database", () => {
+  const items = [{ title: "Ravi Khemka - Founder | LinkedIn", snippet: "Kolkata, West Bengal, India · Founder", url: "https://in.linkedin.com/in/ravi-khemka-db" }];
+  const base = { configured: () => true, fetchSerp: async () => ({ ok: true as const, provider: "brightdata", items }), ask: async () => ({ json: null, engine: "builtin" as const, why: "off" }) };
+  const fails = { ok: false as const, status: 502, error: "Saved to your list, but not to the LinkedIn database: timeout" };
+  it("tries a failed write once more, and says so when it fails twice instead of dropping it", async () => {
+    process.env.OUTREACH_GOOGLE_SEARCHES_PER_DAY = "100";
+    await runInWorkspace("rs_2", async () => {
+      let calls = 0;
+      const once = await G.googleFind(f({ levels: ["Owner / Founder"], locations: ["Kolkata"] }), 0, false, meter, { ...base, captureToDatabase: async (r) => (++calls === 1 ? fails : { ok: true, backend: "doc", added: r.length, updated: 0 }) });
+      expect(calls).toBe(2);
+      expect(once).toMatchObject({ ok: true, dbError: "" });
+      const twice = await G.googleFind(f({ levels: ["Owner / Founder"], locations: ["Kolkata"] }), 1, false, meter, { ...base, captureToDatabase: async () => fails });
+      expect(twice).toMatchObject({ ok: true, dbError: fails.error });
+    });
+    process.env.OUTREACH_GOOGLE_SEARCHES_PER_DAY = "3";
+  });
+});
