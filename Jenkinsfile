@@ -33,7 +33,14 @@ pipeline {
       stages {
         stage('Checkout') {
           steps {
-            checkout scm   // no submodules: google-maps-scraper-kit has no .gitmodules entry
+            script {
+              def scmVars = checkout scm   // no submodules: google-maps-scraper-kit has no .gitmodules entry
+              // `when { branch 'main' }` only works in multibranch jobs (BRANCH_NAME). A plain Pipeline job only has GIT_BRANCH
+              // (origin/main), so work out "is this main?" once here and use it in every `when` below.
+              def branchName = (env.BRANCH_NAME ?: scmVars.GIT_BRANCH ?: '').replaceFirst(/^origin\//, '')
+              env.ON_MAIN = (branchName == 'main').toString()
+              echo "Branch: ${branchName ?: '(unknown)'} (main: ${env.ON_MAIN})"
+            }
             sh 'rm -rf .data .next .next-e2e reports && mkdir -p reports'
             script {
               env.GIT_SHA = sh(returnStdout: true, script: 'git rev-parse --short=12 HEAD').trim()
@@ -81,8 +88,10 @@ pipeline {
 
         // Branches and PRs: plain production build with CI-only values. On main the image build below is the build.
         stage('Build') {
-          when { beforeAgent true; not { branch 'main' } }
+          when { beforeAgent true; expression { env.ON_MAIN != 'true' } }
           agent { docker { image 'node:22-bookworm'; reuseNode true } }
+          // The Type check stage already ran tsc; checking again inside next build ran the agent out of memory (exit 137).
+          environment { NEXT_IGNORE_TS_ERRORS = '1' }
           steps {
             withCredentials([file(credentialsId: 'cluvex-ci-env', variable: 'CI_ENV_FILE')]) {
               sh 'cp "$CI_ENV_FILE" .env.production.local'
@@ -105,7 +114,7 @@ pipeline {
         }
 
         stage('Docker image') {
-          when { branch 'main' }
+          when { expression { env.ON_MAIN == 'true' } }
           steps {
             withCredentials([file(credentialsId: 'cluvex-prod-build-env', variable: 'BUILD_ENV_FILE')]) {
               sh '''
@@ -113,6 +122,7 @@ pipeline {
                 DOCKER_BUILDKIT=1 docker build \
                   --pull \
                   --build-arg NEXT_PUBLIC_APP_ORIGIN="${CLUVEX_PUBLIC_ORIGIN:-https://cluvex.in}" \
+                  --build-arg NEXT_IGNORE_TS_ERRORS=1 \
                   --secret id=buildenv,src="$BUILD_ENV_FILE" \
                   --label org.opencontainers.image.revision="$(git rev-parse HEAD)" \
                   --label org.opencontainers.image.source="https://github.com/CluvexAI/funnel" \
@@ -125,7 +135,7 @@ pipeline {
         }
 
         stage('Push image') {
-          when { branch 'main' }
+          when { expression { env.ON_MAIN == 'true' } }
           steps {
             withCredentials([usernamePassword(credentialsId: 'docker', usernameVariable: 'REG_USER', passwordVariable: 'REG_PASS')]) {
               sh '''
@@ -162,7 +172,7 @@ pipeline {
 
     // No agent while waiting: an open approval doesn't hold an executor.
     stage('Approve deploy') {
-      when { branch 'main' }
+      when { expression { env.ON_MAIN == 'true' } }
       steps {
         // A newer main build that reaches this point cancels older ones still waiting for approval.
         milestone(ordinal: 10, label: 'awaiting approval')
@@ -177,7 +187,7 @@ pipeline {
     }
 
     stage('Deploy') {
-      when { beforeAgent true; branch 'main' }
+      when { beforeAgent true; expression { env.ON_MAIN == 'true' } }
       agent any   // any node with Docker, git and ssh installed
       options { timeout(time: 20, unit: 'MINUTES') }
       steps {

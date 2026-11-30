@@ -20,10 +20,14 @@ FROM deps AS build
 COPY . .
 # NEXT_PUBLIC_* is inlined into the browser bundle at build time, so the real public origin goes in here.
 ARG NEXT_PUBLIC_APP_ORIGIN
+# 1 skips the type check inside `next build` (next.config.ts). CI passes 1 because its own Type check stage already ran;
+# the default (0) keeps the check for builds made by hand.
+ARG NEXT_IGNORE_TS_ERRORS=0
 RUN test -n "$NEXT_PUBLIC_APP_ORIGIN" || (echo "NEXT_PUBLIC_APP_ORIGIN build arg is required" >&2; exit 1)
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     NEXT_PUBLIC_APP_ORIGIN=$NEXT_PUBLIC_APP_ORIGIN \
+    NEXT_IGNORE_TS_ERRORS=$NEXT_IGNORE_TS_ERRORS \
     NODE_OPTIONS=--max-old-space-size=6144
 # Build-time env (optional): mounted only for this step as .env.production.local, never stored in a layer.
 RUN --mount=type=secret,id=buildenv,target=/app/.env.production.local,required=false \
