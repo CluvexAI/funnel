@@ -61,6 +61,6 @@ describe("the extension download", () => {
     const walk = (d: string, prefix = ""): string[] => readdirSync(d).sort().flatMap((n) => (n.startsWith(".") || n === "node_modules" ? [] : statSync(path.join(d, n)).isDirectory() ? walk(path.join(d, n), `${prefix}${n}/`) : [`${prefix}${n}`]));
     const onDisk = walk(dir);
     expect(EXTENSION_FILES.map(([n]) => n)).toEqual(onDisk);
-    for (const [name, text] of EXTENSION_FILES) expect(text, name).toBe(readFileSync(path.join(dir, name), "utf8"));
+    for (const [name, text] of EXTENSION_FILES) expect(text, name).toBe(readFileSync(path.join(dir, name), "utf8").replace(/\r\n/g, "\n")); // Windows checkouts may use CRLF
   });
 });

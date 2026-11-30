@@ -226,7 +226,8 @@ describe("admin two-step requirement", () => {
 });
 
 describe("forgot password", () => {
-  const NOW = 1_700_000_000_000;
+  // The store prunes old reset links against the real clock, so the tests run on today's time.
+  const NOW = Date.now();
   const PW = "a fine long passphrase";
   const NEW = "a brand new passphrase";
 

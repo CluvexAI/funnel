@@ -58,27 +58,25 @@ pipeline {
           }
         }
 
-        stage('Checks') {
-          parallel {
-            stage('Type check') {
-              agent { docker { image 'node:22-bookworm'; reuseNode true } }
-              steps { sh 'npx tsc --noEmit -p .' }
-            }
-            stage('Lint') {
-              agent { docker { image 'node:22-bookworm'; reuseNode true } }
-              steps {
-                // Non-blocking until the existing lint errors are fixed.
-                catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') { sh 'npm run lint' }
-              }
-            }
-            stage('Unit tests') {
-              agent { docker { image 'node:22-bookworm'; reuseNode true } }
-              steps {
-                sh 'npx vitest run --reporter=default --reporter=junit --outputFile.junit=reports/vitest-junit.xml'
-              }
-              post { always { junit allowEmptyResults: false, testResults: 'reports/vitest-junit.xml' } }
-            }
+        // One check at a time: run in parallel, tsc + ESLint + Vitest ran the agent out of memory (tsc was killed, exit 137).
+        stage('Type check') {
+          agent { docker { image 'node:22-bookworm'; reuseNode true } }
+          steps { sh 'npx tsc --noEmit -p .' }
+        }
+        stage('Lint') {
+          agent { docker { image 'node:22-bookworm'; reuseNode true } }
+          steps {
+            // Non-blocking until the existing lint errors are fixed.
+            catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') { sh 'npm run lint' }
           }
+        }
+        stage('Unit tests') {
+          agent { docker { image 'node:22-bookworm'; reuseNode true } }
+          environment { NODE_OPTIONS = '--max-old-space-size=2048' }   // per Vitest worker; the worker count is capped below
+          steps {
+            sh 'npx vitest run --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit=reports/vitest-junit.xml'
+          }
+          post { always { junit allowEmptyResults: false, testResults: 'reports/vitest-junit.xml' } }
         }
 
         // Branches and PRs: plain production build with CI-only values. On main the image build below is the build.

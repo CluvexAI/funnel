@@ -83,3 +83,6 @@ google-maps-scraper-kit/.env
 
 # Python virtual environment for the Seedance SDK (pip install seedance-2-api)
 .venv-seedance/
+
+# Throwaway local experiments
+/scratch/
