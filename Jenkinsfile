@@ -208,11 +208,26 @@ pipeline {
               set -eu
               : "${CLUVEX_PROD_HOST:?set the CLUVEX_PROD_HOST Jenkins env var (see deploy/jenkins-cd.md)}"
               APP_DIR="${CLUVEX_PROD_DIR:-/opt/cluvex}"
-              SSH="ssh -i $SSH_KEY -o IdentitiesOnly=yes -o UserKnownHostsFile=$KNOWN_HOSTS -o StrictHostKeyChecking=yes"
+
+              # known_hosts without Windows line endings: a file saved on Windows (CRLF) matches no host.
+              KH="$(mktemp)"
+              trap 'rm -f "$KH"' EXIT
+              tr -d '\\r' < "$KNOWN_HOSTS" > "$KH"
+              if ! ssh-keygen -F "$CLUVEX_PROD_HOST" -f "$KH" > /dev/null; then
+                echo "The cluvex-prod-known-hosts file has no key for '$CLUVEX_PROD_HOST' (the CLUVEX_PROD_HOST value)." >&2
+                echo "Its entries (host keys are public):" >&2
+                ssh-keygen -l -f "$KH" >&2 || echo "  (none readable: the file is empty or not in known_hosts format)" >&2
+                echo "Fix: on the Jenkins server run  ssh-keyscan -t ed25519 $CLUVEX_PROD_HOST > cluvex_known_hosts  and upload that file to the credential." >&2
+                exit 1
+              fi
+
+              # Functions, not a string: the key and known_hosts paths live under "CI Pipeline@tmp" (a space).
+              rssh() { ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KH" -o StrictHostKeyChecking=yes "$@"; }
+              rscp() { scp -i "$SSH_KEY" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KH" -o StrictHostKeyChecking=yes "$@"; }
+
               # Ship this commit's compose file, then run the deploy script on the server.
-              scp -i "$SSH_KEY" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KNOWN_HOSTS" -o StrictHostKeyChecking=yes \
-                deploy/docker/docker-compose.prod.yml "$SSH_USER@$CLUVEX_PROD_HOST:$APP_DIR/docker-compose.yml"
-              $SSH "$SSH_USER@$CLUVEX_PROD_HOST" "CLUVEX_APP_DIR='$APP_DIR' bash -s -- '$IMAGE_REF'" < deploy/docker/remote-deploy.sh
+              rscp deploy/docker/docker-compose.prod.yml "$SSH_USER@$CLUVEX_PROD_HOST:$APP_DIR/docker-compose.yml"
+              rssh "$SSH_USER@$CLUVEX_PROD_HOST" "CLUVEX_APP_DIR='$APP_DIR' bash -s -- '$IMAGE_REF'" < deploy/docker/remote-deploy.sh
             '''
           }
         }
