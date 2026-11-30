@@ -21,7 +21,7 @@ pipeline {
 
   stages {
     stage('CI and image') {
-      agent { label 'docker' }
+      agent any   // any node with Docker, git and ssh installed
       options { timeout(time: 75, unit: 'MINUTES') }
       environment {
         CI = 'true'
@@ -37,7 +37,14 @@ pipeline {
             sh 'rm -rf .data .next .next-e2e reports && mkdir -p reports'
             script {
               env.GIT_SHA = sh(returnStdout: true, script: 'git rev-parse --short=12 HEAD').trim()
-              env.IMAGE_REPO = env.CLUVEX_IMAGE_REPO ?: 'ghcr.io/cluvexai/funnel'
+              // Docker Hub by default: <docker-hub-user>/cluvex-funnel, taken from the 'docker' credential's username.
+              if (env.CLUVEX_IMAGE_REPO) {
+                env.IMAGE_REPO = env.CLUVEX_IMAGE_REPO
+              } else {
+                withCredentials([usernamePassword(credentialsId: 'docker', usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
+                  env.IMAGE_REPO = "${env.DH_USER.toLowerCase()}/cluvex-funnel"
+                }
+              }
               env.IMAGE_REF = "${env.IMAGE_REPO}:${env.GIT_SHA}"
             }
           }
@@ -122,11 +129,13 @@ pipeline {
         stage('Push image') {
           when { branch 'main' }
           steps {
-            withCredentials([usernamePassword(credentialsId: 'cluvex-registry', usernameVariable: 'REG_USER', passwordVariable: 'REG_PASS')]) {
+            withCredentials([usernamePassword(credentialsId: 'docker', usernameVariable: 'REG_USER', passwordVariable: 'REG_PASS')]) {
               sh '''
                 set -eu
-                REGISTRY="${IMAGE_REPO%%/*}"
-                echo "$REG_PASS" | docker login "$REGISTRY" -u "$REG_USER" --password-stdin
+                # A registry host has a dot or port (ghcr.io, host:5000) or is localhost; otherwise it's Docker Hub.
+                FIRST="${IMAGE_REPO%%/*}"
+                case "$FIRST" in *.*|*:*|localhost) REGISTRY="$FIRST" ;; *) REGISTRY="" ;; esac
+                echo "$REG_PASS" | docker login ${REGISTRY:+"$REGISTRY"} -u "$REG_USER" --password-stdin
                 docker push "$IMAGE_REF"
                 docker push "$IMAGE_REPO:main"
               '''
@@ -136,7 +145,12 @@ pipeline {
             script { currentBuild.description = "image ${env.IMAGE_REF}" }
           }
           post {
-            always { sh 'docker logout "${IMAGE_REPO%%/*}" || true' }
+            always {
+              sh '''
+                FIRST="${IMAGE_REPO%%/*}"
+                case "$FIRST" in *.*|*:*|localhost) docker logout "$FIRST" ;; *) docker logout ;; esac || true
+              '''
+            }
           }
         }
       }
@@ -166,7 +180,7 @@ pipeline {
 
     stage('Deploy') {
       when { beforeAgent true; branch 'main' }
-      agent { label 'docker' }
+      agent any   // any node with Docker, git and ssh installed
       options { timeout(time: 20, unit: 'MINUTES') }
       steps {
         unstash 'deploy-files'

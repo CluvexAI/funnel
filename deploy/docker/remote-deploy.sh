@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs ON THE VPS (piped over SSH by the Jenkins Deploy stage, or run by hand):
 #
-#   ssh deploy@host "bash -s -- ghcr.io/cluvexai/funnel:<sha>" < deploy/docker/remote-deploy.sh   # deploy an image
+#   ssh deploy@host "bash -s -- <docker-hub-user>/cluvex-funnel:<sha>" < deploy/docker/remote-deploy.sh   # deploy an image
 #   ssh deploy@host "bash -s -- --rollback"                         < deploy/docker/remote-deploy.sh   # back to the previous image
 #
 # Steps: pull the image → snapshot ./data → replace the single container → wait for the health check →

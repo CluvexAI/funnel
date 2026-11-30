@@ -54,8 +54,8 @@ sudo chown -R 1000:1000 /opt/cluvex/data /opt/cluvex/uploads
    `FILES_ENC_KEY`, `KYC_ENC_KEY`, `APP_ORIGIN`, `NEXT_PUBLIC_APP_ORIGIN`, `CRON_SECRET`, `INSFORGE_URL`,
    `INSFORGE_API_KEY`, `SMTP_*`.
 2. **Deploy SSH key.** Add the public half of the Jenkins key to `/home/deploy/.ssh/authorized_keys`.
-3. **Registry pull access.** As `deploy`, log in once with a read-only token:
-   `echo <token> | docker login ghcr.io -u <user> --password-stdin`
+3. **Registry pull access** (private Docker Hub repo only). As `deploy`, log in once with a Docker Hub read-only access token:
+   `echo <token> | docker login -u <docker-hub-user> --password-stdin`
 4. **HTTPS.** Run Caddy on the host and proxy to the container:
    ```
    cluvex.in {
@@ -75,7 +75,7 @@ sudo chown -R 1000:1000 /opt/cluvex/data /opt/cluvex/uploads
 Binding, SSH Credentials, **Lockable Resources**, **Pipeline: Milestone Step**, JUnit, Timestamper,
 AnsiColor, Workspace Cleanup, HTML Publisher.
 
-**Agents:** label `docker`, Linux, Docker Engine with BuildKit (Docker 23+), at least 4 vCPU / 8 GB RAM /
+**Agents:** any node (the pipeline uses `agent any`), Linux, Docker Engine with BuildKit (Docker 23+), at least 4 vCPU / 8 GB RAM /
 30 GB disk. The image build runs on the agent's own Docker; the CI stages run inside `node:22-bookworm`.
 
 **Job:** Multibranch Pipeline on `https://github.com/CluvexAI/funnel.git`, script path `Jenkinsfile`,
@@ -87,7 +87,7 @@ AnsiColor, Workspace Cleanup, HTML Publisher.
 |---|---|---|
 | `cluvex-ci-env` | Secret file | CI build env for branches/PRs: CI-only random values (see the Jenkins CI plan, Section 4) |
 | `cluvex-prod-build-env` | Secret file | Env needed **while building** the production image (may be empty, see 5.1). Mounted as a BuildKit secret, never stored in the image |
-| `cluvex-registry` | Username + password | Registry user and a token with **push** rights (GHCR: a PAT with `write:packages`) |
+| `docker` | Username + password | Docker Hub username and an access token with **Read & Write** rights (Docker Hub → Account settings → Personal access tokens) |
 | `cluvex-prod-ssh` | SSH username with private key | Username `deploy` + the private key from step 2.2 |
 | `cluvex-prod-known-hosts` | Secret file | Output of `ssh-keyscan -t ed25519 <server>` (check the fingerprint against the server). Host key checking stays on |
 
@@ -96,7 +96,7 @@ AnsiColor, Workspace Cleanup, HTML Publisher.
 | Name | Example | Required |
 |---|---|---|
 | `CLUVEX_PROD_HOST` | `203.0.113.10` or `app.cluvex.in` | yes |
-| `CLUVEX_IMAGE_REPO` | `ghcr.io/cluvexai/funnel` (default) | no |
+| `CLUVEX_IMAGE_REPO` | `<docker-hub-user>/cluvex-funnel` (default, from the `docker` credential) | no |
 | `CLUVEX_PUBLIC_ORIGIN` | `https://cluvex.in` (default), baked into the browser bundle | no |
 | `CLUVEX_PROD_DIR` | `/opt/cluvex` (default) | no |
 | `CLUVEX_DEPLOYERS` | `cluvex-deployers` (default): the Jenkins user(s)/group(s) allowed to approve | no |
@@ -115,7 +115,7 @@ AnsiColor, Workspace Cleanup, HTML Publisher.
   ssh deploy@<server> "bash -s -- --rollback" < deploy/docker/remote-deploy.sh
   ```
   Or deploy any earlier image by its sha:
-  `ssh deploy@<server> "bash -s -- ghcr.io/cluvexai/funnel:<sha>" < deploy/docker/remote-deploy.sh`
+  `ssh deploy@<server> "bash -s -- <docker-hub-user>/cluvex-funnel:<sha>" < deploy/docker/remote-deploy.sh`
 - **Restore data** (only if a release damaged stores): `docker compose down`, extract the matching
   `backups/data-*.tgz` over `data/`, then start the previous image.
 - **History:** `/opt/cluvex/releases.log`, plus `release.current` / `release.previous`.
