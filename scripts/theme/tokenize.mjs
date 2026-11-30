@@ -24,12 +24,12 @@ const APPLY = process.argv.includes("--apply");
 const VERBOSE = process.argv.includes("--verbose");
 
 export const SCOPE = [
-  "app/(console)", "components/pipeline", "components/booking", "components/ai-ads", "components/automation",
-  "components/reselling", "components/payments", "components/nav", "components/content-studio",
+  "src/app/(console)", "src/components/pipeline", "src/components/booking", "src/components/ai-ads", "src/components/automation",
+  "src/components/reselling", "src/components/payments", "src/components/nav", "src/components/content-studio",
 ];
-const EXTRA_FILES = ["app/globals.css"];
+const EXTRA_FILES = ["src/app/globals.css"];
 
-const palette = JSON.parse(readFileSync("lib/theme/palette.json", "utf8"));
+const palette = JSON.parse(readFileSync("src/lib/theme/palette.json", "utf8"));
 const hexToToken = new Map();
 for (const [name, hex] of Object.entries(palette.tokens)) if (!hexToToken.has(hex.toLowerCase())) hexToToken.set(hex.toLowerCase(), `var(--${name})`);
 const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(",");

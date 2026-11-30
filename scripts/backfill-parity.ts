@@ -82,10 +82,10 @@ async function main(): Promise<void> {
   process.env.PORTALS_STORE_PATH = path.resolve(args.store);
   if (args.contentStore) process.env.CONTENT_STUDIO_STORE_PATH = path.resolve(args.contentStore);
 
-  const { getPortalsDb, mutatePortalsDb } = await import("../lib/client-portals/store");
-  const { backfillParity, checkParity } = await import("../lib/client-portals/parity");
-  const { parityExternal, seedBrandProfile } = await import("../lib/client-portals/content-seed");
-  const { runLiveProbe } = await import("../lib/client-portals/parity-probe");
+  const { getPortalsDb, mutatePortalsDb } = await import("../src/lib/client-portals/store");
+  const { backfillParity, checkParity } = await import("../src/lib/client-portals/parity");
+  const { parityExternal, seedBrandProfile } = await import("../src/lib/client-portals/content-seed");
+  const { runLiveProbe } = await import("../src/lib/client-portals/parity-probe");
 
   const hashBefore = sha(args.store);
   const csBefore = args.contentStore ? sha(args.contentStore) : "(not given)";

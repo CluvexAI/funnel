@@ -3,6 +3,6 @@
 //   npm run bio:hosts
 // STOP the app first: it keeps a live copy of these documents and would write it back over this.
 
-import { rebuildHostIndex } from "../lib/link-in-bio/domain";
+import { rebuildHostIndex } from "../src/lib/link-in-bio/domain";
 
 console.log(`Indexed ${rebuildHostIndex()} custom domain(s).`);

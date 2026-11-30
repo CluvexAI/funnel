@@ -3,8 +3,8 @@
 //   node scripts/theme/sync-palette.mjs --check  exit 1 if globals.css is out of date
 import { readFileSync, writeFileSync } from "node:fs";
 
-const palette = JSON.parse(readFileSync("lib/theme/palette.json", "utf8"));
-const css = readFileSync("app/globals.css", "utf8");
+const palette = JSON.parse(readFileSync("src/lib/theme/palette.json", "utf8"));
+const css = readFileSync("src/app/globals.css", "utf8");
 const nl = css.includes("\r\n") ? "\r\n" : "\n"; // keep the file's own line endings
 const BEGIN = "/* palette:begin */";
 const END = "/* palette:end */";
@@ -26,6 +26,6 @@ if (process.argv.includes("--check")) {
   }
   console.log("palette block is up to date");
 } else {
-  writeFileSync("app/globals.css", next);
+  writeFileSync("src/app/globals.css", next);
   console.log(`wrote ${lines.length} palette tokens to app/globals.css`);
 }

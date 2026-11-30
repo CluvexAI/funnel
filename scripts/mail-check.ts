@@ -2,7 +2,7 @@
 //   npm run mail:check                    verify the connection and login
 //   npm run mail:check -- --send you@x.in also send one short test email to that address
 
-import { sendViaSmtp, smtpConfig, verifySmtp } from "../lib/mail/smtp";
+import { sendViaSmtp, smtpConfig, verifySmtp } from "../src/lib/mail/smtp";
 
 async function main() {
   const cfg = smtpConfig();

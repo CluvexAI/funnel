@@ -15,15 +15,15 @@ Next.js 16 (App Router, Turbopack) + React + TypeScript. Backend is InsForge (Po
 
 ## Layout
 
-- `app/(console)/` — signed-in console pages (lead-magnets, ai-ads, pipeline, …)
-- `app/api/` — route handlers; `app/f/[slug]` — public funnel pages
-- `components/` — UI by tool (`funnel/`, `builder/`, `ai-ads/`, `client-portals/`, …)
-- `lib/` — server logic and stores by tool; `lib/sync/` — per-user / per-workspace documents synced to InsForge
+- `src/app/(console)/` — signed-in console pages (lead-magnets, ai-ads, pipeline, …)
+- `src/app/api/` — route handlers; `src/app/f/[slug]` — public funnel pages
+- `src/components/` — UI by tool (`funnel/`, `builder/`, `ai-ads/`, `client-portals/`, …)
+- `src/lib/` — server logic and stores by tool; `src/lib/sync/` — per-user / per-workspace documents synced to InsForge
 
 ## Conventions
 
-- Server stores use `ambientDoc(...)` (per reseller workspace). Owner API routes are wrapped in `ownerRoute(...)`; public slug routes in `publicRoute(...)`. `lib/__tests__/route-coverage.test.ts` enforces this.
-- Slugs and public names must be unique across workspaces (`lib/slugs/registry.ts`).
+- Server stores use `ambientDoc(...)` (per reseller workspace). Owner API routes are wrapped in `ownerRoute(...)`; public slug routes in `publicRoute(...)`. `src/lib/__tests__/route-coverage.test.ts` enforces this.
+- Slugs and public names must be unique across workspaces (`src/lib/slugs/registry.ts`).
 - Browser-only data (localStorage / remote keys) must not change the first client render: gate it behind a mounted flag to avoid hydration errors.
 - Never hardcode or commit keys. App code reads `.env.local`; the CLI reads `.insforge/project.json`.
 - InsForge: use the `insforge` skills before writing SDK code. Inserts take an array: `insert([{ ... }])`.

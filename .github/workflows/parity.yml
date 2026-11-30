@@ -3,13 +3,13 @@ name: Client Portal parity
 on:
   pull_request:
     paths:
-      - "lib/client-portals/**"
-      - "components/client-portals/**"
-      - "app/**/client-portals/**"
-      - "app/p/**"
-      - "app/shop/**"
-      - "app/api/p/**"
-      - "app/api/shop/**"
+      - "src/lib/client-portals/**"
+      - "src/components/client-portals/**"
+      - "src/app/**/client-portals/**"
+      - "src/app/p/**"
+      - "src/app/shop/**"
+      - "src/app/api/p/**"
+      - "src/app/api/shop/**"
       - "e2e/**"
       - "playwright.config.ts"
   workflow_dispatch:

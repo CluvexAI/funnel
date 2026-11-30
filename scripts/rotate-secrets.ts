@@ -11,7 +11,7 @@
 import { createDecipheriv, createCipheriv, randomBytes, scryptSync } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { LEGACY_DEV_KEY_SECRET } from "../lib/security/secrets";
+import { LEGACY_DEV_KEY_SECRET } from "../src/lib/security/secrets";
 
 const DOMAINS = [
   { salt: "cluvex-fb-token-v1", env: ["TOKEN_ENC_KEY"] },

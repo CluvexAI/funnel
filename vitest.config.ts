@@ -5,7 +5,7 @@ export default defineConfig({
   resolve: {
     alias: [
       // Match tsconfig's "@/…" path prefix so tests can import app modules.
-      { find: /^@\//, replacement: `${path.resolve(".")}/` },
+      { find: /^@\//, replacement: `${path.resolve("src")}/` },
     ],
   },
   test: {
