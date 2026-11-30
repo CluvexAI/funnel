@@ -107,8 +107,8 @@ pipeline {
           steps { sh 'npm run e2e:parity' }
           post {
             always {
-              publishHTML(target: [reportDir: 'playwright-report', reportFiles: 'index.html', reportName: 'Playwright parity', keepAll: true, allowMissing: true, alwaysLinkToLastBuild: true])
-              archiveArtifacts artifacts: 'test-results/**', allowEmptyArchive: true
+              // Archived rather than publishHTML, so no extra plugin is needed: open playwright-report/index.html from the build's artifacts.
+              archiveArtifacts artifacts: 'playwright-report/**, test-results/**', allowEmptyArchive: true
             }
           }
         }

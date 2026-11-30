@@ -3,11 +3,16 @@
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+// fileURLToPath decodes the URL (a folder like Jenkins' "CI Pipeline" is not read as "CI%20Pipeline")
+// and gives a proper Windows path too.
+const NEXT_BIN = fileURLToPath(new URL("../node_modules/next/dist/bin/next", import.meta.url));
 
 const port = process.env.PORT || "3100";
 const run = (args) =>
   new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [new URL("../node_modules/next/dist/bin/next", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"), ...args], {
+    const child = spawn(process.execPath, [NEXT_BIN, ...args], {
       stdio: "inherit",
       env: process.env,
     });
@@ -17,7 +22,7 @@ const run = (args) =>
 const skip = process.env.E2E_SKIP_BUILD === "1" && existsSync(".next-e2e/BUILD_ID");
 if (!skip) await run(["build"]);
 
-const server = spawn(process.execPath, [new URL("../node_modules/next/dist/bin/next", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"), "start", "-p", port, "-H", "127.0.0.1"], {
+const server = spawn(process.execPath, [NEXT_BIN, "start", "-p", port, "-H", "127.0.0.1"], {
   stdio: "inherit",
   env: process.env,
 });
