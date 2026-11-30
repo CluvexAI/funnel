@@ -5,8 +5,17 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as w from "../whisper";
+
+// The model choice depends on the CPU thread count, so the tests set it instead of using this machine's (8 unless a test says otherwise).
+const machine = vi.hoisted(() => ({ threads: 8 }));
+vi.mock("node:os", async (importOriginal) => {
+  const os = await importOriginal<typeof import("node:os")>();
+  const cpus = () => Array.from({ length: machine.threads }, () => os.cpus()[0]);
+  return { ...os, cpus, default: { ...os, cpus } };
+});
+afterEach(() => { machine.threads = 8; });
 
 const dir = mkdtempSync(path.join(tmpdir(), "sr-whisper-"));
 const FFMPEG = path.join(process.cwd(), "node_modules", "ffmpeg-static", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
@@ -172,6 +181,10 @@ describe("the spoken language", () => {
     expect(w.modelForOther({})).toBe("small");
     expect(w.modelForOther({ WHISPER_MODEL: "base.en" })).toBe("small");
     expect(w.modelForOther({ WHISPER_MODEL: "medium" })).toBe("medium");
+    expect(w.modelForOther({ WHISPER_MODEL: "base", WHISPER_MODEL_OTHER: "large-v3" })).toBe("large-v3");
+    // On 4 threads or fewer the slower 'small' is never picked automatically; an explicit setting still wins.
+    machine.threads = 4;
+    expect(w.modelForOther({})).toBe("base");
     expect(w.modelForOther({ WHISPER_MODEL: "base", WHISPER_MODEL_OTHER: "large-v3" })).toBe("large-v3");
     expect(w.languageOf({ WHISPER_LANGUAGE: "hi" })).toBe("hi");
     expect(w.languageOf({ WHISPER_LANGUAGE: "auto" })).toBeNull();

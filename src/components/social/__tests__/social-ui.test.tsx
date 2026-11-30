@@ -370,6 +370,8 @@ describe("the calendar", () => {
     expect(text()).toContain("Mon");
     expect(text()).toContain(new Date().toLocaleDateString(undefined, { month: "long", year: "numeric" }));
     expect(text()).toContain("Calendar post today");
+    // Two months on: next month's grid can start with the last days of this month (and show today's post).
+    await click(document.querySelector('button[aria-label="Next month"]') as HTMLButtonElement);
     await click(document.querySelector('button[aria-label="Next month"]') as HTMLButtonElement);
     expect(text()).not.toContain("Calendar post today");
     await click(button("Today"));
@@ -625,7 +627,7 @@ describe("Connect socials (real accounts)", () => {
     for (const p of PLATFORMS) expect(document.body.textContent).toContain(p.label);
     expect(document.body.textContent).toContain("Post · Comments · Analytics"); // Facebook
     expect(document.body.textContent).toContain("Not set up yet"); // TikTok, Pinterest...
-    expect(document.body.textContent).toContain("TikTok and YouTube can be connected, but posting there is not available yet.");
+    expect(document.body.textContent).toContain("TikTok can be connected, but posting there is not available yet.");
     expect(document.body.textContent).not.toContain("Admin: set up");
     const li = [...document.body.querySelectorAll("button")].find((b) => /^TTikTok/.test(b.textContent ?? "")) as HTMLButtonElement;
     expect(li.disabled).toBe(true);

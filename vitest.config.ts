@@ -12,5 +12,7 @@ export default defineConfig({
     // Playwright specs (e2e/*.spec.ts) run with `npm run e2e:parity`, not Vitest.
     exclude: [...configDefaults.exclude, "open-higgsfield/**", "e2e/**", ".next-e2e/**", "test-results/**"],
     // Individual suites opt into jsdom via `// @vitest-environment jsdom`.
+    // The UI suites click through whole screens in jsdom; on a busy CI agent 5 s (the default) was not enough.
+    testTimeout: 20_000,
   },
 });

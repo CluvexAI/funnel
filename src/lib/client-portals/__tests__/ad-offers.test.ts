@@ -103,11 +103,12 @@ describe("ad copy", () => {
     }
   });
 
-  it("has a hook, ✅ benefit lines and a call to action in each ad", () => {
-    for (const c of builtinCopies(input)) {
-      expect(c.split("\n\n").length).toBeGreaterThanOrEqual(3);
-      expect(c).toMatch(/✅/);
-    }
+  it("has a hook, benefits and a call to action in each ad: ✅ lines in the first two, a 'Why' sentence in the third", () => {
+    const copies = builtinCopies(input);
+    for (const c of copies) expect(c.split("\n\n").length).toBeGreaterThanOrEqual(3);
+    expect(copies[0]).toMatch(/✅/);
+    expect(copies[1]).toMatch(/✅/);
+    expect(copies[2]).toMatch(/Why .+\?/);
   });
 
   it("the three angles are different", () => {

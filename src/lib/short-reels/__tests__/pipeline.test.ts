@@ -223,7 +223,7 @@ describe("review", () => {
 });
 
 describe("Schedule & Post", () => {
-  it("makes a scheduled Instagram Reels post in Social Media for an approved reel, and says YouTube cannot be posted to yet", async () => {
+  it("makes a scheduled Instagram Reels post in Social Media for an approved reel, on Instagram and YouTube, once both accounts are connected", async () => {
     const p = project(talk16, { count: 2 });
     pipe.importTranscript(p.id, srt(talk16.segments));
     await pipe.runPipeline(p.id, deps(fakeModel({ builtin: true }), fakeRender().r));
@@ -237,8 +237,11 @@ describe("Schedule & Post", () => {
     expect(sched.scheduleReel(reel.id, input)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining("Instagram account") });
     const acc = sm.connectSandbox(brand.id, "instagram", "Test IG");
     if (!acc.ok) throw new Error(acc.error);
+    expect(sched.scheduleReel(reel.id, input)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining("YouTube account") });
+    const yt = sm.connectSandbox(brand.id, "youtube", "Test YT");
+    if (!yt.ok) throw new Error(yt.error);
     const out = sched.scheduleReel(reel.id, input);
-    expect(out).toMatchObject({ ok: true, value: { scheduledAt: when, skipped: [expect.stringContaining("YouTube")] } });
+    expect(out).toMatchObject({ ok: true, value: { scheduledAt: when, skipped: [] } });
     if (!out.ok || !out.value.postId) throw new Error("no post");
     const post = sm.readDb().posts.find((x) => x.id === out.value.postId)!;
     expect(post).toMatchObject({ type: "reel", status: "scheduled", scheduledAt: when });

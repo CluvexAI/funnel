@@ -28,8 +28,8 @@ function brandWithAccounts() {
 describe("platforms", () => {
   it("lists the nine channels of the plan, with what each can do once connected", () => {
     expect(shared.PLATFORMS.map((p) => p.key)).toEqual(["facebook", "instagram", "gbp", "tiktok", "youtube", "pinterest", "threads", "bluesky"]);
-    expect(shared.PLATFORMS.filter((p) => p.publish).map((p) => p.key)).toEqual(["facebook", "instagram", "gbp", "pinterest", "threads", "bluesky"]);
-    expect(shared.PLATFORMS.filter((p) => !p.publish).map((p) => p.key)).toEqual(["tiktok", "youtube"]); // connect only for now
+    expect(shared.PLATFORMS.filter((p) => p.publish).map((p) => p.key)).toEqual(["facebook", "instagram", "gbp", "youtube", "pinterest", "threads", "bluesky"]);
+    expect(shared.PLATFORMS.filter((p) => !p.publish).map((p) => p.key)).toEqual(["tiktok"]); // connect only for now
     expect(shared.isPlatform("facebook")).toBe(true);
     expect(shared.isPlatform("myspace")).toBe(false);
   });

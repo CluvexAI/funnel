@@ -150,6 +150,7 @@ describe("shop catalog is buyer-safe (CP-7)", () => {
         "slug",
         "tagline",
         "theme",
+        "whatsappStore", // true/false: an Online Store (WhatsApp shop) rather than a full portal
       ].sort(),
     );
   });

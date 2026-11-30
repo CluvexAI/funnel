@@ -1,6 +1,6 @@
 // Short Video Reels: "Schedule & Post". A reel is not posted by a second system: it becomes a post in the Social Media app (the same planner, approval and publishers, and the accounts connected under Socials),
-// so everything there applies: connected accounts, the scheduler, retries, and the post list showing what happened. Instagram Reels is supported. YouTube Shorts is not: Social Media cannot post to YouTube yet,
-// so for YouTube the reel is downloaded and uploaded in YouTube Studio, and the result says so.
+// so everything there applies: connected accounts, the scheduler, retries, and the post list showing what happened. Instagram Reels and YouTube Shorts are supported;
+// each needs a connected account for the brand.
 
 import { createPost, getBrand, listAccounts } from "@/lib/social/store";
 import { getProject, getReel, listReels, patchReel } from "./store";

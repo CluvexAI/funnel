@@ -37,7 +37,7 @@ describe("lookFor", () => {
   });
 
   it("loads only the Google fonts that were chosen", () => {
-    expect(lookFor(DEFAULT_APPEARANCE, tpl.id).look.fontsHref).toContain("Inter"); // body default; heading follows the template
+    expect(lookFor(DEFAULT_APPEARANCE, tpl.id).look.fontsHref).toBe(""); // both fonts follow the template by default: nothing extra to load
     const f = lookFor(withLook({ fonts: { heading: "playfair-display", body: "dm-sans" } }), tpl.id).look;
     expect(f.fontsHref).toContain("Playfair+Display");
     expect(f.fontsHref).toContain("DM+Sans");

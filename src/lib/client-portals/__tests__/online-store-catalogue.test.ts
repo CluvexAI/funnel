@@ -13,7 +13,7 @@ const profile = (over: Partial<BusinessProfile> = {}): BusinessProfile => ({
   gmbCategory: "Sweet shop", gmbTypes: [], website: "", offerings: ["Kaju katli", "Barfi"], notOffered: ["Home delivery box"], summary: "", sources: ["prompt", "gmb"],
   confidence: 0.6, gmbCategoryId: null, details: { phone: "", address: "", city: "", state: "", zip: "" }, ...over,
 });
-const item = (name: string) => ({ name, description: `${name}, made fresh`, categoryName: "Popular", type: "menu_item" as const, price: 499, compareAtPrice: 599, badges: ["Bestseller"], imageUrl: "", confidence: 0.9 });
+const item = (name: string) => ({ name, description: `${name}, made fresh`, categoryName: "Popular", type: "menu_item" as const, price: 499, compareAtPrice: 599, badges: ["bestseller"], imageUrl: "", confidence: 0.9 });
 const gen = (names: string[]): GenerateFn => async () => ({ engine: "claude", catalog: { category: "retail", categories: ["Popular"], products: names.map(item) } as never });
 
 describe("preparing starter products", () => {
@@ -77,6 +77,6 @@ describe("a store made with starter products", () => {
     const products = db.products.filter((p) => p.portalId === r.portal.id);
     expect(products.map((p) => p.name).sort()).toEqual(["Kaju Katli Box", "Motichoor Ladoo", "Rasgulla Tin"]);
     expect(db.categories.filter((c) => c.portalId === r.portal.id).map((c) => c.name)).toContain("Popular");
-    expect(products[0]).toMatchObject({ price: 499, compareAtPrice: 599, badges: ["Bestseller"] });
+    expect(products[0]).toMatchObject({ price: 499, compareAtPrice: 599, badges: ["bestseller"] });
   });
 });

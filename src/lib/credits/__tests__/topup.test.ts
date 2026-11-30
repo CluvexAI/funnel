@@ -2,10 +2,23 @@ import { createHmac } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { amountMinorFor, platformRazorpay, rupeesPerCredit, validCredits } from "../topup";
 
 describe("pricing rules", () => {
+  // Platform keys also fall back to saved payment settings: use empty temporary stores, never this machine's .data files.
+  const saved = { p: process.env.PAYMENTS_STORE_PATH, pp: process.env.PLATFORM_PAYMENTS_STORE_PATH };
+  beforeEach(() => {
+    const dir = mkdtempSync(join(tmpdir(), "topup-pay-"));
+    process.env.PAYMENTS_STORE_PATH = join(dir, "payments.json");
+    process.env.PLATFORM_PAYMENTS_STORE_PATH = join(dir, "platform-payments.json");
+  });
+  afterEach(() => {
+    for (const [k, v] of [["PAYMENTS_STORE_PATH", saved.p], ["PLATFORM_PAYMENTS_STORE_PATH", saved.pp]] as const) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  });
+
   it("is off until both platform keys are set", () => {
     expect(platformRazorpay({} as NodeJS.ProcessEnv)).toBeNull();
     expect(platformRazorpay({ PLATFORM_RAZORPAY_KEY_ID: "rzp_test_x" } as unknown as NodeJS.ProcessEnv)).toBeNull();

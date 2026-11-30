@@ -153,7 +153,9 @@ const PROFILES: { keywords: string[]; profile: NicheProfile }[] = [
 /** Pick the profile that fits a niche label; a neutral one when nothing matches. */
 export function nicheProfile(niche: string): NicheProfile {
   const n = ` ${niche.toLowerCase()} `;
-  const hit = PROFILES.find((p) => p.keywords.some((k) => n.includes(k)));
+  // A wedding business is an events business even when another word matches first (Wedding Photography is not a law firm).
+  const wedding = /\bwedding/.test(n) ? PROFILES.find((p) => p.profile.key === "events") : undefined;
+  const hit = wedding ?? PROFILES.find((p) => p.keywords.some((k) => n.includes(k)));
   if (hit) return hit.profile;
   const label = niche.trim() || "business";
   return {

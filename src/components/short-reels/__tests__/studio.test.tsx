@@ -165,7 +165,7 @@ describe("the studio", () => {
     await click(document.getElementById("approve-btn"));
     await settle(150);
     expect(download().disabled).toBe(false);
-    expect(document.body.textContent).toContain("YouTube Shorts cannot be posted from there yet");
+    expect(document.body.textContent).toContain("Instagram Reels and YouTube Shorts will be shared directly to your connected accounts at the scheduled time.");
     // Another clip is chosen from the grid and plays in the player; the tabs switch.
     await click(document.querySelector('button[aria-label="Clip 2: Moment 2"]'));
     expect(document.querySelector('[aria-label="Results"] > div')!.textContent).toContain("Moment 2");

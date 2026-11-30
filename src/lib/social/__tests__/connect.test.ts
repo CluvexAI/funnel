@@ -292,7 +292,7 @@ describe("the publishing pipeline", () => {
       expect(http.publicAccount(connect.getAccount(li.id)!, NOW + 2 * DAY)).toMatchObject({ status: "expired", healthReason: expect.stringMatching(/Token expired/) });
     });
   });
-  it("refuses at scheduling time what a platform can never take: no media for Instagram, TikTok and YouTube not yet", async () => {
+  it("refuses at scheduling time what a platform can never take: no media for Instagram or YouTube, TikTok not yet", async () => {
     await runInWorkspace("rs-7", async () => {
       const b = brandOf();
       const ig = real(b.id, "instagram", "IG", "ig-media");
@@ -300,7 +300,7 @@ describe("the publishing pipeline", () => {
       const yt = real(b.id, "youtube", "YT", "yt-1");
       expect(store.createPost(b.id, { caption: "no image", accountIds: [ig.id], scheduledAt: NOW + DAY }, NOW)).toMatchObject({ ok: false, error: expect.stringMatching(/needs an image or a video/) });
       expect(store.createPost(b.id, { caption: "x", accountIds: [tk.id], scheduledAt: NOW + DAY }, NOW)).toMatchObject({ ok: false, error: expect.stringMatching(/not available yet/) });
-      expect(store.createPost(b.id, { caption: "x", accountIds: [yt.id], scheduledAt: NOW + DAY }, NOW)).toMatchObject({ ok: false, error: expect.stringMatching(/not available yet/) });
+      expect(store.createPost(b.id, { caption: "x", accountIds: [yt.id], scheduledAt: NOW + DAY }, NOW)).toMatchObject({ ok: false, error: expect.stringMatching(/YouTube needs an image or a video/) });
       expect(store.createPost(b.id, { caption: "ok", mediaUrls: ["https://example.com/a.jpg"], accountIds: [ig.id], scheduledAt: NOW + DAY }, NOW)).toMatchObject({ ok: true });
       expect(store.createPost(b.id, { caption: "a draft is fine" , accountIds: [tk.id] }, NOW)).toMatchObject({ ok: true }); // nothing is sent for a draft
       expect(shared.cannotPost({ platform: "pinterest", name: "P", mode: "oauth" }, { mediaUrls: ["https://x/video.mp4"] })).toMatch(/needs an image/);
