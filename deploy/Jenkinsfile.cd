@@ -1,0 +1,128 @@
+// deploy/Jenkinsfile.cd: CD for Cluvex Funnel. A separate Jenkins Pipeline job ("CD Pipeline", script path
+// deploy/Jenkinsfile.cd, branch main). It builds nothing: it deploys an image the CI Pipeline (Jenkinsfile) already
+// built, tested and pushed to Docker Hub as <repo>:<12-character commit sha>.
+//
+//   Build with Parameters → IMAGE_TAG (empty = newest commit on main)
+//     → check the image is on Docker Hub → scp docker-compose.prod.yml + run remote-deploy.sh over SSH
+//     → pull → snapshot data/ → replace the one container → health check → rollback if unhealthy
+//
+// Starting this job is the approval: there is no extra "Deploy or Abort" step. Setup: deploy/jenkins-cd.md
+
+pipeline {
+  agent any   // any node with Docker, git and ssh installed
+
+  options {
+    timestamps()
+    ansiColor('xterm')
+    buildDiscarder(logRotator(numToKeepStr: '50'))
+    disableConcurrentBuilds()   // one deploy at a time; the lock below also guards against other jobs
+    timeout(time: 20, unit: 'MINUTES')
+  }
+
+  parameters {
+    string(name: 'IMAGE_TAG', defaultValue: '', trim: true,
+      description: 'Commit sha to deploy (the tag the CI Pipeline pushed, e.g. 438668025123; a longer sha is cut to 12). Empty: the newest commit on main.')
+  }
+
+  stages {
+    stage('Choose image') {
+      steps {
+        checkout scm
+        script {
+          def tag = (params.IMAGE_TAG ?: '').trim().toLowerCase()
+          if (!tag) {
+            tag = sh(returnStdout: true, script: 'git rev-parse --short=12 HEAD').trim()
+          }
+          if (!(tag ==~ /[0-9a-f]{12,40}/)) {
+            error("IMAGE_TAG must be a commit sha of at least 12 hex characters, got '${tag}'")
+          }
+          tag = tag.substring(0, 12)
+
+          // Same repository as the CI Pipeline: CLUVEX_IMAGE_REPO, or <docker-hub-user>/cluvex-funnel.
+          if (env.CLUVEX_IMAGE_REPO) {
+            env.IMAGE_REPO = env.CLUVEX_IMAGE_REPO
+          } else {
+            withCredentials([usernamePassword(credentialsId: 'docker', usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
+              env.IMAGE_REPO = "${env.DH_USER.toLowerCase()}/cluvex-funnel"
+            }
+          }
+          env.IMAGE_REF = "${env.IMAGE_REPO}:${tag}"
+          currentBuild.displayName = "#${env.BUILD_NUMBER} ${tag}"
+          currentBuild.description = "deploy ${env.IMAGE_REF}"
+          echo "Deploying ${env.IMAGE_REF}"
+        }
+      }
+    }
+
+    stage('Check image') {
+      steps {
+        // Fail here, with a clear reason, when the CI Pipeline has not pushed this tag (still running, failed, or a typo).
+        withCredentials([usernamePassword(credentialsId: 'docker', usernameVariable: 'REG_USER', passwordVariable: 'REG_PASS')]) {
+          sh '''
+            set -eu
+            FIRST="${IMAGE_REPO%%/*}"
+            case "$FIRST" in *.*|*:*|localhost) REGISTRY="$FIRST" ;; *) REGISTRY="" ;; esac
+            echo "$REG_PASS" | docker login ${REGISTRY:+"$REGISTRY"} -u "$REG_USER" --password-stdin > /dev/null
+            if ! docker manifest inspect "$IMAGE_REF" > /dev/null 2>&1; then
+              echo "Image $IMAGE_REF is not on the registry. Run the CI Pipeline for that commit first and wait for 'Push image'." >&2
+              exit 1
+            fi
+            echo "Found $IMAGE_REF"
+          '''
+        }
+      }
+      post {
+        always {
+          sh '''
+            FIRST="${IMAGE_REPO%%/*}"
+            case "$FIRST" in *.*|*:*|localhost) docker logout "$FIRST" ;; *) docker logout ;; esac > /dev/null 2>&1 || true
+          '''
+        }
+      }
+    }
+
+    stage('Deploy') {
+      steps {
+        // One deploy at a time (Lockable Resources plugin). The app must run as exactly one instance.
+        lock(resource: 'cluvex-production') {
+          withCredentials([
+            sshUserPrivateKey(credentialsId: 'cluvex-prod-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER'),
+            file(credentialsId: 'cluvex-prod-known-hosts', variable: 'KNOWN_HOSTS')
+          ]) {
+            sh '''
+              set -eu
+              : "${CLUVEX_PROD_HOST:?set the CLUVEX_PROD_HOST Jenkins env var (see deploy/jenkins-cd.md)}"
+              APP_DIR="${CLUVEX_PROD_DIR:-/opt/cluvex}"
+
+              # known_hosts without Windows line endings: a file saved on Windows (CRLF) matches no host.
+              KH="$(mktemp)"
+              trap 'rm -f "$KH"' EXIT
+              tr -d '\\r' < "$KNOWN_HOSTS" > "$KH"
+              if ! ssh-keygen -F "$CLUVEX_PROD_HOST" -f "$KH" > /dev/null; then
+                echo "The cluvex-prod-known-hosts file has no key for '$CLUVEX_PROD_HOST' (the CLUVEX_PROD_HOST value)." >&2
+                echo "Its entries (host keys are public):" >&2
+                ssh-keygen -l -f "$KH" >&2 || echo "  (none readable: the file is empty or not in known_hosts format)" >&2
+                echo "Fix: on the Jenkins server run  ssh-keyscan -t ed25519 $CLUVEX_PROD_HOST > cluvex_known_hosts  and upload that file to the credential." >&2
+                exit 1
+              fi
+
+              # Functions, not a string: the key and known_hosts paths live under the job's @tmp folder (may contain spaces).
+              rssh() { ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KH" -o StrictHostKeyChecking=yes "$@"; }
+              rscp() { scp -i "$SSH_KEY" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KH" -o StrictHostKeyChecking=yes "$@"; }
+
+              # Ship the compose file, then run the deploy script on the server.
+              rscp deploy/docker/docker-compose.prod.yml "$SSH_USER@$CLUVEX_PROD_HOST:$APP_DIR/docker-compose.yml"
+              rssh "$SSH_USER@$CLUVEX_PROD_HOST" "CLUVEX_APP_DIR='$APP_DIR' bash -s -- '$IMAGE_REF'" < deploy/docker/remote-deploy.sh
+            '''
+          }
+        }
+      }
+    }
+  }
+
+  post {
+    success { echo "Deployed ${env.IMAGE_REF} to ${env.CLUVEX_PROD_HOST}" }
+    failure { echo "Deploy failed. If the new container was started and was unhealthy, remote-deploy.sh already rolled back to the previous image; check the log above." }
+    always  { cleanWs(deleteDirs: true, notFailBuild: true) }
+  }
+}

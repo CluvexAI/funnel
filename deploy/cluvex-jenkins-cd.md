@@ -1,21 +1,32 @@
-# Jenkins CD: Docker image on a VPS
+# Jenkins CI and CD: Docker image on a VPS
 
-What the `Jenkinsfile` does on **`main`**, after the CI stages pass:
+Two Jenkins jobs, kept apart on purpose:
+
+**CI Pipeline** (`Jenkinsfile`): continuous integration only. It never deploys and never waits for anyone.
 
 ```
-npm ci → type check · lint · unit tests → docker build → push <repo>:<sha> and <repo>:main
-       → "Deploy <image> to production?" (manual approval, no executor held while waiting)
-       → scp docker-compose.prod.yml + run remote-deploy.sh over SSH
-       → pull → snapshot data/ → replace the one container → health check → rollback if unhealthy
+every branch / PR : npm ci → type check · lint · unit tests → npm run build
+main              : npm ci → type check · lint · unit tests → build image (npm run build inside Docker)
+                    → push <repo>:<12-char sha> and <repo>:main
 ```
 
-Every other branch and PR runs CI only (with a plain `npm run build` instead of the image).
+On `main` the plain **Build** stage shows as skipped: **Build image** runs the same production build inside
+Docker, so building twice would only double the time.
+
+**CD Pipeline** (`deploy/Jenkinsfile.cd`): run by hand when you want to release. Starting it is the approval.
+
+```
+IMAGE_TAG (empty = newest commit on main) → check the image is on Docker Hub
+  → scp docker-compose.prod.yml + run remote-deploy.sh over SSH
+  → pull → snapshot data/ → replace the one container → health check → rollback if unhealthy
+```
 
 Files:
 
 | File | Role |
 |---|---|
-| `Jenkinsfile` | Pipeline (CI everywhere, CD on `main`) |
+| `Jenkinsfile` | CI Pipeline: checks, build, and on `main` the image push |
+| `deploy/Jenkinsfile.cd` | CD Pipeline: deploys an image the CI Pipeline pushed |
 | `Dockerfile`, `.dockerignore` | Production image: `next start` on port 3000, data on `/app/.data` and `/app/uploads` |
 | `deploy/docker/docker-compose.prod.yml` | Copied to the server on every deploy as `/opt/cluvex/docker-compose.yml` |
 | `deploy/docker/remote-deploy.sh` | Runs on the server: deploy, health check, automatic rollback, `--rollback` |
@@ -72,14 +83,23 @@ sudo chown -R 1000:1000 /opt/cluvex/data /opt/cluvex/uploads
 ## 3. One-time Jenkins setup
 
 **Plugins:** Pipeline, Git, Multibranch Pipeline (or GitHub Branch Source), Docker Pipeline, Credentials
-Binding, SSH Credentials, **Lockable Resources**, **Pipeline: Milestone Step**, JUnit, Timestamper,
-AnsiColor, Workspace Cleanup, HTML Publisher.
+Binding, SSH Credentials, **Lockable Resources**, JUnit, Timestamper, AnsiColor, Workspace Cleanup.
 
 **Agents:** any node (the pipeline uses `agent any`), Linux, Docker Engine with BuildKit (Docker 23+), at least 4 vCPU / 8 GB RAM /
 30 GB disk. The image build runs on the agent's own Docker; the CI stages run inside `node:22-bookworm`.
 
-**Job:** Multibranch Pipeline on `https://github.com/CluvexAI/funnel.git`, script path `Jenkinsfile`,
-**with no submodule checkout** (`google-maps-scraper-kit` has no `.gitmodules` entry).
+**Jobs** (both on `https://github.com/CluvexAI/funnel.git`, **with no submodule checkout**:
+`google-maps-scraper-kit` has no `.gitmodules` entry):
+
+| Job | Type | Script path | Branch |
+|---|---|---|---|
+| CI Pipeline | Pipeline (or Multibranch Pipeline) | `Jenkinsfile` | `*/main` (and other branches if you like) |
+| CD Pipeline | Pipeline | `deploy/Jenkinsfile.cd` | `*/main` |
+
+For the CD Pipeline: **New Item → Pipeline**, name `CD Pipeline`, **Pipeline script from SCM**, Git, the same
+repository URL and credentials as the CI Pipeline, branch `*/main`, script path `deploy/Jenkinsfile.cd`. Leave
+build triggers off: it runs only when you start it. Only the `docker`, `cluvex-prod-ssh` and
+`cluvex-prod-known-hosts` credentials are used by it.
 
 **Credentials** (Manage Jenkins → Credentials):
 
@@ -99,15 +119,15 @@ AnsiColor, Workspace Cleanup, HTML Publisher.
 | `CLUVEX_IMAGE_REPO` | `<docker-hub-user>/cluvex-funnel` (default, from the `docker` credential) | no |
 | `CLUVEX_PUBLIC_ORIGIN` | `https://cluvex.in` (default), baked into the browser bundle | no |
 | `CLUVEX_PROD_DIR` | `/opt/cluvex` (default) | no |
-| `CLUVEX_DEPLOYERS` | `cluvex-deployers` (default): the Jenkins user(s)/group(s) allowed to approve | no |
 
 ---
 
 ## 4. Daily use
 
-- **Deploy:** merge to `main`. When CI and the image push pass, the build waits at **Approve deploy**.
-  Click **Deploy**. If a newer `main` build reaches the approval step, older ones still waiting are
-  cancelled (milestones). A build already deploying is never interrupted (lock).
+- **Release:** merge to `main` and wait for the CI Pipeline to pass **Push image** (its build description
+  shows the tag, e.g. `IMAGE_TAG=438668025123`). Then open **CD Pipeline → Build with Parameters**: leave
+  `IMAGE_TAG` empty for the newest `main` commit, or type a tag. The job stops with a clear message if that
+  image isn't on Docker Hub yet. Only one deploy runs at a time (lock).
 - **Rollback (automatic):** if `/login` isn't healthy within 5 minutes, `remote-deploy.sh` starts the
   previous image again and the build fails.
 - **Rollback (manual):** back to the image before the current one:

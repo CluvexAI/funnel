@@ -1,8 +1,9 @@
-// Jenkinsfile: CI + CD for Cluvex Funnel (Next.js 16 / React 19).
+// Jenkinsfile: CI for Cluvex Funnel (Next.js 16 / React 19). Continuous integration only: it never deploys.
 //
-//   every branch / PR : npm ci → type check · lint · unit tests → production build
-//   main              : … → Docker image → push → manual approval → deploy to the VPS (docker compose) → health check
+//   every branch / PR : npm ci → type check · lint · unit tests → production build (npm run build)
+//   main              : npm ci → type check · lint · unit tests → build image (the production build, inside Docker) → push
 //
+// Deploying is a separate job: deploy/Jenkinsfile.cd ("CD Pipeline"), run by hand with the image tag this job pushed.
 // Setup (credentials, Jenkins env vars, server): deploy/jenkins-cd.md
 
 pipeline {
@@ -20,7 +21,7 @@ pipeline {
   }
 
   stages {
-    stage('CI and image') {
+    stage('CI') {
       agent any   // any node with Docker, git and ssh installed
       options { timeout(time: 75, unit: 'MINUTES') }
       environment {
@@ -86,7 +87,8 @@ pipeline {
           post { always { junit allowEmptyResults: false, testResults: 'reports/vitest-junit.xml' } }
         }
 
-        // Branches and PRs: plain production build with CI-only values. On main the image build below is the build.
+        // Branches and PRs: plain production build with CI-only values. On main this stage is skipped on purpose:
+        // "Build image" below runs the same `npm run build` inside Docker, and building twice would only double the time.
         stage('Build') {
           when { beforeAgent true; expression { env.ON_MAIN != 'true' } }
           agent { docker { image 'node:22-bookworm'; reuseNode true } }
@@ -119,7 +121,7 @@ pipeline {
           }
         }
 
-        stage('Docker image') {
+        stage('Build image') {
           when { expression { env.ON_MAIN == 'true' } }
           steps {
             withCredentials([file(credentialsId: 'cluvex-prod-build-env', variable: 'BUILD_ENV_FILE')]) {
@@ -154,9 +156,8 @@ pipeline {
                 docker push "$IMAGE_REPO:main"
               '''
             }
-            // The deploy runs in a later stage (maybe on another agent): carry the same commit's deploy files over.
-            stash name: 'deploy-files', includes: 'deploy/docker/**'
-            script { currentBuild.description = "image ${env.IMAGE_REF}" }
+            // The CD Pipeline job deploys this tag: deploy/Jenkinsfile.cd, parameter IMAGE_TAG = ${GIT_SHA}.
+            script { currentBuild.description = "image ${env.IMAGE_REF} (deploy: CD Pipeline, IMAGE_TAG=${env.GIT_SHA})" }
           }
           post {
             always {
@@ -173,68 +174,6 @@ pipeline {
           sh 'rm -f .env.production.local || true'
           cleanWs(deleteDirs: true, notFailBuild: true, patterns: [[pattern: '.data/**', type: 'INCLUDE'], [pattern: '.env*.local', type: 'INCLUDE']])
         }
-      }
-    }
-
-    // No agent while waiting: an open approval doesn't hold an executor.
-    stage('Approve deploy') {
-      when { expression { env.ON_MAIN == 'true' } }
-      steps {
-        // A newer main build that reaches this point cancels older ones still waiting for approval.
-        milestone(ordinal: 10, label: 'awaiting approval')
-        script {
-          timeout(time: 1, unit: 'DAYS') {
-            input message: "Deploy ${env.IMAGE_REF} to production?", ok: 'Deploy', submitter: (env.CLUVEX_DEPLOYERS ?: 'cluvex-deployers')
-          }
-        }
-        // Once approved, older builds can no longer deploy over this one.
-        milestone(ordinal: 20, label: 'approved')
-      }
-    }
-
-    stage('Deploy') {
-      when { beforeAgent true; expression { env.ON_MAIN == 'true' } }
-      agent any   // any node with Docker, git and ssh installed
-      options { timeout(time: 20, unit: 'MINUTES') }
-      steps {
-        unstash 'deploy-files'
-        // One deploy at a time (needs the Lockable Resources plugin). The app must run as exactly one instance.
-        lock(resource: 'cluvex-production') {
-          withCredentials([
-            sshUserPrivateKey(credentialsId: 'cluvex-prod-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER'),
-            file(credentialsId: 'cluvex-prod-known-hosts', variable: 'KNOWN_HOSTS')
-          ]) {
-            sh '''
-              set -eu
-              : "${CLUVEX_PROD_HOST:?set the CLUVEX_PROD_HOST Jenkins env var (see deploy/jenkins-cd.md)}"
-              APP_DIR="${CLUVEX_PROD_DIR:-/opt/cluvex}"
-
-              # known_hosts without Windows line endings: a file saved on Windows (CRLF) matches no host.
-              KH="$(mktemp)"
-              trap 'rm -f "$KH"' EXIT
-              tr -d '\\r' < "$KNOWN_HOSTS" > "$KH"
-              if ! ssh-keygen -F "$CLUVEX_PROD_HOST" -f "$KH" > /dev/null; then
-                echo "The cluvex-prod-known-hosts file has no key for '$CLUVEX_PROD_HOST' (the CLUVEX_PROD_HOST value)." >&2
-                echo "Its entries (host keys are public):" >&2
-                ssh-keygen -l -f "$KH" >&2 || echo "  (none readable: the file is empty or not in known_hosts format)" >&2
-                echo "Fix: on the Jenkins server run  ssh-keyscan -t ed25519 $CLUVEX_PROD_HOST > cluvex_known_hosts  and upload that file to the credential." >&2
-                exit 1
-              fi
-
-              # Functions, not a string: the key and known_hosts paths live under "CI Pipeline@tmp" (a space).
-              rssh() { ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KH" -o StrictHostKeyChecking=yes "$@"; }
-              rscp() { scp -i "$SSH_KEY" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KH" -o StrictHostKeyChecking=yes "$@"; }
-
-              # Ship this commit's compose file, then run the deploy script on the server.
-              rscp deploy/docker/docker-compose.prod.yml "$SSH_USER@$CLUVEX_PROD_HOST:$APP_DIR/docker-compose.yml"
-              rssh "$SSH_USER@$CLUVEX_PROD_HOST" "CLUVEX_APP_DIR='$APP_DIR' bash -s -- '$IMAGE_REF'" < deploy/docker/remote-deploy.sh
-            '''
-          }
-        }
-      }
-      post {
-        success { echo "Deployed ${env.IMAGE_REF} to ${env.CLUVEX_PROD_HOST}" }
-        failure { echo "Deploy failed. remote-deploy.sh rolls back to the previous image when the health check fails; check the log above." }
       }
     }
   }
