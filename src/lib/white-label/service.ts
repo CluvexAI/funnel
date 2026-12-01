@@ -6,7 +6,10 @@ import { appBaseUrl, escapeHtml, sendAccountEmail } from "@/lib/auth/mail";
 import { createUser, revokeUserSessions } from "@/lib/auth/service";
 import { EMAIL_RE, findUserByEmail, getAuthDb, mutateAuthDb, normalizeEmail } from "@/lib/auth/store";
 import { cleanPhone, validPhone } from "@/lib/ai-audit/contact";
-import { resolveAccess, updateRecord } from "@/lib/admin/access";
+import { TOOL_KEYS, listRecords, resolveAccess, updateRecord } from "@/lib/admin/access";
+import { DEFAULT_ACCENT } from "@/lib/theme/schemes";
+import { clientSchemeById } from "@/lib/theme/client-picker";
+import { themeCss } from "@/lib/theme/engine";
 import { recordAudit } from "@/lib/admin/audit";
 import { balanceOf, charge } from "@/lib/credits/store";
 import { safeHex } from "@/lib/dashboard-colour";
@@ -28,7 +31,7 @@ const httpsOrPath = (v: unknown, max: number): string => { const s = text(v, max
 export function defaultBrand(ws: string, name: string): WlBrand {
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 20) || "partner";
   const suffix = ws.replace(/[^a-z0-9]/gi, "").toLowerCase().slice(-4) || "x1";
-  return { slug: `${base}-${suffix}`.slice(0, 30), name, logoUrl: "", accent: "", tagline: "", bullets: [], whatsapp: "", phone: "", email: "", website: "" };
+  return { slug: `${base}-${suffix}`.slice(0, 30), name, logoUrl: "", accent: "", tagline: "", bullets: [], whatsapp: "", phone: "", email: "", website: "", address: "" };
 }
 
 /** The reseller's brand. The first time it is asked for, the default is saved, so the login link a reseller copies always opens their page. */
@@ -64,6 +67,7 @@ export function saveBrand(ws: string, resellerName: string, input: Record<string
     accent: accentIn ? safeHex(accentIn) : "",
     tagline: input.tagline === undefined ? cur.tagline : text(input.tagline, 140),
     bullets: Array.isArray(input.bullets) ? input.bullets.map((b) => text(b, 80)).filter(Boolean).slice(0, 3) : cur.bullets,
+    address: input.address === undefined ? cur.address : text(input.address, 200),
     whatsapp: input.whatsapp === undefined ? cur.whatsapp : cleanPhone(input.whatsapp),
     phone: input.phone === undefined ? cur.phone : cleanPhone(input.phone),
     email: input.email === undefined ? cur.email : (EMAIL_RE.test(text(input.email, 120)) ? normalizeEmail(text(input.email, 120)) : ""),
@@ -88,9 +92,12 @@ export interface ClientView extends Omit<WlClient, "userId" | "workspaceId"> {
   signedIn: boolean;
 }
 
-/** The access end the account really stops at: the end of the trial or paid year plus the grace days, or the reseller's own date, whichever is first. */
+/**
+ * The access end the account really stops at: the end of the paid year plus the grace days, or the end of the free trial (30 days, with NO grace and
+ * nothing a reseller can set to make it longer), or the reseller's own earlier date, whichever is first.
+ */
 export function effectiveEnd(c: Pick<WlClient, "state" | "trialEndsAt" | "termEnd" | "accessExpiresAt">): number {
-  const billing = (c.state === "paid" && c.termEnd ? c.termEnd : c.trialEndsAt) + WL.GRACE_DAYS * WL.DAY;
+  const billing = c.state === "paid" && c.termEnd ? c.termEnd + WL.GRACE_DAYS * WL.DAY : c.trialEndsAt;
   return c.accessExpiresAt ? Math.min(billing, c.accessExpiresAt) : billing;
 }
 
@@ -112,6 +119,23 @@ function viewOf(c: WlClient, payments: WlPayment[], now: number): ClientView {
   return { ...rest, ...s, received: payments.filter((p) => p.clientId === c.id).reduce((n, p) => n + p.amount, 0), signedIn: !!c.firstSignedInAt };
 }
 
+/** The dashboard inside colour a reseller picked for a client: "" (the platform's own look) or the id of one of the colour schemes. */
+function cleanInternal(v: unknown): { ok: true; id: string } | Fail {
+  const id = text(v, 40);
+  if (!id) return { ok: true, id: "" };
+  return clientSchemeById(id) ? { ok: true, id } : fail(400, "internal", "Pick one of the dashboard colours.");
+}
+
+/** The CSS that gives a client's dashboard its inside colours, with the client's own accent (or its provider's) on top. "" when none was picked. */
+export function themeCssFor(c: Pick<WlClient, "internal" | "accent">, brandAccent: string, scheme = clientSchemeById(c.internal)): string {
+  if (!scheme) return "";
+  const accent = safeHex(c.accent) || safeHex(brandAccent) || DEFAULT_ACCENT;
+  return themeCss({ mode: "fixed", scheme, dark: scheme, light: scheme, accent, aurora: "off" }).css;
+}
+
+/** Every tool switch for this client: the ones its tools open are on, all the others are off (a switch nobody wrote down is never left to the plan's default). */
+const switchesFor = (c: WlClient): Record<string, boolean> => ({ ...Object.fromEntries(TOOL_KEYS.map((k) => [k, false])), ...accessFor(c.tools) });
+
 /** Writes the client's state onto its sign-in account and its tool switches, so the proxy and every route enforce it. */
 export function syncClient(c: WlClient, now = Date.now()): void {
   const end = effectiveEnd(c);
@@ -127,14 +151,14 @@ export function syncClient(c: WlClient, now = Date.now()): void {
     if (c.state === "paid") { u.paidUntil = end; u.trialEndsAt = null; } else { u.trialEndsAt = end; u.paidUntil = null; }
   });
   if (paused) revokeUserSessions(c.userId, now);
-  updateRecord(c.workspaceId, { preset: c.state === "paid" ? "active" : "trial", tools: accessFor(c.tools) }, c.state === "paid" ? "paid" : "trial", now);
+  updateRecord(c.workspaceId, { preset: c.state === "paid" ? "active" : "trial", tools: switchesFor(c) }, c.state === "paid" ? "paid" : "trial", now);
 }
 
 // ─── Create / edit ──────────────────────────────────────────────────────────
 
 export interface ClientInput {
   clientName?: unknown; businessName?: unknown; loginEmail?: unknown; phone?: unknown; city?: unknown; category?: unknown;
-  pricePerYear?: unknown; accent?: unknown; notes?: unknown; tools?: unknown; accessExpiresAt?: unknown; linkName?: unknown;
+  pricePerYear?: unknown; accent?: unknown; internal?: unknown; poweredBy?: unknown; notes?: unknown; tools?: unknown; accessExpiresAt?: unknown; linkName?: unknown;
 }
 
 function cleanTools(v: unknown): { ok: true; tools: string[] } | Fail {
@@ -168,6 +192,8 @@ function linkNameFor(ws: string, wanted: unknown, businessName: string, selfId =
   return fail(500, "link", "Could not make a link name. Try again.");
 }
 
+const TRIAL_LONGER = `A free trial lasts ${WL.TRIAL_DAYS} days and can't be made longer. Pick a date within ${WL.TRIAL_DAYS} days, or leave it empty.`;
+
 const dateOrNull = (v: unknown, now: number): number | null | "bad" => {
   if (v === null || v === "" || v === undefined) return null;
   const t = typeof v === "number" ? v : Date.parse(String(v));
@@ -188,9 +214,12 @@ export async function createClient(ws: string, resellerName: string, resellerEma
   if (!category || !(CATEGORIES as readonly string[]).includes(category)) return fail(400, "category", "Pick a business category.");
   const accent = input.accent ? safeHex(input.accent) : "";
   if (input.accent && !accent) return fail(400, "accent", "Pick a colour like #EC4899.");
+  const internal = cleanInternal(input.internal);
+  if (!internal.ok) return internal;
   const price = input.pricePerYear === undefined || input.pricePerYear === null || input.pricePerYear === "" ? null : Number(input.pricePerYear);
   if (price !== null && (!Number.isFinite(price) || price < 0)) return fail(400, "price", "The price must be 0 or more.");
   const exp = dateOrNull(input.accessExpiresAt, now);
+  if (typeof exp === "number" && exp > now + WL.TRIAL_DAYS * WL.DAY) return fail(400, "expiry", TRIAL_LONGER); // a new client is on its free trial
   if (exp === "bad") return fail(400, "expiry", "The expiry date must be in the future.");
   const t = cleanTools(input.tools);
   if (!t.ok) return t;
@@ -207,7 +236,7 @@ export async function createClient(ws: string, resellerName: string, resellerEma
 
   const client: WlClient = {
     id, publicId: link.name, resellerWs: ws, workspaceId, userId: made.user.id, clientName, businessName, loginEmail: email, phone, city, category,
-    pricePerYear: price, accent, notes: text(input.notes, 1000), tools, state: "trial", trialEndsAt: now + WL.TRIAL_DAYS * WL.DAY, termStart: null, termEnd: null,
+    pricePerYear: price, accent, internal: internal.id, poweredBy: input.poweredBy === undefined ? true : input.poweredBy === true, notes: text(input.notes, 1000), tools, state: "trial", trialEndsAt: now + WL.TRIAL_DAYS * WL.DAY, termStart: null, termEnd: null,
     accessExpiresAt: exp, createdAt: now, firstSignedInAt: null, welcomeSentAt: null,
   };
   mutateWl((db) => { db.clients.push(client); });
@@ -251,11 +280,17 @@ export function updateClient(ws: string, actorEmail: string, id: string, input: 
   if (input.phone !== undefined) { next.phone = cleanPhone(input.phone); if (!validPhone(next.phone)) return fail(400, "phone", "Enter a valid phone number."); }
   if (input.city !== undefined) { next.city = text(input.city, 60); if (!next.city) return fail(400, "city", "Enter the city."); }
   if (input.category !== undefined) { next.category = text(input.category, 60); if (!(CATEGORIES as readonly string[]).includes(next.category)) return fail(400, "category", "Pick a business category."); }
+  if (input.poweredBy !== undefined) next.poweredBy = input.poweredBy === true;
+  if (input.internal !== undefined) { const i = cleanInternal(input.internal); if (!i.ok) return i; next.internal = i.id; }
   if (input.accent !== undefined) { next.accent = input.accent ? safeHex(input.accent) : ""; if (input.accent && !next.accent) return fail(400, "accent", "Pick a colour like #EC4899."); }
   if (input.pricePerYear !== undefined) { const p = input.pricePerYear === null || input.pricePerYear === "" ? null : Number(input.pricePerYear); if (p !== null && (!Number.isFinite(p) || p < 0)) return fail(400, "price", "The price must be 0 or more."); next.pricePerYear = p; }
   if (input.notes !== undefined) next.notes = text(input.notes, 1000);
   if (input.linkName !== undefined && String(input.linkName).trim().toLowerCase() !== c.publicId) { const l = linkNameFor(ws, input.linkName, next.businessName, c.id); if (!l.ok) return l; next.publicId = l.name; }
-  if (input.accessExpiresAt !== undefined) { const e = dateOrNull(input.accessExpiresAt, now); if (e === "bad") return fail(400, "expiry", "The expiry date must be in the future."); next.accessExpiresAt = e; }
+  if (input.accessExpiresAt !== undefined) { const e = dateOrNull(input.accessExpiresAt, now); if (e === "bad") return fail(400, "expiry", "The expiry date must be in the future.");
+    // A client that has never paid is on its free trial: its end date can't go past the 30 days (a paid year may be given any date).
+    if (typeof e === "number" && !(c.termEnd && c.termStart) && e > c.trialEndsAt) return fail(400, "expiry", TRIAL_LONGER);
+    next.accessExpiresAt = e;
+  }
   if (input.tools !== undefined) {
     const t = cleanTools(input.tools);
     if (!t.ok) return t;
@@ -372,11 +407,20 @@ export function clientBootstrap(userId: string, now = Date.now()) {
   const db = loadWl();
   const c = db.clients.find((x) => x.userId === userId && x.state !== "deleted");
   if (!c) return null;
+  // A client whose switches don't match what it was given (an older account, or one changed by hand) is put right the first time it opens its dashboard.
+  const saved = listRecords()[c.workspaceId]?.tools ?? {};
+  const want = switchesFor(c);
+  if (TOOL_KEYS.some((k) => saved[k] !== want[k])) syncClient(c, now);
   const brand = db.brands[c.resellerWs] ?? defaultBrand(c.resellerWs, "Your provider");
   const s = statusOf(c, now);
   return {
+    /** This client's own sign-in page, where it lands after signing out (never the provider's dashboard). */
+    loginPath: `/login/${brand.slug}/${c.publicId}`,
+    internal: c.internal ?? "", themeCss: themeCssFor(c, brand.accent),
     businessName: c.businessName, clientName: c.clientName, tools: c.tools, appKeys: appKeysOf(c.tools), hrefs: hrefsFor(c.tools), accent: c.accent || brand.accent,
-    frozen: s.status === "frozen" || s.status === "paused", brand: { name: brand.name, logoUrl: brand.logoUrl, whatsapp: brand.whatsapp, phone: brand.phone, email: brand.email, website: brand.website },
+    frozen: s.status === "frozen" || s.status === "paused", brand: { name: brand.name, logoUrl: brand.logoUrl, whatsapp: brand.whatsapp, phone: brand.phone, email: brand.email, website: brand.website, address: c.poweredBy === false ? "" : brand.address },
+    /** Show "Powered by" with the provider's name, address and contact details. The address is only sent when it is shown. */
+    poweredBy: c.poweredBy !== false,
     clientId: c.id,
   };
 }
@@ -394,5 +438,7 @@ export function loginMeta(slug: string, publicId = "") {
   const { brand } = hit;
   // A client's own link (?c=) opens the page in the client's business name. The id is a random hint; it shows the business and owner name only.
   const c = publicId ? loadWl().clients.find((x) => x.publicId === publicId && x.resellerWs === hit.ws && x.state !== "deleted" && x.state !== "archived") : undefined;
-  return { client: c ? { businessName: c.businessName, clientName: c.clientName, accent: c.accent } : null, slug: brand.slug, name: brand.name, logoUrl: brand.logoUrl, accent: brand.accent, tagline: brand.tagline, bullets: brand.bullets, whatsapp: brand.whatsapp, phone: brand.phone, email: brand.email, website: brand.website };
+  // On a client's link the provider's "Powered by" block is shown only when the provider switched it on for that client; the address is sent only then.
+  const poweredBy = c ? c.poweredBy !== false : true;
+  return { client: c ? { businessName: c.businessName, clientName: c.clientName, accent: c.accent } : null, slug: brand.slug, name: brand.name, logoUrl: brand.logoUrl, accent: brand.accent, tagline: brand.tagline, bullets: brand.bullets, whatsapp: brand.whatsapp, phone: brand.phone, email: brand.email, website: brand.website, address: poweredBy ? brand.address : "", poweredBy, themeCss: c ? themeCssFor(c, brand.accent) : "" };
 }

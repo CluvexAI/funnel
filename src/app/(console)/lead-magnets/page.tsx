@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useMe } from "@/components/auth/use-me";
 import { addMagnetRecord, deleteMagnet, readMagnetList, setMagnetSlug } from "@/components/funnel/storage";
 import { STARTERS, STARTER_TABS, type Starter, type StarterIcon, type StarterTab } from "@/components/builder/starters";
 
@@ -477,16 +478,20 @@ function PageCard({
 
 export default function LeadMagnetsPage() {
   const router = useRouter();
-  const [pages, setPages] = useState<LeadMagnet[]>(PAGES);
+  const me = useMe();
+  const [pages, setPages] = useState<LeadMagnet[]>([]);
 
-  // Created magnets persist in this browser and deleted ones stay deleted. Read after mount (server renders the defaults).
+  // Created magnets persist in this browser and deleted ones stay deleted. Read after mount (the server renders no list).
+  // The three starter examples (PAGES) belong to the platform's own demo; a white-label client's account starts with no pages at all,
+  // so nothing of its provider's work shows up in it. Nothing is shown until we know whose account this is.
   useEffect(() => {
+    if (me === undefined) return;
     const { created, deleted } = readMagnetList();
     const createdPages: LeadMagnet[] = created.map((m) => ({ ...m, views: 0, leads: 0, conversionRate: "0.0%" }));
     /* eslint-disable react-hooks/set-state-in-effect -- localStorage is an external system */
-    setPages([...createdPages, ...PAGES].filter((p) => !deleted.includes(p.id)));
+    setPages([...createdPages, ...(me?.clientOf ? [] : PAGES)].filter((p) => !deleted.includes(p.id)));
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, []);
+  }, [me]);
   const [quotaLimit, setQuotaLimit] = useState(5);
   const [showNewDialog, setShowNewDialog] = useState(false);
   const [showQuotaDialog, setShowQuotaDialog] = useState(false);

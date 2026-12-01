@@ -100,13 +100,13 @@ describe("Tool Library", () => {
     expect(r.ok).toBe(false);
   });
 
-  it("trial runs 30 days plus 7 grace days, then the account is frozen", async () => {
+  it("trial runs exactly 30 days, with no grace days, then the account is frozen", async () => {
     const a = await t.svc.createClient(WS, "Iconik", "r@x.in", base, null);
     if (!a.ok) throw new Error("create failed");
     const at = (days: number) => t.svc.listClients(WS, {}, Date.now() + days * 86_400_000)[0].status;
     expect(at(10)).toBe("trial");
-    expect(at(33)).toBe("trial");
-    expect(at(40)).toBe("frozen");
+    expect(at(29)).toBe("trial");
+    expect(at(31)).toBe("frozen");
   });
 
   it("the login page shows the brand and nothing about clients; slugs are unique", async () => {

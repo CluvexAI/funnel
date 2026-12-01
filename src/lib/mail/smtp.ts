@@ -57,7 +57,7 @@ export function transporterFor(cfg: SmtpConfig): Transporter {
   return transporter;
 }
 
-export interface SmtpMessage { to: string; subject: string; html?: string; text: string }
+export interface SmtpMessage { to: string; subject: string; html?: string; text: string; /** Where a reply goes (one address). */ replyTo?: string; /** Shown as the sender name instead of MAIL_FROM_NAME. The address stays the mailbox's own. */ fromName?: string }
 export type SmtpResult = { ok: true; id: string | null } | { ok: false; error: string };
 
 /** One header line only: a subject or name from user-editable text can never inject extra headers. */
@@ -68,7 +68,8 @@ export async function sendViaSmtp(msg: SmtpMessage, cfg: SmtpConfig | null = smt
   if (!cfg) return { ok: false, error: "SMTP is not configured." };
   try {
     const info = await (transport ?? transporterFor(cfg)).sendMail({
-      from: cfg.fromName ? { name: oneLine(cfg.fromName, 80), address: cfg.from } : cfg.from,
+      from: (msg.fromName || cfg.fromName) ? { name: oneLine(msg.fromName || cfg.fromName, 80), address: cfg.from } : cfg.from,
+      ...(msg.replyTo ? { replyTo: oneLine(msg.replyTo, 200) } : {}),
       to: msg.to,
       subject: oneLine(msg.subject, 200),
       text: msg.text,

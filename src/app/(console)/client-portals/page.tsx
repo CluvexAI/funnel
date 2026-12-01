@@ -3,6 +3,7 @@
 // Apps → Client Portals (plan §4.1, §5): the agency console — portal cards,
 // creation wizard, snapshot management, credits/billing and the audit trail.
 
+import Link from "next/link";
 import { BinPanel } from "@/components/client-portals/bin-panel";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "@/components/pipeline/ui";
@@ -47,12 +48,34 @@ export default function ClientPortalsPage() {
   return (
     <div>
       <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
-        <div>
-          <h1 className="page-title">Client Portals</h1>
-          <p className="page-subtitle">
-            Branded portals for your client businesses — customer shop, private owner dashboard, WhatsApp store and an
-            installable business app.
-          </p>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: "0.75rem", minWidth: 0 }}>
+          <Link
+            href="/apps"
+            aria-label="Back to Apps"
+            title="Back to Apps"
+            style={{
+              width: "34px",
+              height: "34px",
+              borderRadius: "50%",
+              background: "var(--bg-elevated)",
+              border: "1px solid var(--border)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "var(--text-primary)",
+              fontSize: "1rem",
+              flexShrink: 0,
+            }}
+          >
+            ←
+          </Link>
+          <div>
+            <h1 className="page-title">Client Portals</h1>
+            <p className="page-subtitle">
+              Branded portals for your client businesses — customer shop, private owner dashboard, WhatsApp store and an
+              installable business app.
+            </p>
+          </div>
         </div>
         <button type="button" id="new-client-portal" className="btn-primary" onClick={() => setWizardOpen(true)}>
           + New Client Portal

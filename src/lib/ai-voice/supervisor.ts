@@ -2,7 +2,7 @@
 // Mirrors lib/ai-video/supervisor.ts: detached processes, a lock file that survives server reloads, one start at a time.
 // DOGRAH_DIR points at the dograh-voice-agent folder (default: ../dograh-voice-agent). DOGRAH_AUTOSTART=0 turns auto-start off.
 
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import net from "node:net";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -81,6 +81,32 @@ function stop(pid: number): void {
   } catch { /* already gone */ }
 }
 
+export type Runner = (file: string, args: string[], opts: { cwd: string; timeout: number }) => Promise<{ ok: true } | { ok: false; error: string; timedOut: boolean }>;
+const run: Runner = (file, args, opts) => new Promise((resolve) => {
+  execFile(file, args, { ...opts, windowsHide: true }, (err, _out, stderr) => {
+    if (!err) return resolve({ ok: true });
+    const e = err as NodeJS.ErrnoException & { killed?: boolean };
+    const text = String(stderr || e.message || "").replace(/\u001b\[[0-9;]*m/g, "").trim();
+    resolve({ ok: false, timedOut: !!e.killed, error: text.split(/\r?\n/).slice(-3).join(" ").slice(0, 300) });
+  });
+});
+
+/**
+ * Starts the voice assistant's database, queue and storage (Dograh's docker-compose-local.yaml: postgres, redis, minio). They have no restart policy, so
+ * after Docker Desktop was closed and opened again they are stopped, and the API cannot start without them. `up -d` is safe to repeat: containers that
+ * are already running are left alone. Does nothing (and succeeds) when the compose file isn't there.
+ */
+export async function startInfra(env: NodeJS.ProcessEnv = process.env, exec: Runner = run): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const dir = dograhDir(env);
+  const file = path.join(/*turbopackIgnore: true*/ dir, "docker-compose-local.yaml");
+  if (!existsSync(/*turbopackIgnore: true*/ file)) return { ok: true };
+  const r = await exec("docker", ["compose", "-f", file, "up", "-d", "postgres", "redis", "minio"], { cwd: dir, timeout: 180_000 });
+  if (r.ok) return { ok: true };
+  return { ok: false, reason: r.timedOut
+    ? "Docker is still getting the voice assistant's database, queue and storage ready (the first time downloads them). Wait a minute, then press Retry."
+    : `The voice assistant's database, queue and storage could not be started in Docker${r.error ? `: ${r.error}` : "."}` };
+}
+
 function launch(status: DograhStatus, env: NodeJS.ProcessEnv): { ok: true } | { ok: false; reason: string } {
   const dir = dograhDir(env);
   if (!existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ dir, "ui", "package.json"))) {
@@ -135,6 +161,10 @@ export async function ensureDograh(env: NodeJS.ProcessEnv = process.env, opts: {
   }
   if (!status.apiUp && env.DOGRAH_DOCKER_CHECK !== "0" && !(await dockerUp())) {
     return fail("Docker is not running. The voice assistant's database, queue and storage run in Docker. Open Docker Desktop, wait until it says it is running, then press Retry.");
+  }
+  if (!status.apiUp && env.DOGRAH_DOCKER_CHECK !== "0") {
+    const infra = await startInfra(env);
+    if (!infra.ok) return fail(infra.reason);
   }
   if (opts.retry && lock && alive(lock.pid)) stop(lock.pid);
   const r = launch(status, env);

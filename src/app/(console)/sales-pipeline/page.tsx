@@ -65,7 +65,7 @@ export default function SalesPipelinePage() {
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", paddingBottom: "1rem", marginBottom: "1.1rem", borderBottom: "1px solid var(--border)" }} className="animate-fade-up">
-        <Link href="/" className="btn-secondary" style={{ fontSize: "0.8rem", textDecoration: "none", borderRadius: 12 }}>← Back</Link>
+        <Link href="/apps" className="btn-secondary" style={{ fontSize: "0.8rem", textDecoration: "none", borderRadius: 12 }}>← Back</Link>
         <span aria-hidden="true" style={tile("color-mix(in srgb, var(--amber-500) 18%, transparent)", "1px solid color-mix(in srgb, var(--amber-500) 35%, transparent)")}>📞</span>
         <div>
           <div style={{ fontWeight: 800, fontSize: "0.95rem" }}>Sales Pipeline</div>

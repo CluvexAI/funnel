@@ -66,9 +66,31 @@ export default function LeadFinderPage() {
 
   return (
     <>
-      <div className="animate-fade-up" style={{ marginBottom: "1.5rem" }}>
-        <h1 className="page-title">Lead Finder</h1>
-        <p className="page-subtitle">Find local businesses that need your services. Businesses with no website or few reviews rank first.</p>
+      <div className="animate-fade-up" style={{ marginBottom: "1.5rem", display: "flex", alignItems: "flex-start", gap: "0.75rem" }}>
+        <Link
+          href="/apps"
+          aria-label="Back to Apps"
+          title="Back to Apps"
+          style={{
+            width: "34px",
+            height: "34px",
+            borderRadius: "50%",
+            background: "var(--bg-elevated)",
+            border: "1px solid var(--border)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: "var(--text-primary)",
+            fontSize: "1rem",
+            flexShrink: 0,
+          }}
+        >
+          ←
+        </Link>
+        <div>
+          <h1 className="page-title">Lead Finder</h1>
+          <p className="page-subtitle">Find local businesses that need your services. Businesses with no website or few reviews rank first.</p>
+        </div>
       </div>
 
       <LeadSearchForm search={search} />

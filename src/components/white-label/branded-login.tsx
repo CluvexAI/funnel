@@ -1,11 +1,12 @@
 "use client";
 
+import { THEME_KEY } from "@/components/theme/boot";
 import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { mixHex, safeHex } from "@/lib/theme/engine";
 import { purgeBrowserData, setOwner } from "@/lib/browser-reset";
 
-interface Meta { client: { businessName: string; clientName: string; accent: string } | null; slug: string; name: string; logoUrl: string; accent: string; tagline: string; bullets: string[]; whatsapp: string; phone: string; email: string; website: string }
+interface Meta { client: { businessName: string; clientName: string; accent: string } | null; slug: string; name: string; logoUrl: string; accent: string; tagline: string; bullets: string[]; whatsapp: string; phone: string; email: string; website: string; address?: string; poweredBy?: boolean; themeCss?: string }
 
 const digits = (v: string) => v.replace(/[^\d]/g, "");
 const DEFAULT_ACCENT = "#DC2626";
@@ -31,6 +32,7 @@ const ICONS = {
   globe: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M2 12h20 M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z",
   lock: "M5 11h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z M8 11V7a4 4 0 0 1 8 0v4",
   shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
+  pin: "M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z M12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
 };
 
 /** A reseller's landing page for their white-label clients: their name and colour, what the client gets, and the sign-in. */
@@ -79,6 +81,8 @@ export function BrandedLogin({ slug, clientHint = "" }: { slug: string; clientHi
     // A new client starts clean: nothing another account left in this browser comes along.
     purgeBrowserData();
     if (j.user?.id) setOwner(j.user.id);
+    // Keep this client's dashboard colours so its dashboard is drawn in them from the very first paint (not the default look first).
+    if (meta?.client && meta.themeCss) { try { localStorage.setItem(THEME_KEY, meta.themeCss); } catch { /* storage blocked: it is applied a moment after load instead */ } }
     window.location.replace("/apps");
   };
 
@@ -93,6 +97,17 @@ export function BrandedLogin({ slug, clientHint = "" }: { slug: string; clientHi
     meta.website ? { label: "Website", href: meta.website, d: ICONS.globe } : null,
   ].filter((c): c is { label: string; href: string; d: string } => !!c);
   const bullets = meta.bullets.length ? meta.bullets : DEFAULT_BULLETS;
+  // "Powered by": the provider's name, address and contact details, laid out as one panel under the sign-in. On a client's own link it follows the provider's
+  // switch for that client; on the provider's general link it is their own "Contact us" panel.
+  const site = /^https:\/\//i.test(meta.website) ? meta.website : "";
+  const details: { label: string; text: string; href?: string; d: string }[] = [
+    meta.address ? { label: "Address", text: meta.address, d: ICONS.pin } : null,
+    meta.phone ? { label: "Phone", text: meta.phone, href: `tel:${meta.phone.replace(/[^\d+]/g, "")}`, d: ICONS.phone } : null,
+    wa ? { label: "WhatsApp", text: meta.whatsapp, href: `https://wa.me/${wa}`, d: ICONS.chat } : null,
+    meta.email ? { label: "Email", text: meta.email, href: `mailto:${meta.email}`, d: ICONS.mail } : null,
+    site ? { label: "Website", text: site.replace(/^https:\/\//i, ""), href: site, d: ICONS.globe } : null,
+  ].filter((x): x is { label: string; text: string; href?: string; d: string } => !!x);
+  const showPowered = meta.poweredBy !== false;
   // The brand name with its tail in the accent colour, like the reference landing page.
   const cut = Math.max(2, Math.ceil(who.length / 2));
   const ring = `color-mix(in srgb, ${accent} 35%, transparent)`;
@@ -144,9 +159,34 @@ export function BrandedLogin({ slug, clientHint = "" }: { slug: string; clientHi
           </form>
         </section>
 
-        <footer style={{ marginTop: "3rem", paddingTop: "1.2rem", borderTop: "1px solid rgba(255,255,255,0.08)", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", color: "#71717A", fontSize: "0.78rem" }}>
+        {showPowered ? (
+          <section aria-label={meta.client ? "Powered by" : "Contact us"} style={{ marginTop: "3rem", border: `1px solid ${ring}`, borderRadius: 18, padding: "1.3rem 1.5rem", background: "rgba(14,14,18,0.6)" }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
+              <span style={{ fontSize: "0.65rem", fontWeight: 700, letterSpacing: "0.14em", color: "#71717A" }}>{meta.client ? "POWERED BY" : "CONTACT US"}</span>
+              {meta.client ? <strong style={{ fontSize: "1.15rem" }}>{meta.name}</strong> : null}
+            </div>
+            <p style={{ margin: "0.35rem 0 1rem", color: "#A1A1AA", fontSize: "0.85rem" }}>{details.length ? "For more assistance, get in touch:" : "Contact details will be shown here."}</p>
+            {details.length ? (
+              <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "0.9rem 1.5rem" }}>
+                {details.map((x) => (
+                  <li key={x.label} style={{ display: "flex", gap: 12, alignItems: "flex-start", minWidth: 0 }}>
+                    <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 10, flexShrink: 0, display: "grid", placeItems: "center", color: mixHex(accent, "#FFFFFF", 0.3), background: `color-mix(in srgb, ${accent} 16%, transparent)` }}>
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={x.d} /></svg>
+                    </span>
+                    <span style={{ minWidth: 0 }}>
+                      <span style={{ display: "block", fontSize: "0.68rem", color: "#71717A", letterSpacing: "0.04em" }}>{x.label}</span>
+                      {x.href ? <a href={x.href} target={x.href.startsWith("http") ? "_blank" : undefined} rel="noopener noreferrer" style={{ color: "#F4F4F8", textDecoration: "none", fontSize: "0.9rem", overflowWrap: "anywhere" }}>{x.text}</a> : <span style={{ fontSize: "0.9rem", lineHeight: 1.45, overflowWrap: "anywhere" }}>{x.text}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+        ) : null}
+
+        <footer style={{ marginTop: "2rem", paddingTop: "1.2rem", borderTop: "1px solid rgba(255,255,255,0.08)", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", color: "#71717A", fontSize: "0.78rem" }}>
           <span>© {new Date().getFullYear()} {who}</span>
-          <span>Need help? Use the contact icons above.</span>
+          {showPowered && meta.client ? <span>Powered by {meta.name}</span> : null}
         </footer>
       </div>
     </main>

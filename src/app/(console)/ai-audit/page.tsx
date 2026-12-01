@@ -56,9 +56,31 @@ function AuditForm() {
 
   return (
     <>
-      <div className="animate-fade-up" style={{ marginBottom: "1.5rem" }}>
-        <h1 className="page-title">AI Audit</h1>
-        <p className="page-subtitle">Check a prospect's website and Google listing, then get a report and an opening message you can send.</p>
+      <div className="animate-fade-up" style={{ marginBottom: "1.5rem", display: "flex", alignItems: "flex-start", gap: "0.75rem" }}>
+        <Link
+          href="/apps"
+          aria-label="Back to Apps"
+          title="Back to Apps"
+          style={{
+            width: "34px",
+            height: "34px",
+            borderRadius: "50%",
+            background: "var(--bg-elevated)",
+            border: "1px solid var(--border)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: "var(--text-primary)",
+            fontSize: "1rem",
+            flexShrink: 0,
+          }}
+        >
+          ←
+        </Link>
+        <div>
+          <h1 className="page-title">AI Audit</h1>
+          <p className="page-subtitle">Check a prospect's website and Google listing, then get a report and an opening message you can send.</p>
+        </div>
       </div>
 
       <LeadSearchForm search={search} />

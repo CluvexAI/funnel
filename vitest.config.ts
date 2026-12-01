@@ -1,7 +1,10 @@
+import os from "node:os";
 import path from "node:path";
 import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // Test caches go outside the project: files written inside it while `next dev` runs make the dev server rebuild and reload the open pages.
+  cacheDir: path.join(os.tmpdir(), "cluvex-vitest-cache"),
   resolve: {
     alias: [
       // Match tsconfig's "@/…" path prefix so tests can import app modules.

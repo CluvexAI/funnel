@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { signOut } from "@/components/auth/account-menu";
 
 interface Me { brand: { name: string; whatsapp: string; phone: string; email: string; website: string }; frozen: boolean }
 const digits = (v: string) => v.replace(/[^\d]/g, "");
@@ -26,7 +27,7 @@ export function AccountPaused() {
         {b ? (
           <p style={{ color: "#D4D4D8" }}>Contact {b.name}: {[wa ? <a key="w" href={`https://wa.me/${wa}`} style={link}>WhatsApp</a> : null, b.phone ? <a key="p" href={`tel:${b.phone.replace(/[^\d+]/g, "")}`} style={link}>Call</a> : null, b.email ? <a key="e" href={`mailto:${b.email}`} style={link}>Email</a> : null].filter(Boolean).reduce<React.ReactNode[]>((acc, x, i) => (i ? [...acc, " · ", x] : [x]), [])}</p>
         ) : null}
-        <button type="button" onClick={() => { void fetch("/api/auth/logout", { method: "POST" }).finally(() => window.location.replace("/")); }} style={{ marginTop: 8, background: "none", border: "1px solid #26262E", color: "#A1A1AA", borderRadius: 8, padding: "0.5rem 1rem", cursor: "pointer" }}>Sign out</button>
+        <button type="button" onClick={() => { void signOut("reseller"); }} style={{ marginTop: 8, background: "none", border: "1px solid #26262E", color: "#A1A1AA", borderRadius: 8, padding: "0.5rem 1rem", cursor: "pointer" }}>Sign out</button>
       </div>
     </main>
   );

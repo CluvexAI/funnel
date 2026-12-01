@@ -187,6 +187,18 @@ export function BuyCreditsModal({ info, startCustom = false, onClose }: { info: 
 }
 
 /** The two buttons on the dashboard card; renders nothing for the agency account, which is not metered. */
+/** One "Top Up" button (the same dialog as BuyCreditsButtons), for a screen that wants a single action beside something it explains. */
+export function TopUpButton({ info, label = "+ Top Up", primary = true }: { info: CreditsInfo | null | undefined; label?: string; primary?: boolean }) {
+  const [open, setOpen] = useState(false);
+  if (!info || !info.canBuy) return null;
+  return (
+    <>
+      <button type="button" className={primary ? "btn-primary" : "btn-secondary"} style={{ fontSize: "0.74rem" }} onClick={() => setOpen(true)}>{label}</button>
+      {open ? <BuyCreditsModal info={info} startCustom onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
 export function BuyCreditsButtons({ info }: { info: CreditsInfo | null | undefined }) {
   const [open, setOpen] = useState<null | "pack" | "custom">(null);
   if (!info || !info.canBuy) return null;

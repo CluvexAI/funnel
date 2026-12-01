@@ -26,6 +26,8 @@ export interface WlBrand {
   phone: string;
   email: string;
   website: string;
+  /** The reseller's postal address, shown in "Powered by" on a client's dashboard. */
+  address: string;
 }
 
 export type WlState = "trial" | "paid" | "paused" | "archived" | "deleted";
@@ -49,6 +51,10 @@ export interface WlClient {
   pricePerYear: number | null;
   /** "" = the reseller's brand accent. */
   accent: string;
+  /** The dashboard's inside colours (a scheme id from lib/theme/schemes.ts: page, panels, text); "" = the platform's own look. */
+  internal?: string;
+  /** Show "Powered by" (the reseller's name, address and contact details) on this client's dashboard. On unless switched off. */
+  poweredBy?: boolean;
   notes: string;
   tools: string[];
   state: WlState;

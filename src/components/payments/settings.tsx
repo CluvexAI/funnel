@@ -4,6 +4,7 @@
 // Secrets are write-only: the server only ever sends back a masked hint like ••••a1b2.
 
 import { useCallback, useEffect, useState } from "react";
+import { confirmDialog } from "@/components/pipeline/ui";
 import {
   CURRENCIES, PAYMENT_KINDS, formatMoney, type Currency, type GatewayId, type GatewayView, type PayLink, type PaymentKind, type Transaction,
 } from "@/lib/payments/shared";
@@ -117,7 +118,8 @@ function GatewayCard({ id, title, icon, blurb, view, fields, help, save, testUrl
   };
 
   const disconnect = async () => {
-    if (!window.confirm(`Disconnect ${title}? Payments through it will stop until you connect again.`)) return;
+    // An in-app dialog (the console's own), not the browser's pop-up.
+    if (!(await confirmDialog(`Disconnect ${title}? Payments through it will stop until you connect again.`, { title: `Disconnect ${title}?`, confirmLabel: "Disconnect", danger: true }))) return;
     await save({ disconnect: id });
     setVals(Object.fromEntries(fields.map((f) => [f.key, ""])));
     setMsg(null); setOpen(true);
@@ -249,10 +251,10 @@ export function PaymentsHub({ onGoIntegrations }: { onGoIntegrations?: () => voi
     setDraft(null); void load();
   };
   const toggle = async (l: PayLink) => { await fetchJson(`/api/settings/payments/links/${l.id}`, { method: "PATCH", body: JSON.stringify({ active: !l.active }) }); void load(); };
-  const remove = async (l: PayLink) => { if (!window.confirm(`Delete “${l.title}”? The link will stop working.`)) return; await fetchJson(`/api/settings/payments/links/${l.id}`, { method: "DELETE" }); void load(); };
+  const remove = async (l: PayLink) => { if (!(await confirmDialog(`Delete “${l.title}”? The link will stop working.`, { title: "Delete payment link?", confirmLabel: "Delete", danger: true }))) return; await fetchJson(`/api/settings/payments/links/${l.id}`, { method: "DELETE" }); void load(); };
   const settle = async (t: Transaction, action: "paid" | "cancel") => {
-    if (action === "cancel" && !window.confirm(`Cancel the pending order from ${t.customerName}?`)) return;
-    if (action === "paid" && !window.confirm(`Confirm you received ${formatMoney(t.amount, t.currency)} from ${t.customerName}?${t.kind === "course" ? " They will get course access." : ""}`)) return;
+    if (action === "cancel" && !(await confirmDialog(`Cancel the pending order from ${t.customerName}?`, { title: "Cancel this order?", confirmLabel: "Cancel order", cancelLabel: "Keep it", danger: true }))) return;
+    if (action === "paid" && !(await confirmDialog(`Confirm you received ${formatMoney(t.amount, t.currency)} from ${t.customerName}?${t.kind === "course" ? " They will get course access." : ""}`, { title: "Mark as paid?", confirmLabel: "Yes, I received it" }))) return;
     const r = action === "paid"
       ? await fetchJson(`/api/settings/payments/transactions/${t.id}`, { method: "PATCH", body: JSON.stringify({ action: "paid" }) })
       : await fetchJson(`/api/settings/payments/transactions/${t.id}`, { method: "DELETE" });

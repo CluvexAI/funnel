@@ -2,13 +2,29 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { purgeBrowserData } from "@/lib/browser-reset";
 import { useMe } from "./use-me";
 
-/** Ends the session on the server, forgets this browser's cached data, and goes back to the sign-in for that kind of account. */
+/** A white-label client's own login page (/login/<provider>/<client>), or null when the signed-in account is not a client. Asked before signing out. */
+export async function clientLoginPath(): Promise<string | null> {
+  try {
+    const r = await fetch("/api/wl/me", { cache: "no-store" });
+    if (!r.ok) return null;
+    const p = ((await r.json()) as { me?: { loginPath?: unknown } }).me?.loginPath;
+    return typeof p === "string" && /^\/login\/[a-z0-9-]+\/[a-z0-9-]+$/.test(p) ? p : null;
+  } catch { return null; }
+}
+
+/**
+ * Ends the session on the server, forgets this browser's cached data, and goes back to the sign-in for that kind of account.
+ * A white-label client goes back to its OWN login page, and leaves none of its work in this browser.
+ */
 export async function signOut(kind?: string): Promise<void> {
+  const own = kind === "reseller" ? await clientLoginPath() : null;
   try { await fetch("/api/auth/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); } catch { /* the cookie is cleared server-side; navigate anyway */ }
   try { window.localStorage.removeItem("cluvex:reselling-v1"); } catch { /* ignore */ }
-  window.location.assign(kind === "admin" ? "/admin/login" : "/");
+  if (own) purgeBrowserData();
+  window.location.assign(own ?? (kind === "admin" ? "/admin/login" : "/"));
 }
 
 export const initialOf = (name?: string | null) => (name?.trim()[0] ?? "?").toUpperCase();

@@ -14,6 +14,10 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["192.168.31.94", "192.168.*.*"],
   experimental: {
     agentFeedback: true,
+    // No on-disk Turbopack cache for `next dev`. A cache left by a dev server that was stopped abruptly (or by one that ran while other tools wrote into
+    // the project folder) could keep the next server rebuilding and reloading every open page in a loop until `.next` was deleted. A cold start
+    // is a little slower; reloads never come back. (Production builds keep their own cache.)
+    turbopackFileSystemCacheForDev: false,
     // Bodies that do pass through proxy.ts are buffered up to this size (default 10MB, then silently cut).
     // Keep it above the 200MB video-upload cap so nothing is ever truncated.
     proxyClientMaxBodySize: "220mb",

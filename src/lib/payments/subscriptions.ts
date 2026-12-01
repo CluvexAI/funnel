@@ -19,11 +19,11 @@ import { payPortalFunded } from "@/lib/client-portals/billing";
 import { flushNotificationQueue } from "@/lib/client-portals/notifications";
 import { runInWorkspace } from "@/lib/workspace-context";
 import { capturePaypalOrder, createPaypalOrder, createRazorpayOrder, createStripeSession, fetchRazorpayOrder, paypalMatches, retrieveStripeSession, verifyRazorpaySignature } from "./gateways";
-import { getMembershipPricing, getPlatformGateways } from "./platform";
+import { getMembershipPricing, getPlatformGateways, getRenewalOfferId } from "./platform";
 import { pickGateway, toMinor, type GatewayId } from "./shared";
 import { adjust } from "@/lib/credits/store";
-import { getOfferBySlug } from "@/lib/offers/store";
-import { checkOfferEligibility } from "@/lib/offers/eligibility";
+import { getOffer, getOfferBySlug } from "@/lib/offers/store";
+import { checkOfferEligibility, checkRenewalEligibility } from "@/lib/offers/eligibility";
 
 export type SubscriptionPurpose = "reseller_subscription" | "portal_subscription";
 export type SubscriptionStatus = "created" | "pending_review" | "paid" | "cancelled";
@@ -141,10 +141,23 @@ export type Quote =
   | { ok: false; error: string; status: number };
 
 /**
+ * The price page behind "Renew your reseller account": the reseller offer the admin marked for renewals (Control → Reseller Offers), when it is
+ * on for this account. `slug` is undefined when none is marked or it is off right now (`reason` says why): the membership price is used then.
+ */
+export function renewalOfferFor(ws: string, now = Date.now()): { slug?: string; name?: string; reason?: string } {
+  const id = getRenewalOfferId();
+  if (!id) return {};
+  const offer = getOffer(id);
+  if (!offer) return {};
+  const e = checkRenewalEligibility(offer, ws, now);
+  return e.eligible ? { slug: offer.slug, name: offer.name } : { name: offer.name, reason: e.reason };
+}
+
+/**
  * What would it cost to pay for this subject? `ws` is the caller's own workspace (their reseller id): a membership can only be paid for
  * the caller's own account, and a portal only if it belongs to their workspace.
  */
-export function quoteSubscription(purpose: SubscriptionPurpose, subjectId: string, ws: string, now = Date.now(), offerSlug?: string): Quote {
+export function quoteSubscription(purpose: SubscriptionPurpose, subjectId: string, ws: string, now = Date.now(), offerSlug?: string, renewal = false): Quote {
   if (purpose === "reseller_subscription") {
     if (subjectId !== ws) return { ok: false, error: "You can only pay for your own membership.", status: 403 };
     const acc = getAccount(ws);
@@ -154,7 +167,7 @@ export function quoteSubscription(purpose: SubscriptionPurpose, subjectId: strin
     if (offerSlug) {
       const offer = getOfferBySlug(offerSlug);
       if (!offer) return { ok: false, error: "Offer not found.", status: 404 };
-      const elig = checkOfferEligibility(offer, ws, now);
+      const elig = renewal ? checkRenewalEligibility(offer, ws, now) : checkOfferEligibility(offer, ws, now);
       if (!elig.eligible) return { ok: false, error: elig.reason ?? "You are not eligible for this offer.", status: 403 };
       const baseMinor = Math.round(offer.pricing.basePriceInr * 100);
       const gstMinor = Math.round(baseMinor * (offer.pricing.gstPercent / 100));
@@ -216,9 +229,9 @@ export type OrderResult =
   | { ok: false; error: string; status: number };
 
 /** Starts an online payment on the platform's account. The gateway is chosen by the server (the caller may only prefer one of the available ones). */
-export async function createSubscriptionOrder(input: { purpose: SubscriptionPurpose; subjectId: string; ws: string; preferred?: string; origin: string; returnPath: string; offerSlug?: string; now?: number }): Promise<OrderResult> {
+export async function createSubscriptionOrder(input: { purpose: SubscriptionPurpose; subjectId: string; ws: string; preferred?: string; origin: string; returnPath: string; offerSlug?: string; renewal?: boolean; now?: number }): Promise<OrderResult> {
   const now = input.now ?? Date.now();
-  const q = quoteSubscription(input.purpose, input.subjectId, input.ws, now, input.offerSlug);
+  const q = quoteSubscription(input.purpose, input.subjectId, input.ws, now, input.offerSlug, input.renewal);
   if (!q.ok) return q;
   if (throttled(now)) return { ok: false, error: "Too many attempts. Wait a minute and try again.", status: 429 };
   const gateways = getPlatformGateways();
@@ -292,9 +305,9 @@ export function attachProof(ws: string, orderId: string, proofUrl: unknown): { o
   });
 }
 
-export function requestManualSubscription(input: { purpose: SubscriptionPurpose; subjectId: string; ws: string; reference: string; proofUrl?: string; offerSlug?: string; now?: number }): { ok: true; order: SubscriptionOrder } | { ok: false; error: string; status: number } {
+export function requestManualSubscription(input: { purpose: SubscriptionPurpose; subjectId: string; ws: string; reference: string; proofUrl?: string; offerSlug?: string; renewal?: boolean; now?: number }): { ok: true; order: SubscriptionOrder } | { ok: false; error: string; status: number } {
   const now = input.now ?? Date.now();
-  const q = quoteSubscription(input.purpose, input.subjectId, input.ws, now, input.offerSlug);
+  const q = quoteSubscription(input.purpose, input.subjectId, input.ws, now, input.offerSlug, input.renewal);
   if (!q.ok) return q;
   const payee = getPayee();
   if (!payee.upiId && !payee.bank) return { ok: false, error: "Payment details aren't set up yet. Ask your admin.", status: 503 };

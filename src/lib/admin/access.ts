@@ -133,7 +133,7 @@ const PAGE_TOOLS: [string, string][] = [
   ["/automation", "automation"], ["/record-sale", "sales"], ["/sales-pipeline", "sales"], ["/settings", "settings"], ["/website-builder", "website-builder"], ["/logo-maker", "logo-maker"], ["/thumbnail-generator", "thumbnail-generator"], ["/seo-geo", "seo-geo"], ["/outreach", "outreach"], ["/ai-video", "ai-video"], ["/ai-voice-assistant", "ai-voice-assistant"], ["/short-video-reels", "short-video-reels"],
 ];
 const API_TOOLS: [string, string][] = [
-  ["/api/crm", "pipeline"], ["/api/client-portals", "client-portals"], ["/api/snapshots", "client-portals"], ["/api/courses", "courses"], ["/api/webinars", "webinars"],
+  ["/api/crm", "pipeline"], ["/api/inbox", "inbox"], ["/api/client-portals", "client-portals"], ["/api/snapshots", "client-portals"], ["/api/courses", "courses"], ["/api/webinars", "webinars"],
   ["/api/booking", "calendar"], ["/api/online-store", "online-store"], ["/api/social", "social-media"], ["/api/link-in-bio", "link-in-bio"], ["/api/ai-audit", "ai-audit"], ["/api/lead-finder", "lead-finder"], ["/api/digital-products", "digital-products"],
   ["/api/facebook", "ai-ads"], ["/api/google", "ai-ads"], ["/api/voice-keys", "settings"], ["/api/twilio", "settings"], ["/api/settings", "settings"],
   ["/api/sync/funnels", "lead-magnets"], ["/api/sync/builder-docs", "lead-magnets"], ["/api/sync/builder-installs", "lead-magnets"], ["/api/sync/magnet-slugs", "lead-magnets"],
@@ -144,7 +144,8 @@ const hit = (path: string, base: string) => path === base || path.startsWith(`${
 export const toolForPath = (pathname: string): string | null => [...PAGE_TOOLS, ...API_TOOLS].find(([p]) => hit(pathname, p))?.[1] ?? null;
 
 /** Outreach is open only to a reseller workspace that holds at least this many credits (the Company is never limited). */
-export const OUTREACH_MIN_CREDITS = 10_000;
+export { OUTREACH_MIN_CREDITS } from "@/lib/credits/limits";
+import { OUTREACH_MIN_CREDITS } from "@/lib/credits/limits";
 export const OUTREACH_CREDITS_MESSAGE = `Outreach needs at least ${OUTREACH_MIN_CREDITS.toLocaleString("en-US")} credits. Top up your credits to use it.`;
 
 /** Reason a reseller workspace may not use this path, or null. Only meaningful for resellers. */

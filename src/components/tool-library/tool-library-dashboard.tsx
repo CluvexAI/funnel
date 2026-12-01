@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import ToolLibrary from "@/components/white-label/tool-library";
 import { ToolsTab } from "./tools-tab";
@@ -14,9 +15,40 @@ export function ToolLibraryDashboard() {
 
   return (
     <>
-      <div className="page-header animate-fade-up">
-        <h1 className="page-title">Tool Library</h1>
-        <p className="page-subtitle">AI tools for your brand, and white-label accounts for your clients.</p>
+      <div className="page-header animate-fade-up" style={{ display: "flex", alignItems: "flex-start", gap: "0.75rem" }}>
+        <Link
+          href="/apps"
+          aria-label="Back to Apps"
+          title="Back to Apps"
+          style={{
+            width: "34px",
+            height: "34px",
+            borderRadius: "50%",
+            background: "var(--bg-elevated)",
+            border: "1px solid var(--border)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: "var(--text-primary)",
+            fontSize: "1rem",
+            flexShrink: 0,
+          }}
+        >
+          ←
+        </Link>
+        <div>
+        {tab === "clients" ? (
+          <>
+            <h1 className="page-title">White Label</h1>
+            <p className="page-subtitle">Add your clients under your own brand and choose exactly which apps and tools each one can use.</p>
+          </>
+        ) : (
+          <>
+            <h1 className="page-title">Tool Library</h1>
+            <p className="page-subtitle">AI tools for your brand, and white-label accounts for your clients.</p>
+          </>
+        )}
+        </div>
       </div>
 
       <div className="cat-tabs" role="tablist" aria-label="Tool Library" style={{ marginBottom: "1.25rem" }}>

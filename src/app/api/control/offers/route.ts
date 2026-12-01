@@ -9,6 +9,7 @@ import { adminRoute } from "@/lib/admin/route";
 import type { Actor } from "@/lib/admin/workspaces";
 import { getOffer, getOfferBySlug, listOffers, saveOffer } from "@/lib/offers/store";
 import { recordAudit } from "@/lib/admin/audit";
+import { getRenewalOfferId } from "@/lib/payments/platform";
 import { computeOfferStatus } from "@/lib/offers/status";
 import { countSeatsTaken, countResellerClaims } from "@/lib/offers/eligibility";
 import type { ResellerOffer } from "@/lib/offers/types";
@@ -32,7 +33,7 @@ export const GET = adminRoute(async () => {
     };
   });
 
-  return done({ offers }, { headers: { "Cache-Control": "no-store" } });
+  return done({ offers, renewalOfferId: getRenewalOfferId() }, { headers: { "Cache-Control": "no-store" } });
 });
 
 export const POST = adminRoute(async (request: NextRequest, actor: Actor) => {

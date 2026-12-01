@@ -9,6 +9,7 @@ import { useMe } from "@/components/auth/use-me";
 import { BuyCreditsButtons } from "@/components/credits/buy-credits";
 import { formatCredits, useCredits } from "@/components/credits/use-credits";
 import { APPS, isUnlocked, type UnlockFacts } from "@/lib/nav/registry";
+import { LIBRARY_TOOLS, groupName, isLibraryToolOpen } from "@/lib/tool-library/catalogue";
 import { LockIcon, ToolCard, type Tool } from "./tool-card";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -227,17 +228,41 @@ function CreditsWidget() {
 
 // ─── White-label client ──────────────────────────────────────────────────────
 
-interface ClientMe { appKeys: string[]; brand: { name: string; whatsapp: string; phone: string; email: string; website: string } }
+interface ClientMe { tools?: string[]; businessName: string; clientName: string; appKeys: string[]; poweredBy?: boolean; brand: { name: string; whatsapp: string; phone: string; email: string; website: string; address?: string } }
 
-function ClientHelp({ brand }: { brand: ClientMe["brand"] }) {
+function ClientHelp({ brand, businessName, poweredBy }: { brand: ClientMe["brand"]; businessName: string; poweredBy: boolean }) {
   const wa = brand.whatsapp.replace(/\D/g, "");
   const links = [wa ? ["WhatsApp", `https://wa.me/${wa}`] : null, brand.phone ? ["Call", `tel:${brand.phone.replace(/[^\d+]/g, "")}`] : null, brand.email ? ["Email", `mailto:${brand.email}`] : null, brand.website ? ["Website", brand.website] : null].filter((l): l is string[] => !!l);
+  // "Powered by": the provider's name, address and contact details, for more help. Shown only when the provider switched it on for this client.
+  const site = /^https:\/\//i.test(brand.website) ? brand.website : "";
+  const rows: [string, React.ReactNode][] = [
+    brand.address ? ["Address", brand.address] : null,
+    brand.phone ? ["Phone", <a key="p" href={`tel:${brand.phone.replace(/[^\d+]/g, "")}`} style={{ color: "var(--accent-light)" }}>{brand.phone}</a>] : null,
+    wa ? ["WhatsApp", <a key="w" href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" style={{ color: "var(--accent-light)" }}>{brand.whatsapp}</a>] : null,
+    brand.email ? ["Email", <a key="e" href={`mailto:${brand.email}`} style={{ color: "var(--accent-light)" }}>{brand.email}</a>] : null,
+    site ? ["Website", <a key="s" href={site} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-light)" }}>{site.replace(/^https:\/\//i, "")}</a>] : null,
+  ].filter((r): r is [string, React.ReactNode] => !!r);
+  if (poweredBy) {
+    return (
+      <div className="card" id="powered-by" style={{ marginTop: "2rem" }}>
+        <div style={{ fontSize: "0.7rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--text-muted)" }}>Powered by</div>
+        <div style={{ fontWeight: 800, fontSize: "1.05rem", margin: "0.15rem 0 0.2rem" }}>{brand.name}</div>
+        <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", margin: "0 0 0.7rem" }}>For more assistance, contact us:</p>
+        {rows.length ? (
+          <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "0.3rem 1rem", margin: 0, fontSize: "0.82rem" }}>
+            {rows.map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt style={{ color: "var(--text-muted)" }}>{k}</dt><dd style={{ margin: 0, overflowWrap: "anywhere" }}>{v}</dd></div>)}
+          </dl>
+        ) : <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", margin: 0 }}>Contact details will appear here.</p>}
+        <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "0.8rem" }}>© {new Date().getFullYear()} {businessName}</p>
+      </div>
+    );
+  }
   return (
     <div className="card" style={{ marginTop: "2rem" }}>
       <div style={{ fontWeight: 700 }}>Need a hand?</div>
-      <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", margin: "0.25rem 0 0.6rem" }}>The {brand.name} team is one message away.</p>
+      <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", margin: "0.25rem 0 0.6rem" }}>Your account manager is one message away.</p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{links.map(([l, h]) => <a key={l} className="btn btn-secondary" href={h} target="_blank" rel="noreferrer">{l}</a>)}</div>
-      <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "0.8rem" }}>© {new Date().getFullYear()} {brand.name}</p>
+      <p style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: "0.8rem" }}>© {new Date().getFullYear()} {businessName}</p>
     </div>
   );
 }
@@ -259,7 +284,15 @@ export default function AppsDashboard() {
     if (me.kind === "reseller") fetch("/api/white-label/overview", { cache: "no-store" }).then((r) => r.json()).then((j: { enabled?: boolean }) => setWlEnabled(j.enabled === true)).catch(() => undefined);
   }, [me]);
   const ALL_TOOLS = useMemo(() => makeTools(facts), [facts]);
-  const TOOLS = useMemo(() => (isClient ? ALL_TOOLS.filter((t) => client?.appKeys.includes(t.key)).map((t) => ({ ...t, locked: false, category: "growth" as const, stepOrder: undefined })) : ALL_TOOLS), [isClient, client, ALL_TOOLS]);
+  const TOOLS = useMemo(() => {
+    if (!isClient) return ALL_TOOLS;
+    const apps = ALL_TOOLS.filter((t) => client?.appKeys.includes(t.key)).map((t) => ({ ...t, locked: false, category: "growth" as const, stepOrder: undefined }));
+    // Tool Library tools the provider gave this client (they are not in the Apps registry, so they are added here).
+    const library: Tool[] = LIBRARY_TOOLS.filter((t) => isLibraryToolOpen(t) && client?.tools?.includes(t.key)).map((t) => ({
+      id: `lib-${t.key}`, key: t.key, name: t.name, description: t.tagline, icon: "", category: "growth" as const, locked: false, href: t.href, newTab: t.newTab, badge: groupName(t.group),
+    }));
+    return [...apps, ...library];
+  }, [isClient, client, ALL_TOOLS]);
 
   const filteredTools =
     activeCategory === "all"
@@ -374,11 +407,19 @@ export default function AppsDashboard() {
               badge: "Clients",
             }}
           />
+          <ToolCard
+            delay="animate-delay-200"
+            tool={{
+              id: "client-white-label", key: "white-label", name: "White Label", icon: "🏷️", category: "agency", locked: false, href: "/tool-library?tab=clients",
+              description: "Add your clients under your own brand and choose exactly which apps and tools each one can use.",
+              badge: "White Label",
+            }}
+          />
         </div>
       </section>
       )}
 
-      {isClient && client ? <ClientHelp brand={client.brand} /> : null}
+      {isClient && client ? <ClientHelp brand={client.brand} businessName={client.businessName || client.clientName || "My business"} poweredBy={client.poweredBy !== false} /> : null}
 
       {/* Bottom spacer */}
       <div style={{ height: "3rem" }} />

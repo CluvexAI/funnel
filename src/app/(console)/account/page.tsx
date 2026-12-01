@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { clientLoginPath } from "@/components/auth/account-menu";
 import { QrCode } from "@/components/auth/qr-code";
+import { purgeBrowserData } from "@/lib/browser-reset";
 import { Field, toast } from "@/components/pipeline/ui";
 import { KycCard, KycReviewCard } from "./kyc";
 import { VerifyEmailCard } from "./verify-email";
@@ -31,9 +33,12 @@ export default function AccountPage() {
   useEffect(() => { void load(); }, [load]);
 
   const signOut = async () => {
+    // A white-label client goes back to its own login page; everyone else to the general sign-in, as before.
+    const own = me?.kind === "reseller" ? await clientLoginPath() : null;
     await call("/api/auth/logout", {});
     try { window.localStorage.removeItem("cluvex:reselling-v1"); } catch { /* ignore */ }
-    window.location.assign("/login");
+    if (own) purgeBrowserData();
+    window.location.assign(own ?? "/login");
   };
 
   const openPortal = async () => {

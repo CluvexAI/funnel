@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { getPayee } from "@/lib/credits/store";
 import { getPlatformGateways } from "./platform";
 import {
-  attachProof, confirmPaypalSubscription, confirmStripeSubscription, createSubscriptionOrder, listOrders, ownOfferOrders, publicOrder, quoteSubscription, requestManualSubscription, verifyRazorpaySubscription,
+  attachProof, confirmPaypalSubscription, confirmStripeSubscription, createSubscriptionOrder, listOrders, ownOfferOrders, publicOrder, quoteSubscription, renewalOfferFor, requestManualSubscription, verifyRazorpaySubscription,
   type CompleteResult, type SubscriptionPurpose,
 } from "./subscriptions";
 import { availableGateways, PAY_METHOD_LABEL } from "./shared";
@@ -21,15 +21,24 @@ export interface SubscriptionCall { purpose: SubscriptionPurpose; subjectId: str
 
 export async function handleSubscriptionCall(c: SubscriptionCall): Promise<Response> {
   const action = str(c.body.action);
-  const offerSlug = str(c.body.offerSlug, 100) || undefined;
+  // "Renew your reseller account" asks with `renew: true`: the offer the admin marked for renewals (if it is on for this account) decides the price,
+  // the term and the credits; otherwise the membership price does. The request cannot name the offer for a renewal.
+  const renew = c.purpose === "reseller_subscription" && c.body.renew === true && !str(c.body.offerSlug, 100);
+  const renewalChoice = renew ? renewalOfferFor(c.ws) : null;
+  const renewal = !!renewalChoice?.slug;
+  const offerSlug = str(c.body.offerSlug, 100) || renewalChoice?.slug || undefined;
   const done = (r: CompleteResult) =>
     r.ok
       ? NextResponse.json({ ok: true, already: r.already, order: publicOrder(r.order), applied: !!r.order.appliedAt, applyError: r.order.applyError ? "Your payment was received. An admin will finish activating it shortly." : undefined })
       : fail(r.error, r.status);
 
   if (action === "quote") {
-    const q = quoteSubscription(c.purpose, c.subjectId, c.ws, Date.now(), offerSlug);
-    if (!q.ok) return fail(q.error, q.status);
+    const q = quoteSubscription(c.purpose, c.subjectId, c.ws, Date.now(), offerSlug, renewal);
+    if (!q.ok) {
+      // Renewal with no price to fall back on: say which of the two the admin still has to set.
+      if (renew && q.status === 503) return fail(renewalChoice?.reason ? `The renewal offer "${renewalChoice.name}" is not open right now. ${renewalChoice.reason} Ask your admin.` : "Renewal payment isn't open yet. Ask your admin to choose the renewal offer (Control → Reseller Offers) or set the membership price.", 503);
+      return fail(q.error, q.status);
+    }
     const online = availableGateways(getPlatformGateways());
     const payee = getPayee();
     return NextResponse.json(
@@ -58,18 +67,20 @@ export async function handleSubscriptionCall(c: SubscriptionCall): Promise<Respo
 
   if (action === "order") {
     // The return address is built here from a fixed list; for a portal it carries the (already validated) portal id so the page knows what to confirm.
-    const returnPath = offerSlug
+    const returnPath = renewal
+      ? RETURN_PATHS.reselling
+      : offerSlug
       ? `/offer/${encodeURIComponent(offerSlug)}`
       : c.purpose === "portal_subscription"
         ? `${RETURN_PATHS.portals}?sub_portal=${encodeURIComponent(c.subjectId)}`
         : (RETURN_PATHS[str(c.body.returnTo)] ?? RETURN_PATHS.reselling);
-    const r = await createSubscriptionOrder({ purpose: c.purpose, subjectId: c.subjectId, ws: c.ws, preferred: str(c.body.gateway, 20), origin: c.origin, returnPath, offerSlug });
+    const r = await createSubscriptionOrder({ purpose: c.purpose, subjectId: c.subjectId, ws: c.ws, preferred: str(c.body.gateway, 20), origin: c.origin, returnPath, offerSlug, renewal });
     if (!r.ok) return fail(r.error, r.status);
     return NextResponse.json({ ok: true, orderId: r.order.id, checkout: r.checkout });
   }
 
   if (action === "manual") {
-    const r = requestManualSubscription({ purpose: c.purpose, subjectId: c.subjectId, ws: c.ws, reference: str(c.body.reference, 60), proofUrl: str(c.body.proofUrl, 500), offerSlug });
+    const r = requestManualSubscription({ purpose: c.purpose, subjectId: c.subjectId, ws: c.ws, reference: str(c.body.reference, 60), proofUrl: str(c.body.proofUrl, 500), offerSlug, renewal });
     return r.ok ? NextResponse.json({ ok: true, order: publicOrder(r.order) }) : fail(r.error, r.status);
   }
 

@@ -23,7 +23,7 @@ interface ExtendedOffer extends ResellerOffer {
 }
 
 export function OffersScreen() {
-  const { data, error, reload, loading } = useApi<{ offers: ExtendedOffer[] }>("/api/control/offers");
+  const { data, error, reload, loading } = useApi<{ offers: ExtendedOffer[]; renewalOfferId?: string }>("/api/control/offers");
   const [editing, setEditing] = useState<ResellerOffer | null>(null);
   const [claimsOfferId, setClaimsOfferId] = useState<string | null>(null);
 
@@ -43,6 +43,15 @@ export function OffersScreen() {
     } else {
       toast(String(res.error ?? "Action failed."), "error");
     }
+  };
+
+  // The offer whose price, term and credits resellers pay in "Renew your reseller account" (Renew Now on their dashboard).
+  const renewalOfferId = data?.renewalOfferId ?? "";
+  const renewalOffer = offers.find((o) => o.id === renewalOfferId);
+  const setRenewal = async (offerId: string) => {
+    const res = await api("/api/control/offers/renewal", { offerId });
+    if (res.ok) { toast(offerId ? "This offer is now the renewal payment page." : "Renewals use the membership price again.", "success"); reload(); }
+    else toast(String(res.error ?? "Could not change the renewal offer."), "error");
   };
 
   const copyLink = (slug: string) => {
@@ -106,6 +115,21 @@ export function OffersScreen() {
 
       {error ? <div className="card" role="alert">{error}</div> : null}
 
+      <div className="card" style={{ marginBottom: "1.25rem", display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
+        <div style={{ flex: 1, minWidth: 260 }}>
+          <div style={{ fontWeight: 700, fontSize: "0.9rem" }}>Renewal payment page</div>
+          <p style={{ margin: "0.2rem 0 0", fontSize: "0.78rem", color: "var(--text-muted)" }}>
+            The offer marked <b>Used for renewals</b> sets the price, term and bonus credits in <b>Renew your reseller account</b> (the Renew Now button on a reseller&apos;s dashboard).
+            It is open to every reseller, early or late, as often as their term runs out, so its audience and one-claim limit are ignored. It must be live: not paused, started and not ended.
+            With none marked, the membership price from Payments is used.
+          </p>
+          <p style={{ margin: "0.4rem 0 0", fontSize: "0.8rem" }}>
+            {renewalOffer ? <>Now: <b>{renewalOffer.name}</b> — {inr(renewalOffer.pricing.basePriceInr)} + {renewalOffer.pricing.gstPercent}% GST, {renewalOffer.pricing.accessDays} days{renewalOffer.computedStatus !== "live" ? <span style={{ color: "var(--amber-400)" }}> · not live right now ({renewalOffer.computedStatus}), so resellers fall back to the membership price</span> : null}</> : "Now: none. Renewals use the membership price from Payments."}
+          </p>
+        </div>
+        {renewalOffer ? <button className="btn-secondary" onClick={() => void setRenewal("")}>Stop using for renewals</button> : null}
+      </div>
+
       <DataTable
         head={["Offer / Slug", "Window (IST)", "Pricing & Grant", "Seats & Claims", "Status", "Actions"]}
         empty={loading ? "Loading offers…" : "No reseller offers created yet. Click '+ New Offer' above."}
@@ -120,6 +144,7 @@ export function OffersScreen() {
                   <code style={{ fontSize: "0.72rem", background: "var(--surface)", padding: "2px 6px", borderRadius: 4 }}>
                     /offer/{o.slug}
                   </code>
+                  {o.id === renewalOfferId ? <span className="badge badge-success" style={{ fontSize: "0.62rem" }} title="Resellers pay this in Renew your reseller account">Used for renewals</span> : null}
                   <button
                     className="btn-secondary"
                     style={{ fontSize: "0.68rem", padding: "2px 6px" }}
@@ -188,6 +213,16 @@ export function OffersScreen() {
                   >
                     Settings
                   </button>
+                  {o.id !== renewalOfferId ? (
+                    <button
+                      className="btn-secondary"
+                      style={{ fontSize: "0.72rem", padding: "4px 8px", color: "var(--accent-light)" }}
+                      onClick={() => void setRenewal(o.id)}
+                      title="Make this the offer resellers pay in Renew your reseller account"
+                    >
+                      Use for renewals
+                    </button>
+                  ) : null}
                   {o.computedStatus === "paused" ? (
                     <button
                       className="btn-secondary"

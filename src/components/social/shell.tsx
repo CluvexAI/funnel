@@ -36,9 +36,31 @@ function Frame({ children }: { children: React.ReactNode }) {
   return (
     <div style={{ maxWidth: 1280, margin: "0 auto", display: "grid", gap: "1rem" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: "1rem", flexWrap: "wrap" }}>
-        <div>
-          <h1 className="page-title" style={{ margin: 0 }}>Social Media</h1>
-          <p className="page-subtitle" style={{ margin: "0.2rem 0 0" }}>Plan, schedule and review posts for every brand you manage.</p>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: "0.75rem", minWidth: 0 }}>
+          <Link
+            href="/apps"
+            aria-label="Back to Apps"
+            title="Back to Apps"
+            style={{
+              width: "34px",
+              height: "34px",
+              borderRadius: "50%",
+              background: "var(--bg-elevated)",
+              border: "1px solid var(--border)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "var(--text-primary)",
+              fontSize: "1rem",
+              flexShrink: 0,
+            }}
+          >
+            ←
+          </Link>
+          <div>
+            <h1 className="page-title" style={{ margin: 0 }}>Social Media</h1>
+            <p className="page-subtitle" style={{ margin: "0.2rem 0 0" }}>Plan, schedule and review posts for every brand you manage.</p>
+          </div>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           {brands.length ? (

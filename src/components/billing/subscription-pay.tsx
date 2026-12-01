@@ -44,6 +44,7 @@ export function SubscriptionPay({
   buttonStyle,
   style,
   hideHeader,
+  renew,
 }: {
   purpose: "reseller" | "portal";
   portalId?: string;
@@ -57,6 +58,8 @@ export function SubscriptionPay({
   buttonStyle?: React.CSSProperties;
   style?: React.CSSProperties;
   hideHeader?: boolean;
+  /** "Renew your reseller account": the server prices it from the offer the admin marked for renewals (or the membership price). */
+  renew?: boolean;
 }) {
   const url = purpose === "reseller" ? "/api/billing/reseller-subscription" : "/api/billing/portal-subscription";
   const effectiveReturnTo = returnTo ?? (offerSlug ? "offer" : "reselling");
@@ -72,11 +75,11 @@ export function SubscriptionPay({
       fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...body, ...(portalId ? { portalId } : {}), ...(offerSlug ? { offerSlug } : {}) }),
+        body: JSON.stringify({ ...body, ...(portalId ? { portalId } : {}), ...(offerSlug ? { offerSlug } : {}), ...(renew && purpose === "reseller" && !offerSlug ? { renew: true } : {}) }),
       })
         .then((r) => r.json())
         .catch(() => null) as Promise<Record<string, any> | null>, // eslint-disable-line @typescript-eslint/no-explicit-any
-    [url, portalId, offerSlug],
+    [url, portalId, offerSlug, renew, purpose],
   );
   const load = useCallback(async () => {
     const q = (await post({ action: "quote" })) as Quote | null;

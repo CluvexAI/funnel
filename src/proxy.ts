@@ -17,6 +17,7 @@ import { authActive, getAuthDb } from "@/lib/auth/store";
 import { toolsBlockedReason } from "@/lib/workspace-guard";
 import { OUTREACH_CREDITS_MESSAGE, accessRefusal, heldKind } from "@/lib/admin/access";
 import { CLIENT_DENIED_PAGES } from "@/lib/white-label/tools";
+import { clientMayOpenPage } from "@/lib/white-label/page-gate";
 
 /** Console (owner/admin) pages. Everything else is public: storefronts, checkout, booking, course player, webhooks. */
 const CONSOLE_PREFIXES = [
@@ -79,6 +80,13 @@ function gateConsole(request: NextRequest): NextResponse | undefined {
   }
   // A white-label client (Tool Library) lands on its Apps page, and never sees the reseller's own program, Client Portals or the Tool Library itself.
   if (r.user.kind === "reseller" && r.user.clientOf && (pathname === "/" || CLIENT_DENIED_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`)))) {
+    const home = request.nextUrl.clone();
+    home.pathname = "/apps";
+    home.search = "";
+    return NextResponse.redirect(home);
+  }
+  // A white-label client opens only the pages of the tools it was given (everything else, listed anywhere or not, goes back to its Apps page).
+  if (r.user.kind === "reseller" && r.user.clientOf && !clientMayOpenPage(r.user.id, pathname)) {
     const home = request.nextUrl.clone();
     home.pathname = "/apps";
     home.search = "";

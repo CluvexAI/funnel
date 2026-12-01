@@ -4,17 +4,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { BuyCreditsButtons } from "@/components/credits/buy-credits";
 import { CREDITS_CHANGED_EVENT, useCredits } from "@/components/credits/use-credits";
 import { DASHBOARD_COLOURS } from "@/lib/dashboard-colour";
+import { DEFAULT_ACCENT } from "@/lib/theme/schemes";
+import { CLIENT_SCHEMES, clientSchemeById } from "@/lib/theme/client-picker";
 
 // ─── Types (the public shapes the API returns) ──────────────────────────────
 
 type Status = "trial" | "paid" | "renewal_soon" | "frozen" | "paused" | "archived";
 interface Client {
   id: string; publicId: string; clientName: string; businessName: string; loginEmail: string; phone: string; city: string; category: string;
-  pricePerYear: number | null; accent: string; notes: string; tools: string[]; state: string; trialEndsAt: number; termEnd: number | null; accessExpiresAt: number | null;
+  pricePerYear: number | null; accent: string; internal?: string; poweredBy?: boolean; notes: string; tools: string[]; state: string; trialEndsAt: number; termEnd: number | null; accessExpiresAt: number | null;
   createdAt: number; status: Status; daysLeft: number; received: number; signedIn: boolean;
 }
 interface Overview { total: number; live: number; trial: number; renewalSoon: number; frozen: number; paused: number; paid: number; credits: number; yearCredits: number; trialDays: number; cities: string[]; categories: string[] }
-interface Brand { slug: string; name: string; logoUrl: string; accent: string; tagline: string; bullets: string[]; whatsapp: string; phone: string; email: string; website: string }
+interface Brand { slug: string; name: string; logoUrl: string; accent: string; tagline: string; bullets: string[]; whatsapp: string; phone: string; email: string; website: string; address?: string }
 interface Tool { key: string; name: string; tagline: string; category: string; accent: string; status: string; locked: boolean }
 interface Catalogue { categories: { key: string; name: string; blurb: string }[]; tools: Tool[]; businessCategories: string[] }
 
@@ -161,7 +163,7 @@ export default function ToolLibrary({ embedded = false }: { embedded?: boolean }
         </div>
       )}
 
-      {editing && cat ? <ClientModal key={editing === "new" ? "new" : editing.id} client={editing === "new" ? null : editing} cat={cat} ov={ov} brandName={brand?.name ?? ""} loginBase={loginUrl} onClose={() => setEditing(null)} onSaved={async (m) => { setEditing(null); flash(m); await load(); }} /> : null}
+      {editing && cat ? <ClientModal key={editing === "new" ? "new" : editing.id} client={editing === "new" ? null : editing} cat={cat} ov={ov} brandName={brand?.name ?? ""} brandInfo={brand} origin={origin} brandSlug={brand?.slug ?? ""} onClose={() => setEditing(null)} onSaved={async (m) => { setEditing(null); flash(m); await load(); }} /> : null}
       {brandOpen && brand ? <BrandModal brand={brand} onClose={() => setBrandOpen(false)} onSaved={async (b) => { setBrand(b); setBrandOpen(false); flash("Brand saved."); await load(); }} /> : null}
     </>
   );
@@ -279,12 +281,14 @@ function Modal({ title, subtitle, onClose, footer, children }: { title: string; 
   );
 }
 
-function ClientModal({ client, cat, ov, brandName, loginBase, onClose, onSaved }: { client: Client | null; cat: Catalogue; ov: Overview | null; brandName: string; loginBase: string; onClose: () => void; onSaved: (m: string) => Promise<void> }) {
-  const yearAhead = ymd(Date.now() + 365 * 86_400_000);
+function ClientModal({ client, cat, ov, brandName, brandInfo, origin, brandSlug, onClose, onSaved }: { client: Client | null; cat: Catalogue; ov: Overview | null; brandName: string; brandInfo: Brand | null; origin: string; brandSlug: string; onClose: () => void; onSaved: (m: string) => Promise<void> }) {
+  // A client that has never paid is on its free trial: its end date can be sooner than the 30 days, never later.
+  const onTrial = client ? !client.termEnd : true;
+  const trialLast = ymd(client ? client.trialEndsAt : Date.now() + (ov?.trialDays ?? 30) * 86_400_000);
   const [f, setF] = useState({
     clientName: client?.clientName ?? "", businessName: client?.businessName ?? "", loginEmail: client?.loginEmail ?? "", phone: client?.phone ?? "", city: client?.city ?? "",
-    category: client?.category ?? "", pricePerYear: client?.pricePerYear != null ? String(client.pricePerYear) : "", accent: client?.accent ?? "",
-    expiry: client ? (client.accessExpiresAt ? ymd(client.accessExpiresAt) : "") : yearAhead, notes: client?.notes ?? "", tools: client?.tools ?? ([] as string[]),
+    category: client?.category ?? "", pricePerYear: client?.pricePerYear != null ? String(client.pricePerYear) : "", accent: client?.accent ?? "", internal: client?.internal ?? "", poweredBy: client ? client.poweredBy !== false : true,
+    expiry: client ? (client.accessExpiresAt ? ymd(client.accessExpiresAt) : "") : "", notes: client?.notes ?? "", tools: client?.tools ?? ([] as string[]),
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -293,6 +297,14 @@ function ClientModal({ client, cat, ov, brandName, loginBase, onClose, onSaved }
   const [linkName, setLinkName] = useState(client?.publicId ?? "");
   const [linkTouched, setLinkTouched] = useState(!!client);
   const shownLink = linkTouched ? linkName : slugOf(f.businessName);
+  // The first part of the link is the reseller's own login name (shared by every client); it can be changed here too and is saved with the client.
+  const [loginName, setLoginName] = useState(brandSlug);
+  const cleanName = (v: string) => v.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 30);
+  const loginBase = `${origin}/login/${loginName}`;
+  // The "Powered by" details are the provider's own (My brand). They can be filled in or corrected right here and are saved with the client.
+  const brandNow = { name: brandInfo?.name ?? "", address: brandInfo?.address ?? "", phone: brandInfo?.phone ?? "", whatsapp: brandInfo?.whatsapp ?? "", email: brandInfo?.email ?? "", website: brandInfo?.website ?? "" };
+  const [pb, setPb] = useState(brandNow);
+  const setP = (k: keyof typeof brandNow, v: string) => setPb((x) => ({ ...x, [k]: v }));
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const copyLink = async () => { const url = `${loginBase}/${shownLink}`; try { await navigator.clipboard.writeText(url); setErr(""); } catch { window.prompt("Copy this link", url); } };
   const toggle = (k: string) => set("tools", f.tools.includes(k) ? f.tools.filter((x) => x !== k) : [...f.tools, k]);
@@ -300,9 +312,23 @@ function ClientModal({ client, cat, ov, brandName, loginBase, onClose, onSaved }
 
   const save = async () => {
     setBusy(true); setErr("");
+    if (loginName !== brandSlug) {
+      const b = await api("/api/white-label/brand", "PUT", { slug: loginName });
+      if (!b.ok) { setBusy(false); setErr(b.error ?? "Could not change the login link name."); return; }
+    }
+    if (f.poweredBy) {
+      const changed = (Object.keys(brandNow) as (keyof typeof brandNow)[]).filter((k) => pb[k].trim() !== brandNow[k].trim());
+      if (changed.length) {
+        if (pb.name.trim().length < 2) { setBusy(false); setErr("Enter your name or brand name for “Powered by”."); return; }
+        if (pb.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(pb.email.trim())) { setBusy(false); setErr("Enter a valid email address for “Powered by”."); return; }
+        if (pb.website.trim() && !/^https:\/\//i.test(pb.website.trim())) { setBusy(false); setErr("The website must start with https://"); return; }
+        const r0 = await api("/api/white-label/brand", "PUT", Object.fromEntries(changed.map((k) => [k, pb[k].trim()])));
+        if (!r0.ok) { setBusy(false); setErr(r0.error ?? "Could not save your “Powered by” details."); return; }
+      }
+    }
     const body = {
       clientName: f.clientName, businessName: f.businessName, phone: f.phone, city: f.city, category: f.category, pricePerYear: f.pricePerYear === "" ? null : Number(f.pricePerYear),
-      accent: f.accent, notes: f.notes, tools: f.tools, linkName: shownLink.trim() || undefined, accessExpiresAt: f.expiry ? new Date(`${f.expiry}T23:59:59`).getTime() : null,
+      accent: f.accent, internal: f.internal, poweredBy: f.poweredBy, notes: f.notes, tools: f.tools, linkName: shownLink.trim() || undefined, accessExpiresAt: f.expiry ? new Date(`${f.expiry}T23:59:59`).getTime() : null,
     };
     let r;
     if (!client) r = await api("/api/white-label/clients", "POST", { ...body, loginEmail: f.loginEmail });
@@ -332,13 +358,17 @@ function ClientModal({ client, cat, ov, brandName, loginBase, onClose, onSaved }
       <div><label style={lab} htmlFor="wl-em">Login email</label><input id="wl-em" type="email" className="input" style={field} value={f.loginEmail} onChange={(e) => set("loginEmail", e.target.value)} />{client ? <p style={hint}>Changing it moves their login to the new email. Their work is kept.</p> : null}</div>
       <div style={{ border: "1px solid var(--border)", borderRadius: 12, padding: "0.85rem 1rem", background: "var(--bg-elevated)" }}>
         <div style={{ fontWeight: 700, fontSize: "0.85rem" }}>🔗 Client setup link</div>
-        <p style={{ ...hint, marginTop: 4 }}>Share this with the client. They sign in here with the email you added for them. You can change the last part.</p>
+        <p style={{ ...hint, marginTop: 4 }}>Share this with the client. They sign in here with the email you added for them. You can change both parts of the link.</p>
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
-          <code style={{ fontSize: "0.74rem", color: "var(--text-muted)", wordBreak: "break-all" }}>{loginBase}/</code>
+          <code style={{ fontSize: "0.74rem", color: "var(--text-muted)", wordBreak: "break-all" }}>{origin}/login/</code>
+          <input aria-label="Your login link name" className="input" style={{ flex: 1, minWidth: 120 }} maxLength={30} value={loginName} placeholder="your-name"
+            onChange={(e) => setLoginName(cleanName(e.target.value))} />
+          <code style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>/</code>
           <input aria-label="Client link name" className="input" style={{ flex: 1, minWidth: 120 }} maxLength={30} value={linkTouched ? linkName : slugOf(f.businessName)} placeholder="client-name"
-            onChange={(e) => { setLinkTouched(true); setLinkName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "")); }} />
+            onChange={(e) => { setLinkTouched(true); setLinkName(cleanName(e.target.value)); }} />
           <button type="button" className="btn btn-secondary" onClick={copyLink}>Copy</button>
         </div>
+        {loginName !== brandSlug ? <p style={{ ...hint, color: "var(--warning, #EAB308)" }}>The first part is your own login name, shared by all your clients. Changing it changes every client&apos;s link, and the old links stop working.</p> : null}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
         <div><label style={lab} htmlFor="wl-ph">Phone</label><input id="wl-ph" inputMode="tel" className="input" style={field} value={f.phone} onChange={(e) => set("phone", e.target.value)} placeholder="+91 98310 12129" /></div>
@@ -349,8 +379,8 @@ function ClientModal({ client, cat, ov, brandName, loginBase, onClose, onSaved }
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
         <div><label style={lab} htmlFor="wl-pr">Your price per year (₹)</label><input id="wl-pr" inputMode="decimal" className="input" style={field} value={f.pricePerYear} onChange={(e) => set("pricePerYear", e.target.value.replace(/[^\d.]/g, ""))} placeholder="e.g. 19999" /><p style={hint}>What you charge this client. Collect it yourself.</p></div>
         <div><label style={lab} htmlFor="wl-ex">Account expiry date</label>
-          <div style={{ display: "flex", gap: 6 }}><input id="wl-ex" type="date" className="input" style={{ flex: 1 }} min={ymd(Date.now() + 86_400_000)} value={f.expiry} onChange={(e) => set("expiry", e.target.value)} /><button type="button" className="btn btn-secondary" onClick={() => set("expiry", "")}>Clear</button></div>
-          <p style={hint}>Access stops after this day. Leave empty for no end date.</p></div>
+          <div style={{ display: "flex", gap: 6 }}><input id="wl-ex" type="date" className="input" style={{ flex: 1 }} min={ymd(Date.now() + 86_400_000)} max={onTrial ? trialLast : undefined} value={f.expiry} onChange={(e) => set("expiry", e.target.value)} /><button type="button" className="btn btn-secondary" onClick={() => set("expiry", "")}>Clear</button></div>
+          <p style={hint}>{onTrial ? `A free trial lasts ${ov?.trialDays ?? 30} days (until ${day(new Date(trialLast).getTime())}) and can't be made longer. Pick an earlier day to end it sooner, or leave it empty. To keep the client longer, pay for the year.` : "Access stops after this day. Leave empty for no end date."}</p></div>
       </div>
 
       <div>
@@ -359,6 +389,66 @@ function ClientModal({ client, cat, ov, brandName, loginBase, onClose, onSaved }
           <button type="button" aria-pressed={f.accent === ""} style={pill(f.accent === "")} onClick={() => set("accent", "")}>{brandName ? `${brandName} colour` : "My brand colour"}</button>
           {DASHBOARD_COLOURS.map((c) => <button key={c.key} type="button" title={c.label} aria-label={c.label} aria-pressed={f.accent === c.hex} onClick={() => set("accent", c.hex)} style={{ width: 28, height: 28, borderRadius: "50%", background: c.hex, border: "none", cursor: "pointer", outline: f.accent === c.hex ? "3px solid var(--text-primary)" : "none", outlineOffset: 2 }} />)}
         </div>
+      </div>
+
+      <div style={{ border: "1px solid var(--border)", borderRadius: 12, padding: "0.85rem 1rem", background: "var(--bg-elevated)" }}>
+        <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer" }}>
+          <input type="checkbox" checked={f.poweredBy} onChange={(e) => set("poweredBy", e.target.checked)} style={{ marginTop: 3 }} />
+          <span>
+            <span style={{ fontWeight: 700, fontSize: "0.85rem" }}>Show &ldquo;Powered by&rdquo; on the client&apos;s dashboard</span>
+            <span style={{ display: "block", ...hint }}>Your name, address, phone, email and website appear on their dashboard, so they know who to contact for more assistance.</span>
+          </span>
+        </label>
+        {f.poweredBy ? (
+          <div style={{ marginTop: 10 }} aria-label="What the client will see">
+            <p style={{ ...hint, marginTop: 0 }}>This is what the client will see. Fill in or change anything here; it is saved to <strong>My brand</strong> when you save the client.</p>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.6rem" }}>
+              <div style={{ gridColumn: "1 / -1" }}><label style={lab} htmlFor="pb-n">Name</label><input id="pb-n" className="input" style={field} maxLength={60} value={pb.name} onChange={(e) => setP("name", e.target.value)} placeholder="Your name or brand" /></div>
+              <div style={{ gridColumn: "1 / -1" }}><label style={lab} htmlFor="pb-a">Address</label><textarea id="pb-a" className="input" style={{ ...field, minHeight: 56 }} maxLength={200} value={pb.address} onChange={(e) => setP("address", e.target.value)} placeholder="Street, city, state, PIN" /></div>
+              <div><label style={lab} htmlFor="pb-p">Phone</label><input id="pb-p" className="input" style={field} inputMode="tel" value={pb.phone} onChange={(e) => setP("phone", e.target.value)} placeholder="+91 98310 12129" /></div>
+              <div><label style={lab} htmlFor="pb-w">WhatsApp</label><input id="pb-w" className="input" style={field} inputMode="tel" value={pb.whatsapp} onChange={(e) => setP("whatsapp", e.target.value)} placeholder="+91 98310 12129" /></div>
+              <div><label style={lab} htmlFor="pb-e">Email</label><input id="pb-e" className="input" style={field} type="email" value={pb.email} onChange={(e) => setP("email", e.target.value)} placeholder="you@business.com" /></div>
+              <div><label style={lab} htmlFor="pb-u">Website</label><input id="pb-u" className="input" style={field} value={pb.website} onChange={(e) => setP("website", e.target.value)} placeholder="https://" /></div>
+            </div>
+            {!pb.address.trim() && !pb.phone.trim() && !pb.email.trim() ? <p style={{ ...hint, color: "var(--warning, #EAB308)" }}>Add at least a phone number or an email so clients can reach you.</p> : null}
+          </div>
+        ) : null}
+      </div>
+
+      <div>
+        <span style={lab}>Dashboard internal colour</span>
+        <p style={{ ...hint, marginTop: 0 }}>The colours inside the client&apos;s dashboard: the page, the cards, the menu and the text. It changes when they next open or refresh their dashboard.</p>
+        <div role="radiogroup" aria-label="Dashboard internal colour" style={{ display: "grid", gap: 10, maxHeight: 360, overflowY: "auto", paddingRight: 4 }}>
+          {[
+            { label: "", list: [{ id: "", name: "Platform default", base: "#0A0A0F", panel: "#111114", elevated: "#18181E", border: "#26262E", text: "#F4F4F8", text2: "#A1A1AA", mode: "dark" as const }] },
+            { label: `Dark (${CLIENT_SCHEMES.filter((s) => s.mode === "dark").length})`, list: CLIENT_SCHEMES.filter((s) => s.mode === "dark") },
+            { label: `Light (${CLIENT_SCHEMES.filter((s) => s.mode === "light").length})`, list: CLIENT_SCHEMES.filter((s) => s.mode === "light") },
+          ].map((g) => (
+            <div key={g.label || "default"}>
+              {g.label ? <div style={{ fontSize: "0.7rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--text-muted)", margin: "2px 0 6px" }}>{g.label}</div> : null}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(112px,1fr))", gap: 8 }}>
+                {g.list.map((s) => {
+                  const on = f.internal === s.id;
+                  const dot = f.accent || DEFAULT_ACCENT;
+                  return (
+                    <button key={s.id || "default"} type="button" role="radio" aria-checked={on} aria-label={s.name} onClick={() => set("internal", s.id)}
+                      style={{ textAlign: "left", padding: 6, borderRadius: 10, cursor: "pointer", background: "var(--bg-elevated)", border: on ? "2px solid var(--accent)" : "1px solid var(--border)", color: "var(--text-primary)" }}>
+                      <span aria-hidden style={{ display: "grid", gridTemplateColumns: "22px 1fr", height: 44, borderRadius: 6, overflow: "hidden", border: `1px solid ${s.border}`, background: s.base }}>
+                        <span style={{ background: s.panel, borderRight: `1px solid ${s.border}` }} />
+                        <span style={{ padding: 5, display: "grid", gap: 3, alignContent: "start" }}>
+                          <span style={{ height: 6, width: "60%", borderRadius: 3, background: s.text }} />
+                          <span style={{ height: 14, borderRadius: 3, background: s.panel, border: `1px solid ${s.border}`, display: "flex", alignItems: "center", paddingLeft: 3 }}><span style={{ width: 8, height: 8, borderRadius: "50%", background: dot }} /></span>
+                        </span>
+                      </span>
+                      <span style={{ display: "block", marginTop: 4, fontSize: "0.7rem", fontWeight: 600 }}>{s.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+        {f.internal && !clientSchemeById(f.internal) ? <p style={{ ...hint, color: "var(--warning, #EAB308)" }}>That colour is no longer available. Pick another.</p> : null}
       </div>
 
       <div>
@@ -430,6 +520,7 @@ function BrandModal({ brand, onClose, onSaved }: { brand: Brand; onClose: () => 
         <div><label style={lab} htmlFor="wb-e">Email</label><input id="wb-e" className="input" style={field} type="email" value={b.email} onChange={(e) => set("email", e.target.value)} /></div>
         <div><label style={lab} htmlFor="wb-u">Website (https)</label><input id="wb-u" className="input" style={field} value={b.website} onChange={(e) => set("website", e.target.value)} placeholder="https://" /></div>
       </div>
+      <div><label style={lab} htmlFor="wb-a">Address</label><textarea id="wb-a" className="input" style={{ ...field, minHeight: 64 }} maxLength={200} value={b.address ?? ""} onChange={(e) => set("address", e.target.value)} placeholder="Street, city, state, PIN" /><p style={hint}>Shown to clients in &ldquo;Powered by&rdquo; on their dashboard.</p></div>
     </Modal>
   );
 }

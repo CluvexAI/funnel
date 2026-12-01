@@ -27,6 +27,17 @@ function PublicFunnelContent() {
   const funnelResolved = useFunnelResolved(slug);
   const builderResolved = useBuilderResolved(slug);
 
+  // Count one view per browser tab session for the owner's Analytics (never for the owner's preview).
+  useEffect(() => {
+    if (isPreview || !slug) return;
+    const mark = `cx:lmv:${slug}`;
+    try {
+      if (window.sessionStorage.getItem(mark)) return;
+      window.sessionStorage.setItem(mark, "1");
+    } catch { /* storage unavailable: the server still allows one view per address per 30 minutes */ }
+    void fetch(`/api/lead-magnets/${encodeURIComponent(slug)}/view`, { method: "POST", keepalive: true }).catch(() => undefined);
+  }, [isPreview, slug]);
+
   const footer = (
     <footer
       style={{

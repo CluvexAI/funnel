@@ -22,6 +22,23 @@ export function countResellerClaims(offerId: string, resellerId?: string): numbe
 const norm = (s: string): string => s.trim().toLowerCase();
 
 /** May this reseller take this offer now? Says why not in plain words. */
+/**
+ * The offer an admin marked as the renewal page: any reseller account may pay it, early or late and as often as the term runs out, so the
+ * audience and the one-claim-per-account limit don't apply. It must still be on (not paused, started, not ended, seats left) and the account
+ * must not be paused or suspended.
+ */
+export function checkRenewalEligibility(offer: ResellerOffer, ws: string, now = Date.now()): OfferEligibility {
+  const status = computeOfferStatus(offer, now, countSeatsTaken(offer.id, now));
+  if (status === "paused") return { eligible: false, reason: "It is paused right now." };
+  if (status === "scheduled") return { eligible: false, reason: "It has not started yet." };
+  if (status === "ended") return { eligible: false, reason: "It has ended." };
+  if (status === "draft") return { eligible: false, reason: "It is switched off." };
+  const acc = getAccount(ws);
+  if (!acc) return { eligible: false, reason: "This is for reseller accounts." };
+  if (acc.hold || acc.accountState === "suspended") return { eligible: false, reason: "This account is paused or suspended." };
+  return { eligible: true };
+}
+
 export function checkOfferEligibility(offer: ResellerOffer, ws: string, now = Date.now()): OfferEligibility {
   const seatsTaken = countSeatsTaken(offer.id, now);
   const status = computeOfferStatus(offer, now, seatsTaken);

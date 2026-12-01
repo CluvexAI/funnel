@@ -25,6 +25,8 @@ interface Saved {
   defaultGateway: GatewayId;
   /** What the reseller membership costs and how long it lasts. null amount = not set: membership checkout stays closed. */
   membership: { amountInr: number | null; termMonths: number };
+  /** The reseller offer (Control → Reseller Offers) whose price and term the "Renew your reseller account" window uses. "" = none: the membership price above is used. */
+  renewalOfferId: string;
   updatedAt: number;
 }
 const io = docIO("platform-payments", "PLATFORM_PAYMENTS_STORE_PATH", "platform-payments-store.json");
@@ -35,6 +37,7 @@ const blank = (): Saved => ({
   paypal: { clientId: "", secretEnc: "", mode: "sandbox", enabled: false },
   defaultGateway: "razorpay",
   membership: { amountInr: null, termMonths: 12 },
+  renewalOfferId: "",
   updatedAt: 0,
 });
 
@@ -51,6 +54,7 @@ function load(): Saved {
       amountInr: typeof raw.membership?.amountInr === "number" && raw.membership.amountInr > 0 ? raw.membership.amountInr : null,
       termMonths: Number.isInteger(raw.membership?.termMonths) && (raw.membership!.termMonths as number) >= 1 && (raw.membership!.termMonths as number) <= 60 ? (raw.membership!.termMonths as number) : 12,
     },
+    renewalOfferId: typeof raw.renewalOfferId === "string" ? raw.renewalOfferId.slice(0, 80) : "",
     updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
   };
 }
@@ -107,6 +111,9 @@ export function platformWebhookSecrets(e: NodeJS.ProcessEnv = process.env): { ra
   const s = load();
   return { razorpay: env(e, "PLATFORM_RAZORPAY_WEBHOOK_SECRET") || dec(s.razorpay.webhookSecretEnc), stripe: env(e, "PLATFORM_STRIPE_WEBHOOK_SECRET") || dec(s.stripe.webhookSecretEnc) };
 }
+
+export const getRenewalOfferId = (): string => load().renewalOfferId;
+export function setRenewalOfferId(id: string): void { const s = load(); s.renewalOfferId = id.trim().slice(0, 80); save(s); }
 
 export interface MembershipPricing { amountInr: number | null; termMonths: number }
 export const getMembershipPricing = (): MembershipPricing => ({ ...load().membership });

@@ -27,7 +27,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${inter.variable} ${playfair.variable}`} data-accent="pink" data-scroll-behavior="smooth">
+    <html lang="en" className={`${inter.variable} ${playfair.variable}`} data-accent="pink" data-scroll-behavior="smooth" suppressHydrationWarning>
       {/* Browser extensions (e.g. ColorZilla's cz-shortcut-listen) add attributes to <body> before React loads. */}
       <body suppressHydrationWarning>{children}</body>
     </html>

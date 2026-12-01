@@ -2,7 +2,7 @@
 // console app and which access switches (lib/admin/access.ts) it opens. Client Portals and Outreach are NOT sellable and are
 // refused everywhere (plan §5.3).
 
-export type WlCategory = "grow" | "agency" | "store";
+export type WlCategory = "grow" | "agency" | "store" | "library";
 export interface WlTool {
   key: string;
   name: string;
@@ -21,6 +21,7 @@ export const WL_CATEGORIES: { key: WlCategory; name: string; blurb: string }[] =
   { key: "grow", name: "Grow My Business", blurb: "Pages, leads, ads and content" },
   { key: "agency", name: "Agency Tools", blurb: "Find clients and close deals" },
   { key: "store", name: "Store & Business", blurb: "Shop, offers, reviews and invoices" },
+  { key: "library", name: "Tool Library", blurb: "AI tools for brand, website and content" },
 ];
 
 export const WL_TOOLS: readonly WlTool[] = [
@@ -40,6 +41,16 @@ export const WL_TOOLS: readonly WlTool[] = [
   { key: "reviews", name: "Reviews", tagline: "Collect and show reviews", category: "store", access: [], status: "soon", accent: "#FBBF24" },
   { key: "invoices", name: "Invoices", tagline: "Bill your customers", category: "store", access: [], status: "soon", accent: "#34D399" },
   { key: "paid-ads", name: "Paid Ads", tagline: "Run ads from one place", category: "store", appKey: "ai-ads", access: ["ai-ads"], status: "active", accent: "#F43F5E" },
+  // The Tool Library's own tools (lib/tool-library/catalogue.ts, same keys). They have no Apps tile of their own: a client's Apps page lists the
+  // ones it was given. AI Video and AI Voice Assistant run on ONE shared studio / voice platform for the whole company (no separate data per
+  // client), so they are listed but can't be given to a client.
+  { key: "website-builder", name: "Website Builder", tagline: "A complete website from a few words", category: "library", access: ["website-builder"], status: "active", accent: "#F43F5E" },
+  { key: "logo-maker", name: "Logo Maker", tagline: "A logo, colours and fonts for the brand", category: "library", access: ["logo-maker"], status: "active", accent: "#60A5FA" },
+  { key: "seo-aeo-geo", name: "SEO, AEO & GEO Optimizer", tagline: "Rank on Google and get cited by AI search", category: "library", access: ["seo-geo"], status: "active", accent: "#A78BFA" },
+  { key: "thumbnail-generator", name: "Thumbnail Generator", tagline: "Click-worthy YouTube thumbnails", category: "library", access: ["thumbnail-generator"], status: "active", accent: "#34D399" },
+  { key: "short-video-reels", name: "Short Video Reels", tagline: "Long videos into captioned vertical clips", category: "library", access: ["short-video-reels"], status: "active", accent: "#FBBF24" },
+  { key: "ai-video", name: "AI Video Creation", tagline: "Videos from an idea or script", category: "library", access: ["ai-video"], status: "soon", accent: "#38BDF8" },
+  { key: "ai-voice-assistant", name: "AI Voice Assistant", tagline: "A voice agent that answers calls", category: "library", access: ["ai-voice-assistant"], status: "soon", accent: "#FB923C" },
 ];
 
 /** Never sellable, whatever the request says. */
@@ -48,7 +59,7 @@ export const NOT_SELLABLE: readonly string[] = ["client-portals", "client-portal
 /** Console pages a client may open whatever tools they have. */
 export const CLIENT_ALWAYS_PAGES = ["/apps", "/account", "/support", "/notifications", "/coming-soon", "/settings", "/trial-ended"];
 /** Console pages a client may never open: the reseller's own program and Client Portals / Outreach. */
-export const CLIENT_DENIED_PAGES = ["/reselling", "/client-portals", "/tool-library", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/control", "/outreach", "/ai-video", "/ai-voice-assistant", "/social-media", "/short-video-reels"];
+export const CLIENT_DENIED_PAGES = ["/reselling", "/client-portals", "/tool-library", "/control", "/outreach", "/ai-video", "/ai-voice-assistant", "/social-media"];
 
 export const toolByKey = (key: string): WlTool | undefined => WL_TOOLS.find((t) => t.key === key);
 export const isGrantable = (key: string): boolean => !NOT_SELLABLE.includes(key) && toolByKey(key)?.status === "active";
@@ -59,7 +70,7 @@ export const appKeysFor = (granted: readonly string[]): string[] => granted.flat
 /** Every access switch on for these tools. Settings stays on for the client's own payments and brand; everything else is off. */
 export function accessFor(granted: readonly string[]): Record<string, boolean> {
   const on = new Set<string>(["settings", ...granted.flatMap((k) => toolByKey(k)?.access ?? [])]);
-  const all = ["lead-magnets", "pipeline", "inbox", "contacts", "client-portals", "courses", "webinars", "link-in-bio", "calendar", "digital-products", "online-store", "ai-audit", "lead-finder", "ai-ads", "analytics", "tasks", "automation", "sales", "settings", "tool-library", "website-builder", "logo-maker", "seo-geo", "outreach"];
+  const all = ["lead-magnets", "pipeline", "inbox", "contacts", "client-portals", "courses", "webinars", "link-in-bio", "calendar", "digital-products", "online-store", "social-media", "ai-audit", "lead-finder", "ai-ads", "analytics", "tasks", "automation", "sales", "settings", "tool-library", "website-builder", "logo-maker", "seo-geo", "thumbnail-generator", "short-video-reels", "ai-video", "ai-voice-assistant", "outreach"];
   const out: Record<string, boolean> = Object.fromEntries(all.map((k) => [k, on.has(k)]));
   out["client-portals"] = false; // never sold here
   out["tool-library"] = false; // a client can't resell
@@ -76,6 +87,7 @@ const PAGES: Record<string, string[]> = {
   "lead-magnets": ["/lead-magnets"], pipeline: ["/pipeline"], inbox: ["/inbox"], contacts: ["/contacts"], courses: ["/courses"], webinars: ["/webinars"],
   "link-in-bio": ["/link-in-bio"], calendar: ["/calendar"], "digital-products": ["/digital-products"], "online-store": ["/online-store"], "ai-audit": ["/ai-audit"],
   "lead-finder": ["/lead-finder"], "ai-ads": ["/ai-ads"], analytics: ["/analytics"], tasks: ["/tasks"], automation: ["/automation"], sales: ["/sales-pipeline", "/record-sale"],
+  "website-builder": ["/website-builder"], "logo-maker": ["/logo-maker"], "seo-geo": ["/seo-geo"], "thumbnail-generator": ["/thumbnail-generator"], "short-video-reels": ["/short-video-reels"],
 };
 /** Console pages a client with these tools may open (besides the always-open ones). */
 export const hrefsFor = (granted: readonly string[]): string[] => [...new Set(granted.flatMap((k) => (toolByKey(k)?.access ?? []).flatMap((a) => PAGES[a] ?? [])))];

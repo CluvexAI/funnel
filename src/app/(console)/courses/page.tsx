@@ -46,9 +46,31 @@ export default function CoursesPage() {
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap", marginBottom: "1.5rem" }}>
-        <div>
-          <h1 className="page-title">Courses</h1>
-          <p className="page-subtitle">Host free or paid video courses with a clean, branded player. Each academy has its own public link, look, courses and enrollments.</p>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: "0.75rem", minWidth: 0 }}>
+          <Link
+            href="/apps"
+            aria-label="Back to Apps"
+            title="Back to Apps"
+            style={{
+              width: "34px",
+              height: "34px",
+              borderRadius: "50%",
+              background: "var(--bg-elevated)",
+              border: "1px solid var(--border)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "var(--text-primary)",
+              fontSize: "1rem",
+              flexShrink: 0,
+            }}
+          >
+            ←
+          </Link>
+          <div>
+            <h1 className="page-title">Courses</h1>
+            <p className="page-subtitle">Host free or paid video courses with a clean, branded player. Each academy has its own public link, look, courses and enrollments.</p>
+          </div>
         </div>
         <button className="btn-primary" id="new-academy-btn" onClick={() => { setName(""); setError(""); setOpen(true); }}>+ New academy</button>
       </div>

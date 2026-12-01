@@ -12,6 +12,7 @@ import { useMe } from "@/components/auth/use-me";
 import { BrandingThemePanel } from "@/components/theme/branding-theme-panel";
 import { cleanPhone, cleanWebsite, validPhone } from "@/lib/ai-audit/contact";
 import { GatewayConnections, PaymentsHub } from "@/components/payments/settings";
+import { BillingHub } from "@/components/settings/billing-hub";
 
 const LOGO_KEY = "cluvex:branding-logo";
 // Stored in InsForge (see lib/sync/remote-key.ts); the old localStorage key is read once to migrate it up.
@@ -30,7 +31,8 @@ function ClientOnlyColorInput({ value, onChange }: { value: string; onChange: (h
 export default function SettingsPage() {
   const me = useMe();
   const [activeTab, setActiveTab] = useState("branding");
-  const tabs = ["Branding", "Integrations", "AI Agents", "Lead Scoring", "Payments", "Calendar"];
+  // "Billing" is what a reseller pays the platform (membership, client portals, white-label clients, credits); only a reseller account has any.
+  const tabs = ["Branding", "Integrations", "AI Agents", "Lead Scoring", "Payments", ...(me?.kind === "reseller" && !me.clientOf ? ["Billing"] : []), "Calendar"];
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [brandName, setBrandName] = useState(DEFAULT_BRAND.name);
@@ -50,7 +52,7 @@ export default function SettingsPage() {
   useEffect(() => {
     const h = window.location.hash.slice(1).toLowerCase();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- deep link: /settings#calendar
-    if (["branding", "integrations", "ai agents", "lead scoring", "payments", "calendar"].includes(decodeURIComponent(h))) setActiveTab(decodeURIComponent(h));
+    if (["branding", "integrations", "ai agents", "lead scoring", "payments", "billing", "calendar"].includes(decodeURIComponent(h))) setActiveTab(decodeURIComponent(h));
   }, []);
 
   useEffect(() => {
@@ -470,6 +472,8 @@ export default function SettingsPage() {
       )}
 
       {activeTab === "payments" && <PaymentsHub onGoIntegrations={() => setActiveTab("integrations")} />}
+
+      {activeTab === "billing" && <BillingHub />}
 
       {activeTab === "calendar" && <CalendarSettingsPanel />}
     </>
