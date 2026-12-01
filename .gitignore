@@ -18,6 +18,8 @@
 # next.js
 /.next/
 /.next-prod/
+/.next-build/
+/.next-trace/
 /out/
 
 # production

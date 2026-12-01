@@ -164,3 +164,26 @@ build triggers off: it runs only when you start it. Only the `docker`, `cluvex-p
    files read from computed paths are still included.
 5. **Playwright image tag** `mcr.microsoft.com/playwright:v1.64.1-noble`: confirm it exists before
    enabling `RUN_E2E`.
+
+---
+
+## 6. What the app needs after a deploy (settings added since the first version)
+
+**In `/opt/cluvex/.env.production`** (the full list, with comments, is `deploy/production.env.example`):
+
+| Needed for | Variables |
+|---|---|
+| Billing jobs (portals block themselves on non-payment, reminders) | `CRON_SECRET`, and the schedule in `deploy/cron.md` |
+| Reseller membership, "Renew your reseller account", client-portal subscriptions, Build Credits | `PLATFORM_RAZORPAY_KEY_ID`, `PLATFORM_RAZORPAY_KEY_SECRET`, `PLATFORM_RAZORPAY_WEBHOOK_SECRET` (Razorpay webhook `https://<domain>/api/billing/webhook/razorpay`, event `order.paid`). Stripe / PayPal are optional. Keys can instead be saved by an admin in Control → Payments |
+| Email replies in the Inbox, verification codes, white-label welcome emails | `SMTP_*`, `MAIL_FROM`, `MAIL_FROM_NAME` |
+| LinkedIn Outreach prospect search | one of `DECODO_API_KEY`, `BRIGHTDATA_API_KEY` (+ `BRIGHTDATA_SERP_ZONE`, `BRIGHTDATA_SERP_COUNTRY`), `GOOGLE_CSE_KEY` + `GOOGLE_CSE_CX`, `DATAFORSEO_LOGIN` + `DATAFORSEO_PASSWORD` |
+| AI backup route for every agent | `OMNIROUTE_BASE_URL`, `OMNIROUTE_API_KEY`, `OMNIROUTE_DEFAULT_MODEL` |
+
+**In the app, once, as the admin** (these are data, not environment):
+1. Control → Payments: the reseller membership price and the UPI / bank details.
+2. Control → Reseller offers: on the offer whose price "Renew Now" should charge, press **Use for renewals** (and give it a far-off end date). With none marked, the membership price is used.
+3. Control → White Label and Control → Client Portals: where unpaid clients and portals are unblocked, given more days, blocked or marked paid.
+
+**Tools that start local processes are off in the container.** `docker-compose.prod.yml` sets `DOGRAH_AUTOSTART=0` and `AI_VIDEO_AUTOSTART=0`: the image has no Docker engine, Python or studio folder. Run the AI Voice Assistant (Dograh) and the AI Video studio elsewhere and set `DOGRAH_API_URL`, `DOGRAH_UI_URL` and `OPEN_HIGGSFIELD_URL`; until then their pages say they are not available.
+
+**How long the pipeline takes** (so a timeout is not mistaken for a hang): the type check about 3 minutes, the production build about 8 on a slow disk. A type error fails the image build, so run `npx tsc --noEmit -p .` to the end (no `timeout` shorter than 4 minutes) before pushing to `main`.

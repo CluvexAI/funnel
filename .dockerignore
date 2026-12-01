@@ -13,6 +13,8 @@ client_secret*.json
 node_modules/
 .next/
 .next-e2e*/
+.next-build/
+.next-trace/
 .npm-cache/
 *.tsbuildinfo
 

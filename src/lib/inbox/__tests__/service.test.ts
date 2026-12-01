@@ -17,7 +17,8 @@ async function load(leads: unknown[] = [lead()], suppression: unknown[] = []) {
   if (leads) expect(crm.writeCrm({ pipelines: [], lanes: [], leads, suppression }, 0, [], T).ok).toBe(true);
   return { svc, store };
 }
-const okSend = () => vi.fn(async () => ({ ok: true as const, id: "m1" }));
+type Mail = { to: string; subject: string; text: string; replyTo?: string; fromName?: string };
+const okSend = () => vi.fn(async (_mail: Mail) => ({ ok: true as const, id: "m1" }));
 
 beforeEach(() => {
   dir = mkdtempSync(path.join(os.tmpdir(), "inbox-"));

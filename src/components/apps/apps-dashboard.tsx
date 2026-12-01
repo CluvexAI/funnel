@@ -235,13 +235,14 @@ function ClientHelp({ brand, businessName, poweredBy }: { brand: ClientMe["brand
   const links = [wa ? ["WhatsApp", `https://wa.me/${wa}`] : null, brand.phone ? ["Call", `tel:${brand.phone.replace(/[^\d+]/g, "")}`] : null, brand.email ? ["Email", `mailto:${brand.email}`] : null, brand.website ? ["Website", brand.website] : null].filter((l): l is string[] => !!l);
   // "Powered by": the provider's name, address and contact details, for more help. Shown only when the provider switched it on for this client.
   const site = /^https:\/\//i.test(brand.website) ? brand.website : "";
-  const rows: [string, React.ReactNode][] = [
+  type Row = [string, React.ReactNode];
+  const rows = ([
     brand.address ? ["Address", brand.address] : null,
     brand.phone ? ["Phone", <a key="p" href={`tel:${brand.phone.replace(/[^\d+]/g, "")}`} style={{ color: "var(--accent-light)" }}>{brand.phone}</a>] : null,
     wa ? ["WhatsApp", <a key="w" href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" style={{ color: "var(--accent-light)" }}>{brand.whatsapp}</a>] : null,
     brand.email ? ["Email", <a key="e" href={`mailto:${brand.email}`} style={{ color: "var(--accent-light)" }}>{brand.email}</a>] : null,
     site ? ["Website", <a key="s" href={site} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-light)" }}>{site.replace(/^https:\/\//i, "")}</a>] : null,
-  ].filter((r): r is [string, React.ReactNode] => !!r);
+  ] as (Row | null)[]).filter((r): r is Row => !!r);
   if (poweredBy) {
     return (
       <div className="card" id="powered-by" style={{ marginTop: "2rem" }}>
