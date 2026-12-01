@@ -82,7 +82,7 @@ export function saveBrand(ws: string, resellerName: string, input: Record<string
 
 // ─── Status ─────────────────────────────────────────────────────────────────
 
-export type WlStatus = "trial" | "paid" | "renewal_soon" | "frozen" | "paused" | "archived";
+export type WlStatus = "trial" | "paid" | "renewal_soon" | "frozen" | "paused" | "archived" | "blocked";
 export interface ClientView extends Omit<WlClient, "userId" | "workspaceId"> {
   status: WlStatus;
   /** Days to the end of the trial or paid year (negative once it has passed). */
@@ -96,9 +96,11 @@ export interface ClientView extends Omit<WlClient, "userId" | "workspaceId"> {
  * The access end the account really stops at: the end of the paid year plus the grace days, or the end of the free trial (30 days, with NO grace and
  * nothing a reseller can set to make it longer), or the reseller's own earlier date, whichever is first.
  */
-export function effectiveEnd(c: Pick<WlClient, "state" | "trialEndsAt" | "termEnd" | "accessExpiresAt">): number {
+export function effectiveEnd(c: Pick<WlClient, "state" | "trialEndsAt" | "termEnd" | "accessExpiresAt"> & { adminUntil?: number }): number {
   const billing = c.state === "paid" && c.termEnd ? c.termEnd + WL.GRACE_DAYS * WL.DAY : c.trialEndsAt;
-  return c.accessExpiresAt ? Math.min(billing, c.accessExpiresAt) : billing;
+  const own = c.accessExpiresAt ? Math.min(billing, c.accessExpiresAt) : billing;
+  // A platform admin's extension (after non-payment, or an unblock) is the one thing that can run past the trial / term and the reseller's own date.
+  return c.adminUntil ? Math.max(own, c.adminUntil) : own;
 }
 
 export function statusOf(c: WlClient, now = Date.now()): { status: WlStatus; daysLeft: number; expired: boolean } {
@@ -106,6 +108,7 @@ export function statusOf(c: WlClient, now = Date.now()): { status: WlStatus; day
   const daysLeft = Math.ceil((end - now) / WL.DAY);
   const expired = now >= effectiveEnd(c);
   if (c.state === "archived" || c.state === "deleted") return { status: "archived", daysLeft, expired };
+  if (c.adminBlocked) return { status: "blocked", daysLeft, expired };
   if (c.state === "paused") return { status: "paused", daysLeft, expired };
   if (expired) return { status: "frozen", daysLeft, expired };
   if (c.state === "paid") return { status: daysLeft <= WL.RENEWAL_SOON_DAYS ? "renewal_soon" : "paid", daysLeft, expired };
@@ -139,7 +142,7 @@ const switchesFor = (c: WlClient): Record<string, boolean> => ({ ...Object.fromE
 /** Writes the client's state onto its sign-in account and its tool switches, so the proxy and every route enforce it. */
 export function syncClient(c: WlClient, now = Date.now()): void {
   const end = effectiveEnd(c);
-  const paused = c.state === "paused" || c.state === "archived" || c.state === "deleted";
+  const paused = c.state === "paused" || c.state === "archived" || c.state === "deleted" || !!c.adminBlocked;
   mutateAuthDb((db) => {
     const u = db.users.find((x) => x.id === c.userId);
     if (!u) return;
@@ -336,6 +339,7 @@ export async function actOnClient(ws: string, actorEmail: string, resellerName: 
   const c = mine(ws, id);
   if (!c) return fail(404, "not_found", "Client not found.");
   if (action === "resend-welcome") return { ok: true, client: viewOf(c, loadWl().payments, now), emailed: await sendWelcome(c, getBrand(ws, resellerName), baseUrl, now) };
+  if (c.adminBlocked && action === "resume") return fail(403, "blocked", "This account is blocked by the platform. Contact support.");
   const next: WlClient = { ...c };
   if (action === "pause") next.state = "paused";
   else if (action === "resume") next.state = c.termEnd && c.termEnd > 0 && c.termStart ? "paid" : "trial";
@@ -351,6 +355,7 @@ export async function actOnClient(ws: string, actorEmail: string, resellerName: 
 export function payNow(ws: string, actorEmail: string, id: string, now = Date.now()): { ok: true; client: ClientView; balanceAfter: number } | (Fail & { balance?: number; needed?: number }) {
   const c = mine(ws, id);
   if (!c) return fail(404, "not_found", "Client not found.");
+  if (c.adminBlocked) return fail(403, "blocked", "This account is blocked by the platform. Contact support.");
   if (c.state === "archived" || c.state === "paused") return fail(409, "not_active", "Switch the account on first.");
   const renewing = c.state === "paid" && !!c.termEnd;
   const from = renewing && (c.termEnd as number) > now ? (c.termEnd as number) : now;
@@ -418,7 +423,7 @@ export function clientBootstrap(userId: string, now = Date.now()) {
     loginPath: `/login/${brand.slug}/${c.publicId}`,
     internal: c.internal ?? "", themeCss: themeCssFor(c, brand.accent),
     businessName: c.businessName, clientName: c.clientName, tools: c.tools, appKeys: appKeysOf(c.tools), hrefs: hrefsFor(c.tools), accent: c.accent || brand.accent,
-    frozen: s.status === "frozen" || s.status === "paused", brand: { name: brand.name, logoUrl: brand.logoUrl, whatsapp: brand.whatsapp, phone: brand.phone, email: brand.email, website: brand.website, address: c.poweredBy === false ? "" : brand.address },
+    frozen: s.status === "frozen" || s.status === "paused" || s.status === "blocked", brand: { name: brand.name, logoUrl: brand.logoUrl, whatsapp: brand.whatsapp, phone: brand.phone, email: brand.email, website: brand.website, address: c.poweredBy === false ? "" : brand.address },
     /** Show "Powered by" with the provider's name, address and contact details. The address is only sent when it is shown. */
     poweredBy: c.poweredBy !== false,
     clientId: c.id,
@@ -442,3 +447,51 @@ export function loginMeta(slug: string, publicId = "") {
   const poweredBy = c ? c.poweredBy !== false : true;
   return { client: c ? { businessName: c.businessName, clientName: c.clientName, accent: c.accent } : null, slug: brand.slug, name: brand.name, logoUrl: brand.logoUrl, accent: brand.accent, tagline: brand.tagline, bullets: brand.bullets, whatsapp: brand.whatsapp, phone: brand.phone, email: brand.email, website: brand.website, address: poweredBy ? brand.address : "", poweredBy, themeCss: c ? themeCssFor(c, brand.accent) : "" };
 }
+
+// ─── Platform admin: every client, blocked or due, and what the admin may do about it ────────────────────────────────
+
+export interface AdminClientRow extends ClientView {
+  /** The moment access really stops (paid year or trial, the reseller's own date, or an admin's extension). */
+  endsAt: number;
+}
+
+/** Every white-label client of every reseller, with the date its access ends. For the Control Center only. */
+export function adminListClients(now = Date.now()): AdminClientRow[] {
+  const db = loadWl();
+  return db.clients.filter((c) => c.state !== "deleted").map((c) => ({ ...viewOf(c, db.payments, now), endsAt: effectiveEnd(c) })).sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export type AdminClientAction = "extend" | "unblock" | "block" | "mark-paid";
+export const ADMIN_EXTEND_MAX_DAYS = 365;
+
+/**
+ * What a platform admin can do about a client the reseller did not pay for (it blocks itself when the trial or paid year ends):
+ *   extend     more days from now (or from the end, if that is later): also unblocks. This is how a trial is extended after it has ended.
+ *   unblock    lifts an admin block; if the account has also run out, it gets `days` (default 7) so it really works again.
+ *   block      switches it off whatever its dates say; the reseller cannot lift it.
+ *   mark-paid  a paid year from now without taking credits.
+ * Everything is written to the admin audit log with the reason.
+ */
+export function adminClientAction(id: string, action: AdminClientAction, input: { days?: unknown; reason?: unknown }, actor: { id: string; email: string }, now = Date.now()): { ok: true; client: AdminClientRow } | Fail {
+  const c = loadWl().clients.find((x) => x.id === id && x.state !== "deleted");
+  if (!c) return fail(404, "not_found", "Client not found.");
+  const reason = text(input.reason, 300);
+  const days = Number(input.days);
+  const needDays = action === "extend" || (action === "unblock" && effectiveEnd(c) <= now);
+  const gift = input.days === undefined || input.days === null || input.days === "" ? 7 : days;
+  if (needDays && (!Number.isFinite(gift) || gift < 1 || gift > ADMIN_EXTEND_MAX_DAYS)) return fail(400, "days", `Enter between 1 and ${ADMIN_EXTEND_MAX_DAYS} days.`);
+  const next: WlClient = { ...c };
+  if (action === "block") next.adminBlocked = true;
+  else if (action === "mark-paid") { next.state = "paid"; next.termStart = now; next.termEnd = now + 365 * WL.DAY; next.trialEndsAt = Math.max(next.trialEndsAt, now); next.adminBlocked = false; if (next.accessExpiresAt && next.accessExpiresAt < next.termEnd) next.accessExpiresAt = null; }
+  else {
+    next.adminBlocked = false;
+    if (needDays) next.adminUntil = Math.max(now, effectiveEnd(c), c.adminUntil ?? 0) + Math.floor(gift) * WL.DAY;
+    if (c.state === "paused" || c.state === "archived") next.state = c.termEnd && c.termStart ? "paid" : "trial"; // an unblock brings a switched-off account back too
+  }
+  mutateWl((db) => { const i = db.clients.findIndex((x) => x.id === id); if (i >= 0) db.clients[i] = next; });
+  syncClient(next, now);
+  recordAudit({ actorId: actor.id, actorEmail: actor.email, action: `wl.admin.${action}`, targetType: "wl-client", targetId: id, reason: reason || `Admin ${action}`, details: { business: c.businessName, reseller: c.resellerWs, ...(needDays ? { days: Math.floor(gift), until: next.adminUntil } : {}) } });
+  const db = loadWl();
+  return { ok: true, client: { ...viewOf(next, db.payments, now), endsAt: effectiveEnd(next) } };
+}
+

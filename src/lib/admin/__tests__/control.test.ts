@@ -250,3 +250,37 @@ describe("AI Video Creation (the shared Open-Higgsfield studio)", () => {
     expect(access.accessRefusal(null, null, "/ai-video")).toBeNull(); // the Company is never limited
   });
 });
+
+describe("a reseller who did not renew", () => {
+  const DAY = 86_400_000;
+  const stored = (id: string) => getAuthDb().users.find((u) => u.resellerId === id)!;
+
+  it("shows as expired in the admin list by itself, when the trial or the paid year ran out, without anybody changing a switch", () => {
+    mutateAuthDb((db) => { const u = db.users.find((x) => x.resellerId === A)!; u.trialEndsAt = Date.now() - 2 * DAY; });
+    mutateAuthDb((db) => { const u = db.users.find((x) => x.resellerId === B)!; u.accountState = "paid"; u.paidUntil = Date.now() - DAY; });
+    expect(stored(A).accountState).toBe("trial"); // still what the admin left it as...
+    const rows = ws.listAccounts();
+    expect(rows.find((r) => r.resellerId === A)!.accountState).toBe("expired"); // ...but what the app acts on, and what the admin sees
+    expect(rows.find((r) => r.resellerId === B)!.accountState).toBe("expired");
+    expect(ws.getAccount(A)!.accountState).toBe("expired");
+  });
+
+  it("is unblocked at once when the admin extends the trial, even after it ended, and is blocked again when the extra days run out", () => {
+    mutateAuthDb((db) => { db.users.find((x) => x.resellerId === A)!.trialEndsAt = Date.now() - 5 * DAY; });
+    expect(ws.getAccount(A)!.accountState).toBe("expired");
+    const r = ws.extendTrial(A, 10, "waiting for the transfer", admin);
+    expect(r.ok).toBe(true);
+    expect(ws.getAccount(A)!.accountState).toBe("trial");
+    expect(stored(A).trialEndsAt! - Date.now()).toBeGreaterThan(9 * DAY);
+    mutateAuthDb((db) => { db.users.find((x) => x.resellerId === A)!.trialEndsAt = Date.now() - 1000; });
+    expect(ws.getAccount(A)!.accountState).toBe("expired");
+  });
+
+  it("is unblocked by marking it paid, and every one of these actions is in the audit log with the admin and the reason", () => {
+    mutateAuthDb((db) => { db.users.find((x) => x.resellerId === A)!.trialEndsAt = Date.now() - 3 * DAY; });
+    expect(ws.markPaid(A, 365, "paid by UPI", admin).ok).toBe(true);
+    expect(ws.getAccount(A)!.accountState).toBe("paid");
+    const log = audit.listAudit({});
+    expect(log.some((e) => e.action === "account.mark-paid" && e.actorEmail === "admin@x.in" && e.reason === "paid by UPI")).toBe(true);
+  });
+});

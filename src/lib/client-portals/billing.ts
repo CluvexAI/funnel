@@ -6,6 +6,8 @@
 // unpaid after grace → **Frozen**, and Pay restores instantly.
 
 import { pushAudit } from "./audit";
+import { liveBillingState } from "./billing-state";
+export { liveBillingState };
 import { pushNotification } from "./notifications";
 import { activePricing, findBilling, findPortal, mutatePortalsDb, uid } from "./store";
 import type { CreditLedgerEntry, LedgerType, PortalsDb, PortalBilling } from "./types";
@@ -206,6 +208,44 @@ export function adjustCredits(
     });
   }
   return result;
+}
+
+// ─── Platform admin: a portal blocked (or due) for non-payment ─────────────────────────────────────────────────────
+
+export type PortalAdminAction = "extend" | "unblock" | "block" | "mark-paid";
+export const ADMIN_PORTAL_MAX_DAYS = 365;
+
+/**
+ * What the platform admin may do about a portal that was not paid for (it blocks itself when the grace days or the paid year run out):
+ *   extend     more days from now: the portal is Due again until then, and blocks itself again if still unpaid. This is "extend the trial after it ended".
+ *   unblock    the same, for a blocked portal (default 7 days)
+ *   block      switch it off now
+ *   mark-paid  a paid year from now, without taking credits
+ * No credits move. The portal's audit trail records who did it and why.
+ */
+export function adminPortalBilling(db: PortalsDb, portalId: string, action: PortalAdminAction, days: number, adminId: string, reason: string, now: number): { ok: true; billing: PortalBilling } | { ok: false; error: string } {
+  const portal = findPortal(db, portalId);
+  const billing = findBilling(db, portalId);
+  if (!portal || !billing) return { ok: false, error: "Portal not found." };
+  if (billing.state === "cancelled") return { ok: false, error: "This portal has no subscription to manage." };
+  const live = liveBillingState(billing, now);
+  if (action === "extend" || action === "unblock") {
+    if (!Number.isFinite(days) || days < 1 || days > ADMIN_PORTAL_MAX_DAYS) return { ok: false, error: `Enter between 1 and ${ADMIN_PORTAL_MAX_DAYS} days.` };
+    if (live === "paid") return { ok: false, error: "This portal is paid and active: there is nothing to extend." };
+    billing.state = "due";
+    billing.graceEndsAt = Math.max(now, billing.graceEndsAt ?? 0) + Math.floor(days) * 86_400_000;
+    billing.remindersSent = [];
+  } else if (action === "block") {
+    billing.state = "frozen";
+  } else {
+    billing.state = "paid";
+    billing.termStart = now;
+    billing.termEnd = now + 365 * 86_400_000;
+    billing.graceEndsAt = null;
+    billing.remindersSent = [];
+  }
+  pushAudit(db, { portalId, agencyId: portal.agencyId, actorType: "system", actorId: `admin:${adminId}`, action: action === "block" ? "billing.frozen" : action === "mark-paid" ? "billing.renewed" : "billing.due", details: { admin: true, action, reason, ...(action === "extend" || action === "unblock" ? { days, until: billing.graceEndsAt } : {}) }, now });
+  return { ok: true, billing };
 }
 
 // ─── Billing jobs (§8 reminders, freeze, auto-renew) ────────────────────────

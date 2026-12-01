@@ -31,7 +31,7 @@ const card: React.CSSProperties = { display: "grid", gap: "0.5rem" };
 interface WlClient { id: string; businessName: string; clientName: string; status: string; daysLeft: number; termEnd: number | null; trialEndsAt: number }
 interface WlOverview { credits: number; yearCredits: number }
 
-const STATUS_LABEL: Record<string, string> = { trial: "Free trial", paid: "Paid", renewal_soon: "Renewal soon", frozen: "Frozen", paused: "Paused", archived: "Archived" };
+const STATUS_LABEL: Record<string, string> = { trial: "Free trial", paid: "Paid", renewal_soon: "Renewal soon", frozen: "Frozen: not paid", blocked: "Blocked by the platform", paused: "Paused", archived: "Archived" };
 
 export function BillingHub() {
   const me = useMe();
@@ -191,7 +191,7 @@ function WhiteLabelPanel({ info, onChanged }: { info: CreditsInfo | null | undef
                     {STATUS_LABEL[c.status] ?? c.status} · {c.status === "paid" || c.status === "renewal_soon" ? `runs to ${day(c.termEnd)}` : c.status === "trial" ? `trial ends ${day(c.trialEndsAt)}` : c.clientName}
                   </div>
                 </div>
-                {c.status === "paused" ? <span style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>Paused</span> : (
+                {c.status === "paused" || c.status === "blocked" ? <span style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>{c.status === "blocked" ? "Contact support" : "Paused"}</span> : (
                   <button type="button" className={due ? "btn-primary" : "btn-secondary"} style={{ fontSize: "0.74rem" }} disabled={busy === c.id || balance < fee} title={balance < fee ? "You don't have enough credits: top up first" : undefined} onClick={() => void pay(c)}>
                     {busy === c.id ? "Paying…" : `Pay ${num(fee)} credits · 1 year`}
                   </button>

@@ -3,6 +3,7 @@
 // touching the routes. Every mutation goes through `mutatePortalsDb` (one read →
 // mutate → write cycle per call, mirroring the row-locked transactions of CP-8).
 
+import { liveBillingState } from "./billing-state";
 import { docIO } from "@/lib/insforge/doc-store";
 import { categoryForTemplate } from "./categories";
 import type {
@@ -312,8 +313,9 @@ export function displayStateOf(portal: ClientPortal, billing: PortalBilling | nu
   if (portal.status === "archived") return "archived";
   if (portal.status === "paused") return "paused";
   if (!billing) return "active";
-  if (billing.state === "frozen") return "frozen";
-  if (billing.state === "due") {
+  const live = liveBillingState(billing, now);
+  if (live === "frozen") return "frozen";
+  if (live === "due") {
     const daysLeft =
       billing.graceEndsAt != null ? Math.max(0, Math.ceil((billing.graceEndsAt - now) / 86_400_000)) : 0;
     return `due:${daysLeft}`;
@@ -335,7 +337,7 @@ export function toPortalCard(db: PortalsDb, portal: ClientPortal, now: number): 
     status: portal.status,
     deletedAt: portal.deletedAt ?? null,
     billing: {
-      state: billing?.state ?? "paid",
+      state: liveBillingState(billing, now),
       creditsAmount: billing?.creditsAmount ?? activePricing(db, now).credits,
       termStart: billing?.termStart ?? portal.createdAt,
       termEnd: billing?.termEnd ?? portal.createdAt,

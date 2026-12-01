@@ -4,6 +4,7 @@
 // UPI deep link from the store's UPI ID. Read-only for the shop — gateway keys
 // are used server-side and never returned.
 
+import { liveBillingState } from "@/lib/client-portals/billing-state";
 import { NextResponse, connection } from "next/server";
 import type { NextRequest } from "next/server";
 import { jsonError, readJsonBody } from "@/lib/client-portals/api-helpers";
@@ -35,7 +36,7 @@ export async function POST(
   const portal = findPortalBySlug(db, slug);
   if (!portal) return jsonError("Shop not found.", "not_found", 404);
   const billing = db.billing.find((b) => b.portalId === portal.id);
-  const availability = shopAvailability(portal.status, billing?.state ?? "paid");
+  const availability = shopAvailability(portal.status, liveBillingState(billing));
   if (!availability.open) return jsonError("This shop is unavailable.", "shop_closed", 503);
 
   const settings = findSettings(db, portal.id);

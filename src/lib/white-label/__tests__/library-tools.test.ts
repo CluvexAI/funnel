@@ -305,3 +305,82 @@ describe("the free trial is 30 days at most", () => {
     expect(t.svc.updateClient("rs-1", "r@x.in", made.client.id, { accessExpiresAt: far }).ok).toBe(true);
   });
 });
+
+describe("a client that was not paid for, and the platform admin", () => {
+  const input = { clientName: "Asha Rao", businessName: "Iron Gym", loginEmail: "asha@gym.in", phone: "+91 98310 12129", city: "Kolkata", category: "Gym & Fitness", pricePerYear: 19999, tools: ["courses"] };
+  const DAY = 86_400_000;
+  const admin = { id: "u_admin", email: "admin@x.in" };
+  const status = (t: Awaited<ReturnType<typeof fresh>>, days: number) => t.svc.adminListClients(Date.now() + days * DAY)[0].status;
+  const userOf = (t: Awaited<ReturnType<typeof fresh>>) => t.auth.getAuthDb().users.find((u) => u.email === "asha@gym.in")!;
+
+  it("blocks itself when the trial ends unpaid, and the admin sees it", async () => {
+    const t = await fresh();
+    await t.svc.createClient("rs-1", "Iconik", "r@x.in", input, null);
+    expect(status(t, 29)).toBe("trial");
+    expect(status(t, 31)).toBe("frozen");
+    const row = t.svc.adminListClients(Date.now() + 31 * DAY)[0];
+    expect(row.endsAt).toBeLessThan(Date.now() + 31 * DAY);
+  });
+
+  it("extends a trial after it ended (past the 30 days a reseller is held to) and the client works again", async () => {
+    const t = await fresh();
+    const made = await t.svc.createClient("rs-1", "Iconik", "r@x.in", input, null);
+    if (!made.ok) throw new Error("create failed");
+    const later = Date.now() + 40 * DAY; // 10 days after the trial ended
+    const r = t.svc.adminClientAction(made.client.id, "extend", { days: 14, reason: "waiting for the cheque" }, admin, later);
+    expect(r.ok).toBe(true);
+    expect(r.ok && r.client.endsAt).toBe(later + 14 * DAY);
+    expect(t.svc.adminListClients(later + 5 * DAY)[0].status).toBe("trial");
+    expect(t.svc.adminListClients(later + 15 * DAY)[0].status).toBe("frozen"); // not paid by then: it blocks itself again
+  });
+
+  it("lets the admin unblock an expired client (more days by default) and lift its own block", async () => {
+    const t = await fresh();
+    const made = await t.svc.createClient("rs-1", "Iconik", "r@x.in", input, null);
+    if (!made.ok) throw new Error("create failed");
+    const later = Date.now() + 45 * DAY;
+    expect(t.svc.adminListClients(later)[0].status).toBe("frozen");
+    const un = t.svc.adminClientAction(made.client.id, "unblock", {}, admin, later);
+    expect(un.ok && un.client.status).toBe("trial");
+    expect(un.ok && un.client.endsAt).toBe(later + 7 * DAY);
+    t.svc.adminClientAction(made.client.id, "block", { reason: "abuse" }, admin, later);
+    expect(t.svc.adminListClients(later)[0].status).toBe("blocked");
+    const lifted = t.svc.adminClientAction(made.client.id, "unblock", {}, admin, later);
+    expect(lifted.ok && lifted.client.status).toBe("trial");
+  });
+
+  it("switches the client's sign-in off while blocked, and the reseller cannot lift it or pay over it", async () => {
+    const t = await fresh();
+    const made = await t.svc.createClient("rs-1", "Iconik", "r@x.in", input, null);
+    if (!made.ok) throw new Error("create failed");
+    t.svc.adminClientAction(made.client.id, "block", { reason: "chargeback" }, admin);
+    expect(userOf(t).accountState).toBe("suspended");
+    expect(userOf(t).status).toBe("active");
+    expect(t.svc.clientBootstrap(userOf(t).id)!.frozen).toBe(true);
+    const resumed = await t.svc.actOnClient("rs-1", "r@x.in", "Iconik", made.client.id, "resume", null);
+    expect(resumed).toMatchObject({ ok: false, code: "blocked" });
+    expect(t.svc.payNow("rs-1", "r@x.in", made.client.id)).toMatchObject({ ok: false, code: "blocked" });
+    t.svc.adminClientAction(made.client.id, "unblock", {}, admin);
+    expect(userOf(t).accountState).toBe("trial");
+  });
+
+  it("marks a year paid without taking credits, and every action reaches the audit log with who did it", async () => {
+    const t = await fresh();
+    const made = await t.svc.createClient("rs-1", "Iconik", "r@x.in", input, null);
+    if (!made.ok) throw new Error("create failed");
+    const before = (await import("@/lib/credits/store")).balanceOf("rs-1");
+    const r = t.svc.adminClientAction(made.client.id, "mark-paid", { reason: "bank transfer" }, admin);
+    expect(r.ok && r.client.status).toBe("paid");
+    expect((await import("@/lib/credits/store")).balanceOf("rs-1")).toBe(before);
+    const { listAudit } = await import("@/lib/admin/audit");
+    expect(listAudit({}).some((a) => a.action === "wl.admin.mark-paid" && a.actorEmail === "admin@x.in" && a.reason === "bank transfer")).toBe(true);
+  });
+
+  it("refuses an unknown client and a bad number of days", async () => {
+    const t = await fresh();
+    const made = await t.svc.createClient("rs-1", "Iconik", "r@x.in", input, null);
+    if (!made.ok) throw new Error("create failed");
+    expect(t.svc.adminClientAction("nope", "extend", { days: 7 }, admin)).toMatchObject({ ok: false, status: 404 });
+    for (const days of [0, -3, 9999, "x"]) expect(t.svc.adminClientAction(made.client.id, "extend", { days }, admin)).toMatchObject({ ok: false, code: "days" });
+  });
+});

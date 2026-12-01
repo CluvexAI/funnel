@@ -1,6 +1,7 @@
 // POST /api/shop/:slug/checkout — public order capture (CP-7: write-only for the
 // shop; it can never read orders, customers or business data back).
 
+import { liveBillingState } from "@/lib/client-portals/billing-state";
 import { NextResponse, connection } from "next/server";
 import type { NextRequest } from "next/server";
 import { jsonError, readJsonBody } from "@/lib/client-portals/api-helpers";
@@ -32,7 +33,7 @@ export async function POST(
   const portal = findPortalBySlug(db, slug);
   if (!portal) return jsonError("Shop not found.", "not_found", 404);
   const billing = db.billing.find((b) => b.portalId === portal.id);
-  const availability = shopAvailability(portal.status, billing?.state ?? "paid");
+  const availability = shopAvailability(portal.status, liveBillingState(billing));
   if (!availability.open) {
     return jsonError(
       availability.availability === "temporarily_closed"

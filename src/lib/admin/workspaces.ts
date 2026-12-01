@@ -4,6 +4,7 @@
 
 import { escapeHtml, sendAccountEmail } from "@/lib/auth/mail";
 import { revokeUserSessions } from "@/lib/auth/service";
+import { effectiveAccountState } from "@/lib/auth/account-state";
 import { getAuthDb, mutateAuthDb, type AccountState, type AuthUser } from "@/lib/auth/store";
 import { readReselling, writeReselling } from "@/lib/reselling/store";
 import { balanceOf, hasBalanceRecord } from "@/lib/credits/store";
@@ -63,7 +64,8 @@ function rowFor(u: AuthUser, rows: ResellerRow[]): AccountRow {
   const usage = usageSummary(ws);
   return {
     resellerId: ws, userId: u.id, name: u.name, email: u.email, contact: rr?.contact ?? "",
-    accountState: u.accountState ?? null, resellerStatus: rr?.status ?? null, loginStatus: u.status,
+    // What the app really acts on: a trial or paid year that has run out is "expired" (blocked) without anybody flipping a switch.
+    accountState: effectiveAccountState(u) ?? null, resellerStatus: rr?.status ?? null, loginStatus: u.status,
     hold: access.hold, preset: access.preset,
     trialEndsAt: u.trialEndsAt ?? rr?.trialEndsAt ?? null, paidUntil: u.paidUntil ?? rr?.expiresAt ?? null,
     sponsor, credits: hasBalanceRecord(ws) ? balanceOf(ws) : access.startingCredits,

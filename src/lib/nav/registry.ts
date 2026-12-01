@@ -117,6 +117,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/control", icon: "overview", label: "Overview" },
   { href: "/control/accounts", icon: "users", label: "Accounts" },
   { href: "/control/portals", icon: "portal", label: "Client Portals" },
+  { href: "/control/white-label", icon: "users", label: "White Label" },
   { href: "/control/domains", icon: "portal", label: "Domains" },
   { href: "/control/courses", icon: "course", label: "Courses" },
   { href: "/control/webinars", icon: "webinar", label: "Webinars" },

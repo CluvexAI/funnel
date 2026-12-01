@@ -2,6 +2,7 @@
 // never orders, customers, owner PII, access codes or admin config. The isolation is
 // locked by lib/client-portals/__tests__/shop-isolation.test.ts.
 
+import { liveBillingState } from "./billing-state";
 import { pwywRange } from "./pwyw";
 import { cleanPayNote, safeQrUrl } from "./payment-qr";
 import { inquiryFormFor } from "./inquiries";
@@ -119,7 +120,7 @@ export function shopCatalogFor(
   const settings = findSettings(db, portal.id);
   const billing = db.billing.find((b) => b.portalId === portal.id);
   const availability = (() => {
-    const base = shopAvailability(portal.status, billing?.state ?? "paid");
+    const base = shopAvailability(portal.status, liveBillingState(billing));
     // Owner's "Open for orders" switch (Store Studio → Store status) pauses
     // ordering without touching the portal lifecycle.
     if (base.open && settings?.storefront && settings.storefront.openForOrders === false) {

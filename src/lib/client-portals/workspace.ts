@@ -1,6 +1,7 @@
 // Client Portals — owner workspace data + mutations (CP-12, §10). Everything here is
 // reached only through the code gate (/api/p/[slug]/* verifies the owner session).
 
+import { liveBillingState } from "./billing-state";
 import { cleanPayNote, safeQrUrl } from "./payment-qr";
 import { imageForProduct, inferProductType } from "./ai-products";
 import { sanitizeAppearance } from "./appearance";
@@ -105,7 +106,7 @@ export function ownerWorkspaceData(db: PortalsDb, portal: ClientPortal): OwnerWo
         zip: portal.zip,
       },
       status: portal.status,
-      billingState: billing?.state ?? "paid",
+      billingState: liveBillingState(billing),
       shouldChangeCode: portal.codeChangedAt == null,
       timezone: portal.timezone,
       accountType: portal.accountType,

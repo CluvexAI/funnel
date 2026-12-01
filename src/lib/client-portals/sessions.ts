@@ -5,6 +5,7 @@
 // CAPTCHA challenge is demanded after 3 failures, and code change/reset revokes every
 // session immediately.
 
+import { liveBillingState } from "./billing-state";
 import { sessionSecret } from "@/lib/security/secrets";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { NextRequest, NextResponse } from "next/server";
@@ -117,7 +118,7 @@ export function attemptOwnerLogin(db: PortalsDb, slug: string, input: LoginInput
   const settings = findSettings(db, portal.id);
   // Frozen portals stop owner access too (§8) — Pay restores it instantly.
   const billing = db.billing.find((b) => b.portalId === portal.id);
-  if (billing?.state === "frozen") {
+  if (liveBillingState(billing, input.now) === "frozen") {
     return { ok: false, error: "This portal is frozen for non-payment. Your agency can restore it instantly.", code: "unavailable" };
   }
 

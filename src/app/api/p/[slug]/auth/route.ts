@@ -2,6 +2,7 @@
 // GET session status + gate state, POST code entry (rate limited, CAPTCHA after 3
 // failures), DELETE logout. The cookie is signed, HTTP-only and session-revocable.
 
+import { liveBillingState } from "@/lib/client-portals/billing-state";
 import { NextResponse, connection } from "next/server";
 import type { NextRequest } from "next/server";
 import { clientIp, jsonError, readJsonBody } from "@/lib/client-portals/api-helpers";
@@ -38,7 +39,7 @@ export async function GET(
     businessName: portal.businessName,
     links: portalLinks(portal.slug),
     status: portal.status,
-    billingState: billing?.state ?? "paid",
+    billingState: liveBillingState(billing),
     locked: isLocked(portal, now),
     lockMinutes: LOCKOUT_MINUTES,
     needsCaptcha: needsCaptcha(portal),

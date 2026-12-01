@@ -170,7 +170,7 @@ describe("membership: verified once, activated once", () => {
     // Underpaid at the gateway.
     pay(rid, 100);
     expect((await subs.verifyRazorpaySubscription(A, { orderId: rid, paymentId: "pay_1", signature: sign(rid, "pay_1") }, NOW)).ok).toBe(false);
-    expect(getAccount(A)!.accountState).toBe("trial"); // still not activated
+    expect(getAccount(A)!.accountState).toBe("expired"); // still not activated (its trial ended a day ago, so the account shows as blocked)
 
     // The real payment.
     pay(rid, 50000);

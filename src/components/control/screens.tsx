@@ -10,33 +10,55 @@ const btn = { fontSize: "0.72rem", padding: "0.25rem 0.6rem" } as const;
 
 // ─── Client portals ─────────────────────────────────────────────────────────
 
-interface PortalRow { id: string; name: string; slug: string; status: string; createdAt: number; ws: string; owner: string; held: "paused" | "blocked" | null }
+interface PortalRow {
+  id: string; name: string; slug: string; status: string; createdAt: number; ws: string; owner: string; held: "paused" | "blocked" | null;
+  billing: { state: "paid" | "due" | "frozen" | "cancelled"; creditsAmount: number; termEnd: number; graceEndsAt: number | null } | null;
+}
 
 export function PortalsScreen() {
   const [reseller, setReseller] = useState("");
   const { data, error, reload } = useApi<{ portals: PortalRow[] }>(`/api/control/portals${reseller ? `?reseller=${encodeURIComponent(reseller)}` : ""}`);
   const accounts = useApi<{ accounts: { resellerId: string; name: string }[] }>("/api/control/accounts");
-  const go = async (id: string, action: string) => {
+  const go = async (id: string, action: string, body: object = {}) => {
     const reason = await askReason(`${action} this portal`, false);
-    if (reason !== null && (await act("/api/control/portals", { id, action, reason }, "Done."))) reload();
+    if (reason !== null && (await act("/api/control/portals", { id, action, reason, ...body }, "Done."))) reload();
+  };
+  // Payment: a portal blocks itself when its grace days or paid year run out unpaid. Unblock it / give it more days / block it / mark a year paid.
+  const days = async (p: PortalRow, unblock: boolean) => {
+    const d = await askNumber(unblock ? "Unblock" : "Give more days", unblock ? "Give this blocked portal how many days? It works again at once." : "Give this portal how many more days from now?", 7);
+    if (d && d > 0) await go(p.id, unblock ? "unblock" : "extend", { days: d });
   };
   return (
     <>
-      <PageHead title="Client Portals" subtitle="Every portal from every reseller. Pause, resume or archive one." />
+      <PageHead title="Client Portals" subtitle="Every portal from every reseller. A portal blocks itself when its 30 grace days or paid year run out unpaid: unblock it, give it more days, block it or mark it paid here. Or pause, resume or archive it." />
       <select className="input" value={reseller} onChange={(e) => setReseller(e.target.value)} style={{ maxWidth: 280, marginBottom: "1rem" }} aria-label="Filter by reseller">
         <option value="">All resellers</option><option value="company">Company</option>
         {accounts.data?.accounts.map((a) => <option key={a.resellerId} value={a.resellerId}>{a.name}</option>)}
       </select>
       {error ? <div className="card" role="alert">{error}</div> : null}
-      <DataTable head={["Portal", "Owner", "Status", "Created", ""]} empty={data && data.portals.length === 0 ? "No portals." : undefined}>
+      <DataTable head={["Portal", "Owner", "Status", "Payment", "Created", ""]} empty={data && data.portals.length === 0 ? "No portals." : undefined}>
         {data?.portals.map((p) => (
           <tr key={p.id}>
             <td style={tdStrong}>{p.name}<div style={{ fontWeight: 400, fontSize: "0.72rem", color: "var(--text-muted)" }}>/{p.slug}</div></td>
             <td style={td}><Owner owner={p.owner} held={p.held} /></td>
             <td style={td}><StatusBadge value={p.status} /></td>
+            <td style={td}>
+              {p.billing ? (
+                <>
+                  <StatusBadge value={p.billing.state === "frozen" ? "blocked" : p.billing.state === "due" ? "due" : "paid"} />
+                  <div style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>
+                    {p.billing.state === "frozen" ? "unpaid, blocked automatically" : p.billing.state === "due" ? `pay by ${fmtDate(p.billing.graceEndsAt)}` : `paid to ${fmtDate(p.billing.termEnd)}`}
+                  </div>
+                </>
+              ) : "—"}
+            </td>
             <td style={td}>{fmtDate(p.createdAt)}</td>
             <td style={{ ...td, whiteSpace: "nowrap" }}>
               <a className="btn-ghost" style={btn} href={`/shop/${p.slug}`} target="_blank" rel="noreferrer">Open</a>{" "}
+              {p.billing?.state === "frozen" ? <button className="btn-primary" style={btn} onClick={() => void days(p, true)}>Unblock</button> : null}{" "}
+              {p.billing && p.billing.state !== "paid" ? <button className="btn-secondary" style={btn} onClick={() => void days(p, false)}>Give more days</button> : null}{" "}
+              {p.billing && p.billing.state !== "paid" ? <button className="btn-secondary" style={btn} onClick={() => void go(p.id, "mark-paid")}>Mark paid</button> : null}{" "}
+              {p.billing && p.billing.state !== "frozen" ? <button className="btn-ghost" style={{ ...btn, color: "var(--red-400)" }} onClick={() => void go(p.id, "block")}>Block</button> : null}{" "}
               {p.status === "paused" ? <button className="btn-secondary" style={btn} onClick={() => go(p.id, "resume")}>Resume</button> : <button className="btn-secondary" style={btn} onClick={() => go(p.id, "pause")}>Pause</button>}{" "}
               {p.status === "archived" ? <button className="btn-secondary" style={btn} onClick={() => go(p.id, "restore")}>Restore</button> : <button className="btn-ghost" style={btn} onClick={() => go(p.id, "archive")}>Archive</button>}
             </td>

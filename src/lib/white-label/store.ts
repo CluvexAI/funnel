@@ -55,6 +55,10 @@ export interface WlClient {
   internal?: string;
   /** Show "Powered by" (the reseller's name, address and contact details) on this client's dashboard. On unless switched off. */
   poweredBy?: boolean;
+  /** Set by a platform admin: the account is switched off whatever its dates say, until an admin unblocks it. The reseller cannot lift it. */
+  adminBlocked?: boolean;
+  /** Set by a platform admin: access runs at least until this time (more days after the trial or paid year ended, or an unblock). */
+  adminUntil?: number;
   notes: string;
   tools: string[];
   state: WlState;

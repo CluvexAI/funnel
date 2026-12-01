@@ -20,6 +20,9 @@ interface Detail {
 }
 
 const STATES = ["all", "trial", "paid", "expired", "suspended", "held"] as const;
+const DAY = 86_400_000;
+/** When the period that decides this account's access ends (the paid year, else the trial). */
+const endOf = (a: Pick<Account, "paidUntil" | "trialEndsAt">): number | null => a.paidUntil ?? a.trialEndsAt ?? null;
 
 export function AccountsScreen() {
   const { data, error, reload } = useApi<{ accounts: Account[] }>("/api/control/accounts");
@@ -48,7 +51,7 @@ export function AccountsScreen() {
             <td style={tdStrong}>{a.name}<div style={{ fontWeight: 400, fontSize: "0.72rem", color: "var(--text-muted)" }}>{a.email}</div></td>
             <td style={td}>{a.hold ? <StatusBadge value={a.hold.kind} /> : <StatusBadge value={a.accountState} />}</td>
             <td style={td}>{a.preset}</td>
-            <td style={td}>{a.accountState === "trial" ? daysLeft(a.trialEndsAt, now) : fmtDate(a.paidUntil)}</td>
+            <td style={td}>{a.accountState === "expired" ? <span style={{ color: "var(--red-400)" }}>Ended {fmtDate(endOf(a))}</span> : a.accountState === "trial" ? daysLeft(a.trialEndsAt, now) : fmtDate(a.paidUntil)}{a.accountState !== "expired" && endOf(a) && endOf(a)! - now < 7 * DAY && endOf(a)! > now ? <div style={{ fontSize: "0.7rem", color: "var(--amber-400)" }}>due soon</div> : null}</td>
             <td style={td}>{a.sponsor || "—"}</td>
             <td style={td}>{a.credits}</td>
             <td style={td}>{fmtDate(a.lastLoginAt)}</td>
@@ -97,6 +100,11 @@ function AccountPanel({ id, onClose, onChanged }: { id: string; onClose: () => v
           <button className="btn-ghost" onClick={onClose} aria-label="Close">✕</button>
         </div>
         {error ? <p role="alert">{error}</p> : null}
+        {a?.accountState === "expired" && !a.hold ? (
+          <p className="card" role="status" style={{ marginTop: "0.75rem", fontSize: "0.8rem", borderColor: "var(--red-400)" }}>
+            <b>Blocked automatically.</b> {a.paidUntil ? "The paid year" : "The free trial"} ended on {fmtDate(endOf(a))} and was not renewed, so sign-in and the tools are off and their clients&apos; pages follow the account. Extend the trial or mark the account paid to unblock it at once.
+          </p>
+        ) : null}
         {a?.hold ? <p className="card" style={{ marginTop: "0.75rem", fontSize: "0.8rem" }}><b>{a.hold.kind === "blocked" ? "Blocked" : "Paused"}</b> by {a.hold.by} on {fmtDate(a.hold.at)}: {a.hold.reason}</p> : null}
 
         {a ? (
@@ -107,7 +115,7 @@ function AccountPanel({ id, onClose, onChanged }: { id: string; onClose: () => v
                 <button className="btn-secondary" style={{ fontSize: "0.78rem", color: "var(--red-400)" }} onClick={() => run({ action: "block" }, "Blocked. Sign-in is off and their public pages are unavailable.", true, "Block this account (tools locked, public pages switched off)")}>Block</button>
               </>
             )}
-            <button className="btn-secondary" style={{ fontSize: "0.78rem" }} onClick={async () => { const d = await askNumber("Extend trial", "Extend the trial by how many days?", 7); if (d && d > 0) void run({ action: "extend-trial", days: d }, "Trial extended.", true, `Extend trial by ${d} days`); }}>Extend trial</button>
+            <button className="btn-secondary" style={{ fontSize: "0.78rem" }} onClick={async () => { const d = await askNumber(a.accountState === "expired" ? "Unblock: extend the trial" : "Extend trial", a.accountState === "expired" ? "Give this blocked account how many more trial days? It is unblocked at once." : "Extend the trial by how many days?", 7); if (d && d > 0) void run({ action: "extend-trial", days: d }, "Trial extended.", true, `Extend trial by ${d} days`); }}>Extend trial</button>
             <button className="btn-secondary" style={{ fontSize: "0.78rem" }} onClick={() => run({ action: "mark-paid", days: 365 }, "Marked as paid for one year.", true, "Mark as paid (1 year)")}>Mark as paid</button>
             <button className="btn-secondary" style={{ fontSize: "0.78rem" }} onClick={() => run({ action: "reset-signin" }, "Sign-in reset. Open sessions ended.", true, "Reset sign-in (ends sessions, turns off two-step)")}>Reset sign-in</button>
             <button className="btn-secondary" style={{ fontSize: "0.78rem" }} onClick={async () => { const r: Json = await api(`/api/control/accounts/${id}`, { action: "resend-invite" }); if (r.ok) { void reload(); } }}>Resend invite</button>

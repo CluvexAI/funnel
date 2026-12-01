@@ -9,7 +9,8 @@ import * as bio from "@/lib/link-in-bio/store";
 import * as courses from "@/lib/courses/store";
 import * as payments from "@/lib/payments/store";
 import * as webinars from "@/lib/webinars/store";
-import { getPortalsDb } from "@/lib/client-portals/store";
+import { getPortalsDb, mutatePortalsDb } from "@/lib/client-portals/store";
+import { adminPortalBilling, liveBillingState, type PortalAdminAction } from "@/lib/client-portals/billing";
 import { runLifecycleAction } from "@/lib/client-portals/lifecycle";
 import { readCrm } from "@/lib/crm/store";
 import { readSync } from "@/lib/sync/store";
@@ -35,14 +36,17 @@ const tag = (names: Map<string, string>, ws: WorkspaceId): OwnerTag => ({ ws: ws
 
 // ─── Client portals ─────────────────────────────────────────────────────────
 
-export function listAllPortals(resellerFilter?: string) {
+export function listAllPortals(resellerFilter?: string, now = Date.now()) {
   const names = ownerNames();
   const db = getPortalsDb();
   return db.portals
     .filter((p) => p.status !== "deleted")
     .map((p) => {
       const ws = p.agencyId === LEGACY_AGENCY_ID ? null : p.agencyId;
-      return { id: p.id, name: p.businessName || `${p.firstName} ${p.lastName}`.trim(), slug: p.slug, status: p.status, createdAt: p.createdAt, ...tag(names, ws) };
+      const b = db.billing.find((x) => x.portalId === p.id) ?? null;
+      // The billing as it is right now (a portal whose grace days or paid year have run out is blocked even if the job has not marked it yet).
+      const billing = b && b.state !== "cancelled" ? { state: liveBillingState(b, now), creditsAmount: b.creditsAmount, termEnd: b.termEnd, graceEndsAt: b.graceEndsAt } : null;
+      return { id: p.id, name: p.businessName || `${p.firstName} ${p.lastName}`.trim(), slug: p.slug, status: p.status, createdAt: p.createdAt, billing, ...tag(names, ws) };
     })
     .filter((p) => !resellerFilter || (resellerFilter === "company" ? p.ws === "" : p.ws === resellerFilter))
     .sort((a, b) => b.createdAt - a.createdAt);
@@ -54,6 +58,15 @@ export function portalAction(portalId: string, action: "pause" | "resume" | "arc
   const r = runLifecycleAction(action, portalId, actor.id) as { ok: boolean; error?: string };
   recordAudit({ actorId: actor.id, actorEmail: actor.email, action: `portal.${action}`, targetType: "portal", targetId: portalId, reason: reason || action, details: { slug: portal.slug, agencyId: portal.agencyId } });
   return r.ok ? { ok: true as const } : { ok: false as const, status: 409, error: r.error ?? "That action isn't allowed in the portal's current state." };
+}
+
+/** Unblock, extend, block or mark paid a portal for its subscription (not its lifecycle): see adminPortalBilling. */
+export function portalBillingAction(portalId: string, action: PortalAdminAction, days: number, actor: Actor, reason: string, now = Date.now()) {
+  const portal = getPortalsDb().portals.find((p) => p.id === portalId);
+  if (!portal) return { ok: false as const, status: 404, error: "Portal not found." };
+  const r = mutatePortalsDb((db) => adminPortalBilling(db, portalId, action, days, actor.id, reason, now));
+  if (r.ok) recordAudit({ actorId: actor.id, actorEmail: actor.email, action: `portal.billing.${action}`, targetType: "portal", targetId: portalId, reason: reason || action, details: { slug: portal.slug, agencyId: portal.agencyId, ...(action === "extend" || action === "unblock" ? { days } : {}) } });
+  return r.ok ? { ok: true as const } : { ok: false as const, status: 409, error: r.error };
 }
 
 // ─── Courses ────────────────────────────────────────────────────────────────

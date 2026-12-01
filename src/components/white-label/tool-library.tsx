@@ -9,7 +9,7 @@ import { CLIENT_SCHEMES, clientSchemeById } from "@/lib/theme/client-picker";
 
 // ─── Types (the public shapes the API returns) ──────────────────────────────
 
-type Status = "trial" | "paid" | "renewal_soon" | "frozen" | "paused" | "archived";
+type Status = "trial" | "paid" | "renewal_soon" | "frozen" | "paused" | "archived" | "blocked";
 interface Client {
   id: string; publicId: string; clientName: string; businessName: string; loginEmail: string; phone: string; city: string; category: string;
   pricePerYear: number | null; accent: string; internal?: string; poweredBy?: boolean; notes: string; tools: string[]; state: string; trialEndsAt: number; termEnd: number | null; accessExpiresAt: number | null;
@@ -22,7 +22,7 @@ interface Catalogue { categories: { key: string; name: string; blurb: string }[]
 
 const STATUS_CHIPS: { key: string; label: string }[] = [
   { key: "all", label: "All" }, { key: "live", label: "Live" }, { key: "trial", label: "Free trial" }, { key: "paid", label: "Paid" },
-  { key: "renewal_soon", label: "Renewal soon" }, { key: "frozen", label: "Frozen" }, { key: "paused", label: "Paused" },
+  { key: "renewal_soon", label: "Renewal soon" }, { key: "frozen", label: "Frozen" }, { key: "blocked", label: "Blocked" }, { key: "paused", label: "Paused" },
 ];
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const day = (t: number) => new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
@@ -174,8 +174,8 @@ export default function ToolLibrary({ embedded = false }: { embedded?: boolean }
 function ClientCard({ c, cat, ov, portal, onEdit, act, copy }: { c: Client; cat: Catalogue | null; ov: Overview | null; portal: string; onEdit: () => void; act: (c: Client, a: string, b?: unknown, ok?: string) => Promise<boolean>; copy: (t: string) => Promise<void> }) {
   const tools = c.tools.map((k) => cat?.tools.find((t) => t.key === k)).filter((t): t is Tool => !!t);
   const badge = c.status === "trial" ? `Free trial · ${Math.max(c.daysLeft, 0)} days left · then ${(ov?.yearCredits ?? 1500).toLocaleString("en-IN")} credits`
-    : c.status === "paid" ? `Paid · renews ${c.termEnd ? day(c.termEnd) : ""}` : c.status === "renewal_soon" ? `Renewal soon · ${Math.max(c.daysLeft, 0)} days` : c.status === "frozen" ? "Frozen" : c.status === "paused" ? "Paused" : "Archived";
-  const on = c.status !== "paused" && c.status !== "archived";
+    : c.status === "paid" ? `Paid · renews ${c.termEnd ? day(c.termEnd) : ""}` : c.status === "renewal_soon" ? `Renewal soon · ${Math.max(c.daysLeft, 0)} days` : c.status === "frozen" ? "Frozen: not paid" : c.status === "blocked" ? "Blocked by the platform" : c.status === "paused" ? "Paused" : "Archived";
+  const on = c.status !== "paused" && c.status !== "archived" && c.status !== "blocked";
   const [pay, setPay] = useState(false);
   const [rec, setRec] = useState({ amount: "", method: "", note: "" });
   const [mail, setMail] = useState<string | null>(null);
@@ -189,7 +189,7 @@ function ClientCard({ c, cat, ov, portal, onEdit, act, copy }: { c: Client; cat:
           <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{c.clientName}</div>
         </div>
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.72rem", cursor: "pointer" }} title={on ? "Switch this account off" : "Switch this account on"}>
-          <input type="checkbox" checked={on} onChange={() => act(c, on ? "pause" : "resume", {}, on ? "Account paused." : "Account switched on.")} /> {on ? "On" : "Off"}
+          <input type="checkbox" checked={on} disabled={c.status === "blocked"} onChange={() => act(c, on ? "pause" : "resume", {}, on ? "Account paused." : "Account switched on.")} /> {on ? "On" : "Off"}
         </label>
         <details style={{ position: "relative" }}>
           <summary style={{ cursor: "pointer", listStyle: "none", padding: "0 6px" }} aria-label="More actions">⋯</summary>
