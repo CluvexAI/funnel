@@ -69,7 +69,7 @@ describe("the admin control center", () => {
 describe("what a reseller can reach", () => {
   it("only opens tools whose data is separated per workspace; everything else is Coming soon", () => {
     // Every tool now has its own workspace store, so the whole menu is open; this list must grow only with a store behind it.
-    const separated = ["/", "/account", "/apps", "/ai-ads", "/ai-audit", "/analytics", "/automation", "/calendar", "/client-portals", "/coming-soon", "/contacts", "/courses", "/digital-products", "/online-store", "/social-media", "/short-video-reels", "/inbox", "/lead-finder", "/lead-magnets", "/link-in-bio", "/notifications", "/pipeline", "/record-sale", "/reselling", "/sales-pipeline", "/settings", "/support", "/tasks", "/tool-library", "/webinars", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/outreach", "/ai-video", "/ai-voice-assistant"];
+    const separated = ["/", "/account", "/apps", "/ai-ads", "/ai-audit", "/analytics", "/automation", "/calendar", "/client-portals", "/coming-soon", "/contacts", "/courses", "/digital-products", "/online-store", "/social-media", "/short-video-reels", "/inbox", "/lead-finder", "/lead-magnets", "/link-in-bio", "/notifications", "/pipeline", "/record-sale", "/reselling", "/sales-pipeline", "/settings", "/support", "/tasks", "/tool-library", "/webinars", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/outreach", "/ai-video", "/ai-voice-assistant", "/whatsapp-automation"];
     expect([...KIND_HOME.reseller.allow].sort()).toEqual(separated.sort());
   });
 

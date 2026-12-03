@@ -43,7 +43,7 @@ export const WL_TOOLS: readonly WlTool[] = [
   { key: "paid-ads", name: "Paid Ads", tagline: "Run ads from one place", category: "store", appKey: "ai-ads", access: ["ai-ads"], status: "active", accent: "#F43F5E" },
   // The Tool Library's own tools (lib/tool-library/catalogue.ts, same keys). They have no Apps tile of their own: a client's Apps page lists the
   // ones it was given. AI Video and AI Voice Assistant run on ONE shared studio / voice platform for the whole company (no separate data per
-  // client), so they are listed but can't be given to a client.
+  // client), so they are listed but can't be given to a client. WhatsApp Automation is listed the same way until it is sold to clients.
   { key: "website-builder", name: "Website Builder", tagline: "A complete website from a few words", category: "library", access: ["website-builder"], status: "active", accent: "#F43F5E" },
   { key: "logo-maker", name: "Logo Maker", tagline: "A logo, colours and fonts for the brand", category: "library", access: ["logo-maker"], status: "active", accent: "#60A5FA" },
   { key: "seo-aeo-geo", name: "SEO, AEO & GEO Optimizer", tagline: "Rank on Google and get cited by AI search", category: "library", access: ["seo-geo"], status: "active", accent: "#A78BFA" },
@@ -51,6 +51,7 @@ export const WL_TOOLS: readonly WlTool[] = [
   { key: "short-video-reels", name: "Short Video Reels", tagline: "Long videos into captioned vertical clips", category: "library", access: ["short-video-reels"], status: "active", accent: "#FBBF24" },
   { key: "ai-video", name: "AI Video Creation", tagline: "Videos from an idea or script", category: "library", access: ["ai-video"], status: "soon", accent: "#38BDF8" },
   { key: "ai-voice-assistant", name: "AI Voice Assistant", tagline: "A voice agent that answers calls", category: "library", access: ["ai-voice-assistant"], status: "soon", accent: "#FB923C" },
+  { key: "whatsapp-automation", name: "WhatsApp Automation", tagline: "Shared inbox, broadcasts and automatic replies", category: "library", access: ["whatsapp-automation"], status: "soon", accent: "#22C55E" },
 ];
 
 /** Never sellable, whatever the request says. */
@@ -59,7 +60,7 @@ export const NOT_SELLABLE: readonly string[] = ["client-portals", "client-portal
 /** Console pages a client may open whatever tools they have. */
 export const CLIENT_ALWAYS_PAGES = ["/apps", "/account", "/support", "/notifications", "/coming-soon", "/settings", "/trial-ended"];
 /** Console pages a client may never open: the reseller's own program and Client Portals / Outreach. */
-export const CLIENT_DENIED_PAGES = ["/reselling", "/client-portals", "/tool-library", "/control", "/outreach", "/ai-video", "/ai-voice-assistant", "/social-media"];
+export const CLIENT_DENIED_PAGES = ["/reselling", "/client-portals", "/tool-library", "/control", "/outreach", "/ai-video", "/ai-voice-assistant", "/whatsapp-automation", "/social-media"];
 
 export const toolByKey = (key: string): WlTool | undefined => WL_TOOLS.find((t) => t.key === key);
 export const isGrantable = (key: string): boolean => !NOT_SELLABLE.includes(key) && toolByKey(key)?.status === "active";
@@ -70,7 +71,7 @@ export const appKeysFor = (granted: readonly string[]): string[] => granted.flat
 /** Every access switch on for these tools. Settings stays on for the client's own payments and brand; everything else is off. */
 export function accessFor(granted: readonly string[]): Record<string, boolean> {
   const on = new Set<string>(["settings", ...granted.flatMap((k) => toolByKey(k)?.access ?? [])]);
-  const all = ["lead-magnets", "pipeline", "inbox", "contacts", "client-portals", "courses", "webinars", "link-in-bio", "calendar", "digital-products", "online-store", "social-media", "ai-audit", "lead-finder", "ai-ads", "analytics", "tasks", "automation", "sales", "settings", "tool-library", "website-builder", "logo-maker", "seo-geo", "thumbnail-generator", "short-video-reels", "ai-video", "ai-voice-assistant", "outreach"];
+  const all = ["lead-magnets", "pipeline", "inbox", "contacts", "client-portals", "courses", "webinars", "link-in-bio", "calendar", "digital-products", "online-store", "social-media", "ai-audit", "lead-finder", "ai-ads", "analytics", "tasks", "automation", "sales", "settings", "tool-library", "website-builder", "logo-maker", "seo-geo", "thumbnail-generator", "short-video-reels", "ai-video", "ai-voice-assistant", "whatsapp-automation", "outreach"];
   const out: Record<string, boolean> = Object.fromEntries(all.map((k) => [k, on.has(k)]));
   out["client-portals"] = false; // never sold here
   out["tool-library"] = false; // a client can't resell

@@ -1,11 +1,11 @@
-// The Tool Library Tools tab: seven tools; the ones that are live open, the rest say Coming soon.
+// The Tool Library Tools tab: eight tools; the ones that are live open, the rest say Coming soon.
 import { describe, expect, it } from "vitest";
 import { LIBRARY_TOOLS, TOOL_GROUPS, groupName, isLibraryToolOpen } from "../catalogue";
 
 describe("Tool Library catalogue", () => {
-  it("has exactly the seven tools, in order, with unique keys", () => {
-    expect(LIBRARY_TOOLS.map((t) => t.key)).toEqual(["website-builder", "logo-maker", "seo-aeo-geo", "ai-video", "short-video-reels", "thumbnail-generator", "ai-voice-assistant"]);
-    expect(new Set(LIBRARY_TOOLS.map((t) => t.key)).size).toBe(7);
+  it("has exactly the eight tools, in order, with unique keys", () => {
+    expect(LIBRARY_TOOLS.map((t) => t.key)).toEqual(["website-builder", "logo-maker", "seo-aeo-geo", "ai-video", "short-video-reels", "thumbnail-generator", "ai-voice-assistant", "whatsapp-automation"]);
+    expect(new Set(LIBRARY_TOOLS.map((t) => t.key)).size).toBe(8);
   });
   it("gives every tool a name, a sub-heading and a real group", () => {
     for (const t of LIBRARY_TOOLS) {
@@ -16,7 +16,7 @@ describe("Tool Library catalogue", () => {
     }
   });
   it("keeps every tool locked except the ones listed as live", () => {
-    const LIVE = ["website-builder", "logo-maker", "seo-aeo-geo", "ai-video", "short-video-reels", "thumbnail-generator", "ai-voice-assistant"];
+    const LIVE = ["website-builder", "logo-maker", "seo-aeo-geo", "ai-video", "short-video-reels", "thumbnail-generator", "ai-voice-assistant", "whatsapp-automation"];
     for (const t of LIBRARY_TOOLS) {
       if (LIVE.includes(t.key)) {
         expect(t.status, t.key).toBe("active");

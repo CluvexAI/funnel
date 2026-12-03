@@ -8,6 +8,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
   { key: "visibility", name: "Visibility" },
   { key: "media", name: "Video & Design" },
   { key: "voice", name: "Voice" },
+  { key: "messaging", name: "Messaging" },
 ];
 
 export interface LibraryTool {
@@ -31,6 +32,7 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
   { key: "short-video-reels", name: "Short Video Reels", tagline: "Cut long videos into captioned vertical clips for Instagram Reels and YouTube Shorts.", group: "media", accent: "#FBBF24", status: "active", href: "/short-video-reels" },
   { key: "thumbnail-generator", name: "Thumbnail Generator", tagline: "Create several click-worthy YouTube thumbnails at once and pick the winner.", group: "media", accent: "#34D399", status: "active", href: "/thumbnail-generator" },
   { key: "ai-voice-assistant", name: "AI Voice Assistant", tagline: "A voice agent that answers calls for your business around the clock.", group: "voice", accent: "#FB923C", status: "active", href: "/ai-voice-assistant" },
+  { key: "whatsapp-automation", name: "WhatsApp Automation", tagline: "Run your WhatsApp: shared inbox, broadcasts and automatic replies, with every account kept separate.", group: "messaging", accent: "#22C55E", status: "active", href: "/whatsapp-automation" },
 ];
 
 /** The single rule for "can this tool be opened": it is live and has a page. False for every tool today. */

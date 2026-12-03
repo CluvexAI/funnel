@@ -8,7 +8,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, wri
 import path from "node:path";
 import { API_PORT, UI_PORT, checkDograh, type DograhStatus } from "./dograh";
 
-const STARTING_WINDOW_MS = 6 * 60_000;
+const STARTING_WINDOW_MS = 12 * 60_000;
 
 export type EnsureResult =
   | { state: "up"; status: DograhStatus }
