@@ -281,7 +281,7 @@ export function captureProfiles(profiles: unknown, now = Date.now(), opts: { lis
     const haveCompany = new Set(db.prospects.filter((p) => p.tags.includes("linkedin-company")).map((p) => p.domain || p.company.toLowerCase()));
     let added = 0, duplicates = 0, rejected = 0, filtered = 0;
     const records: LiRecord[] = [];
-    for (const sent of (profiles as CapturedProfile[]).slice(0, 50)) {
+    for (const sent of (profiles as CapturedProfile[]).slice(0, 100)) { // up to 100: one Serpent search returns ten Google pages
       // A Google result is read here (title, description, link) so there is one set of rules; it then goes down the same path as a profile.
       const raw: CapturedProfile | null = sent?.kind === "serp" ? parseSerpResult(sent) : sent;
       if (!raw) { rejected++; continue; }

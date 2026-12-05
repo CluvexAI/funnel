@@ -3,7 +3,8 @@ import { clientIp, done, failure, readJson, str } from "@/lib/auth/http";
 import { loginWithPassword } from "@/lib/auth/service";
 import { setSessionCookie } from "@/lib/auth/session";
 
-// Step 1 of sign-in. Returns {step:"mfa", mfaToken} when the account has two-step sign-in on.
+// Step 1 of sign-in. Returns {step:"mfa", mfaToken} when the account has an authenticator on, or {step:"email-code", mfaToken, sentTo}
+// when an admin must enter the code just emailed (POST /api/auth/admin-otp).
 export async function POST(request: NextRequest) {
   const r = await readJson(request);
   if ("blocked" in r) return r.blocked;
@@ -13,6 +14,7 @@ export async function POST(request: NextRequest) {
   );
   if (!out.ok) return failure(out);
   if (out.step === "mfa") return done({ step: "mfa", mfaToken: out.mfaToken });
+  if (out.step === "email-code") return done({ step: "email-code", mfaToken: out.mfaToken, sentTo: out.sentTo });
   const res = done({ step: "done", user: out.user });
   setSessionCookie(res, out.session);
   return res;

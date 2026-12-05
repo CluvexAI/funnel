@@ -1,6 +1,7 @@
 // Identity service: bootstrap, sign-in (password -> optional TOTP), TOTP enrolment, password changes, user
 // management. Lockout reuses lib/client-portals/codes.ts (5 failures -> 15 min lock), per account.
 
+import { ADMIN_CODE_MINUTES, adminEmailCodeOn, maskEmail, sendAdminCode } from "./admin-otp";
 import { timingSafeEqual } from "node:crypto";
 import { isLocked, recordFailure, recordSuccess } from "@/lib/client-portals/codes";
 import { makeCipher } from "@/lib/security/secrets";
@@ -117,6 +118,8 @@ export interface LoginCtx { ip: string; userAgent: string; now: number; remember
 export type LoginOutcome =
   | { ok: true; step: "done"; session: AuthSession; user: PublicUser }
   | { ok: true; step: "mfa"; mfaToken: string }
+  /** Admin password accepted; a 6-digit code was emailed to `sentTo` (masked). */
+  | { ok: true; step: "email-code"; mfaToken: string; sentTo: string }
   | Fail;
 
 const LOCKED = (until: number | null, now: number) =>
@@ -155,6 +158,14 @@ export async function loginWithPassword(input: { email: string; password: string
     // Password accepted but the failure counter is NOT cleared yet: only the second factor does that.
     if (rehash) mutateAuthDb((db) => { const u = db.users.find((x) => x.id === user.id)!; u.passwordHash = rehash; });
     return { ok: true, step: "mfa", mfaToken: serializeToken({ p: "mfa", uid: user.id, exp: ctx.now + MFA_TOKEN_MINUTES * 60_000 }) };
+  }
+  if (user.kind === "admin" && adminEmailCodeOn()) {
+    // Admins without an authenticator prove their mailbox too: a code is emailed and the session opens only after it is entered.
+    // As with the authenticator, the failure counter is cleared only by the second step.
+    if (rehash) mutateAuthDb((db) => { const u = db.users.find((x) => x.id === user.id)!; u.passwordHash = rehash; });
+    const sent = await sendAdminCode(user, ctx.now);
+    if (!sent.ok) return sent;
+    return { ok: true, step: "email-code", mfaToken: serializeToken({ p: "email-mfa", uid: user.id, exp: ctx.now + ADMIN_CODE_MINUTES * 60_000 }), sentTo: maskEmail(user.email) };
   }
   return mutateAuthDb((db) => {
     const u = db.users.find((x) => x.id === user.id)!;

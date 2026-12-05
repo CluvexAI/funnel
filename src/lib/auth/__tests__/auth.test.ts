@@ -10,6 +10,8 @@ import { base32Decode, base32Encode, hotp, matchRecoveryCode, hashRecoveryCode, 
 
 const dir = mkdtempSync(path.join(tmpdir(), "auth-test-"));
 process.env.AUTH_STORE_PATH = path.join(dir, "auth.json");
+// The password + authenticator path. The emailed admin code (on by default) has its own tests in admin-otp.test.ts.
+process.env.ADMIN_EMAIL_OTP = "off";
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("passwords", () => {

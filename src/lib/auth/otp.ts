@@ -20,7 +20,7 @@ export const OTP_MAX_TRIES = 5;
 export const OTP_RESEND_GAP_MS = 60_000;
 export const OTP_PER_HOUR = 5;
 
-const hashOtp = (userId: string, code: string): string =>
+export const hashOtp = (userId: string, code: string): string =>
   createHmac("sha256", sessionSecret(["SESSION_SECRET", "AUTH_ENC_KEY", "TOKEN_ENC_KEY"])).update(`signin-code-v1|${userId}|${code}`).digest("hex");
 
 export interface OtpCtx { ip: string; userAgent?: string; now: number; remember?: boolean }

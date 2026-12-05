@@ -71,7 +71,7 @@ export interface AuthSession {
 export interface PasswordReset { id: string; userId: string; tokenHash: string; createdAt: number; expiresAt: number; usedAt: number | null }
 
 /** A 6-digit email verification code. Only a keyed hash is stored; it expires, allows few attempts and works once. */
-export interface EmailCode { id: string; userId: string; email: string; codeHash: string; createdAt: number; expiresAt: number; attempts: number; usedAt: number | null; /** "login" = a sign-in code; absent = an email verification code. */ purpose?: "login" }
+export interface EmailCode { id: string; userId: string; email: string; codeHash: string; createdAt: number; expiresAt: number; attempts: number; usedAt: number | null; /** "login" = a sign-in code; "admin-login" = an admin's second step after the password; absent = an email verification code. */ purpose?: "login" | "admin-login" }
 
 export interface AuthDb { version: 1; users: AuthUser[]; sessions: AuthSession[]; resets: PasswordReset[]; emailCodes: EmailCode[] }
 

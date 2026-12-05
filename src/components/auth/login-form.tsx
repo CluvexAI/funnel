@@ -6,7 +6,8 @@ import { CodeInput } from "@/components/auth/code-input";
 import "@/app/login/login.css";
 
 // email  = resellers type their email; otp = the 6-digit code we mailed; password = admins (password + authenticator).
-type Step = "loading" | "signedin" | "setup" | "email" | "otp" | "password" | "mfa";
+// admincode = the 6-digit code emailed to an admin after the password (two-step admin sign-in).
+type Step = "loading" | "signedin" | "setup" | "email" | "otp" | "password" | "mfa" | "admincode";
 
 const HOME: Record<string, string> = { admin: "/control", reseller: "/", client: "/account" };
 
@@ -17,7 +18,7 @@ async function post(url: string, body: object): Promise<{ ok: boolean; [k: strin
 
 /**
  * Two sign-in pages share this form: `/login` and `/reseller/login` (email + code, no admin option) and
- * `/admin/login` (`adminOnly`: password + authenticator, plus first-admin setup on a fresh install).
+ * `/admin/login` (`adminOnly`: password, then a code emailed to the admin or their authenticator, plus first-admin setup on a fresh install).
  */
 export function LoginForm({ resellerOnly = false, adminOnly = false }: { resellerOnly?: boolean; adminOnly?: boolean }) {
   const home: Step = adminOnly ? "password" : "email";
@@ -36,6 +37,7 @@ export function LoginForm({ resellerOnly = false, adminOnly = false }: { reselle
   const [cooldown, setCooldown] = useState(0);
   const [notice, setNotice] = useState("");
   const [current, setCurrent] = useState<{ kind: string; email: string } | null>(null);
+  const [sentTo, setSentTo] = useState("");
 
   useEffect(() => {
     fetch("/api/auth/me", { cache: "no-store" })
@@ -92,6 +94,44 @@ export function LoginForm({ resellerOnly = false, adminOnly = false }: { reselle
     }
   };
 
+  const toAdminCode = (r: Record<string, unknown>) => { setMfaToken(String(r.mfaToken)); setSentTo(String(r.sentTo ?? "")); setOtp(""); setNotice(""); setCooldown(60); setStep("admincode"); };
+
+  const verifyAdminCode = async (value: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const r = await post("/api/auth/admin-otp", { mfaToken, code: value, remember });
+      if (!r.ok) {
+        setOtp("");
+        if (r.code === "mfa_expired") { setStep(home); setPassword(""); }
+        setError(String(r.error ?? "That code isn't right."));
+        return;
+      }
+      finish((r.user as { kind: string }).kind);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resendAdminCode = async () => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const r = await post("/api/auth/admin-otp", { mfaToken, resend: true });
+      if (!r.ok) {
+        if (r.code === "mfa_expired") { setStep(home); setPassword(""); }
+        setError(String(r.error ?? "Could not send a new code."));
+        return;
+      }
+      toAdminCode(r);
+      setNotice("A new code is on its way.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (step === "email") {
@@ -100,6 +140,10 @@ export function LoginForm({ resellerOnly = false, adminOnly = false }: { reselle
     }
     if (step === "otp") {
       if (otp.length === 6) await verifyCode(otp);
+      return;
+    }
+    if (step === "admincode") {
+      if (otp.length === 6) await verifyAdminCode(otp);
       return;
     }
     setBusy(true);
@@ -114,6 +158,7 @@ export function LoginForm({ resellerOnly = false, adminOnly = false }: { reselle
         const r = await post("/api/auth/login", { email, password, remember });
         if (!r.ok) return setError(String(r.error ?? "Sign-in failed."));
         if (r.step === "mfa") { setMfaToken(String(r.mfaToken)); setCode(""); setStep("mfa"); return; }
+        if (r.step === "email-code") { toAdminCode(r); return; }
         return finish((r.user as { kind: string }).kind);
       }
       const r = await post("/api/auth/mfa", { mfaToken, code, remember });
@@ -131,7 +176,7 @@ export function LoginForm({ resellerOnly = false, adminOnly = false }: { reselle
     step === "setup" ? "Create the first admin"
     : step === "signedin" ? "You are signed in"
     : step === "mfa" ? "Two-step verification"
-    : step === "otp" ? "Check your email"
+    : step === "otp" || step === "admincode" ? "Check your email"
     : step === "email" ? (resellerOnly ? "Reseller sign in" : "Log in or Sign up")
     : step === "password" ? "Admin sign in"
     // "loading": the page is still asking who is signed in. Show the title of THIS page, never another one's.
@@ -140,6 +185,7 @@ export function LoginForm({ resellerOnly = false, adminOnly = false }: { reselle
     step === "setup" ? "No accounts exist yet. This account will manage everything."
     : step === "mfa" ? "Enter the 6-digit code from your authenticator app, or a recovery code."
     : step === "otp" ? ""
+    : step === "admincode" ? `Two-step verification: enter the 6-digit code we emailed to ${sentTo || "you"}.`
     : step === "email" || step === "loading" ? (adminOnly ? "Cluvex console" : "Enter your email and we'll send you a sign-in code.")
     : "Cluvex console";
 
@@ -202,6 +248,19 @@ export function LoginForm({ resellerOnly = false, adminOnly = false }: { reselle
           </>
         ) : null}
 
+        {step === "admincode" ? (
+          <>
+            <CodeInput value={otp} onChange={setOtp} onComplete={(c) => void verifyAdminCode(c)} disabled={busy} />
+            <div className="lg-row">
+              <span className="lg-note" style={{ textAlign: "left" }}>Expires in 10 minutes</span>
+              <button type="button" className="lg-link" disabled={cooldown > 0 || busy} onClick={() => void resendAdminCode()}>
+                {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
+              </button>
+            </div>
+            {notice ? <div role="status" className="lg-note">{notice}</div> : null}
+          </>
+        ) : null}
+
         {step === "setup" || step === "password" ? (
           <>
             {step === "setup" ? <input className="lg-input" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required /> : null}
@@ -222,8 +281,8 @@ export function LoginForm({ resellerOnly = false, adminOnly = false }: { reselle
         {error ? <div role="alert" className="lg-error">{error}</div> : null}
 
         {step !== "loading" && step !== "signedin" ? (
-          <button className="lg-btn" type="submit" disabled={busy || (step === "otp" && otp.length !== 6)}>
-            {busy ? "Please wait…" : step === "setup" ? "Create admin & sign in" : step === "mfa" ? "Verify" : step === "email" ? "Send sign-in code" : step === "otp" ? "Verify code" : "Sign in"}
+          <button className="lg-btn" type="submit" disabled={busy || ((step === "otp" || step === "admincode") && otp.length !== 6)}>
+            {busy ? "Please wait…" : step === "setup" ? "Create admin & sign in" : step === "mfa" ? "Verify" : step === "email" ? "Send sign-in code" : step === "otp" || step === "admincode" ? "Verify code" : "Sign in"}
           </button>
         ) : null}
 
@@ -238,7 +297,7 @@ export function LoginForm({ resellerOnly = false, adminOnly = false }: { reselle
             {adminOnly ? null : <button type="button" className="lg-btn-alt" onClick={() => { setStep("email"); setPassword(""); setError(""); }}>Back to email code sign-in</button>}
           </>
         ) : null}
-        {step === "mfa" ? <button type="button" className="lg-btn-alt" onClick={() => { setStep(home); setPassword(""); setError(""); }}>Back</button> : null}
+        {step === "mfa" || step === "admincode" ? <button type="button" className="lg-btn-alt" onClick={() => { setStep(home); setPassword(""); setOtp(""); setError(""); setNotice(""); }}>Back</button> : null}
       </form>
     </main>
   );

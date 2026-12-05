@@ -7,6 +7,7 @@
 import { createAdminClient } from "@insforge/sdk";
 import { cleanLinkedin, cleanLinkedinCompany, cleanText, cleanDomain, newId } from "./model";
 import { inferDepartment, inferLevel, linkedinSize, matchIndustry, type Filters } from "./search";
+import { placeNames } from "./place-names";
 import { currentWorkspace } from "@/lib/workspace-context";
 import { load, mutate } from "./store";
 
@@ -112,7 +113,7 @@ export const fromRow = (w: Row): LiRecord => ({
 
 const ALIASES: Record<string, string[]> = { us: ["united states", "usa", "america"], "u.s.": ["united states", "usa", "america"], "united states": ["united states", "usa", "america"], usa: ["usa", "united states"], uk: ["united kingdom", "england", "britain"], "united kingdom": ["united kingdom", "england"], uae: ["uae", "emirates", "dubai", "abu dhabi"] };
 /** Place names to look for: the place itself plus common spellings. Short fragments are dropped ("us" would match "Austin"). */
-export const locationTerms = (places: string[]): string[] => [...new Set(places.flatMap((p) => ALIASES[p.trim().toLowerCase()] ?? [p.trim().toLowerCase()]).filter((t) => t.length >= 3))];
+export const locationTerms = (places: string[]): string[] => [...new Set(places.flatMap((p) => ALIASES[p.trim().toLowerCase()] ?? placeNames(p)).filter((t) => t.length >= 3))];
 
 /** A term that is safe inside a PostgREST filter expression (no commas, brackets, wildcards or quotes). */
 export const safeTerm = (t: string): string => t.replace(/[,()*%\\"'`:]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
@@ -202,6 +203,8 @@ export interface Repo {
   readonly backend: "database" | "document";
   upsert(recs: LiRecord[]): Promise<{ added: number; updated: number }>;
   byIds(ids: string[]): Promise<LiRecord[]>;
+  /** The saved records with these profile links. */
+  byUrls(urls: string[]): Promise<LiRecord[]>;
   search(kind: "person" | "company", f: Filters, page: number, size: number): Promise<{ total: number; rows: LiRecord[] }>;
   counts(): Promise<{ people: number; companies: number }>;
   companyFor(name: string, domain: string): Promise<LiRecord | null>;
@@ -227,6 +230,7 @@ export const docRepo: Repo = {
     });
   },
   async byIds(ids) { return load().linkedin.filter((r) => ids.includes(r.id)); },
+  async byUrls(urls) { const want = new Set(urls); return load().linkedin.filter((r) => want.has(r.url)); },
   async search(kind, f, page, size) {
     const all = load().linkedin.filter((r) => matchRecord(r, f, kind)).sort(newestFirst);
     return { total: all.length, rows: all.slice(page * size, (page + 1) * size) };
@@ -271,6 +275,11 @@ export function dbRepo(ws: string): Repo {
     async byIds(ids) {
       const out: LiRecord[] = [];
       for (const g of chunk(ids, 100)) { const { data, error } = await q().select("*").eq("workspace", ws).in("id", g).limit(g.length); if (error) fail(error); out.push(...rows(data)); }
+      return out;
+    },
+    async byUrls(urls) {
+      const out: LiRecord[] = [];
+      for (const g of chunk(urls, 100)) { const { data, error } = await q().select("*").eq("workspace", ws).in("linkedin_url", g).limit(g.length); if (error) fail(error); out.push(...rows(data)); }
       return out;
     },
     async search(kind, f, page, size) {

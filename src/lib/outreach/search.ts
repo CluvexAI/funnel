@@ -3,6 +3,7 @@
 
 import { DEPARTMENTS, INDUSTRIES, LEVELS, SIZES, type Prospect } from "./model";
 import { cleanDialCode, cleanEmailDomain } from "./dial-codes";
+import { correctPlace } from "./place-names";
 
 export interface Filters {
   jobTitles: string[];
@@ -35,7 +36,7 @@ export function cleanFilters(raw: unknown): Filters {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const t = (v: unknown, n = 100) => (typeof v === "string" ? v.replace(/[<>]/g, "").trim().slice(0, n) : "");
   return {
-    jobTitles: strs(r.jobTitles), levels: only(LEVELS, r.levels), departments: only(DEPARTMENTS, r.departments), locations: strs(r.locations),
+    jobTitles: strs(r.jobTitles), levels: only(LEVELS, r.levels), departments: only(DEPARTMENTS, r.departments), locations: strs(r.locations).map(correctPlace),
     industries: only(INDUSTRIES, r.industries), skills: strs(r.skills), sizes: only(SIZES, r.sizes), revenueFrom: num(r.revenueFrom), revenueTo: num(r.revenueTo),
     specialities: strs(r.specialities), foundedFrom: num(r.foundedFrom), foundedTo: num(r.foundedTo), company: t(r.company), firstName: t(r.firstName, 60), lastName: t(r.lastName, 60),
     email: cleanEmailDomain(r.email), phoneCode: cleanDialCode(r.phoneCode),

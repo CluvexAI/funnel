@@ -97,9 +97,7 @@ function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, i
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const [working, setWorking] = useState("");
   async function reveal(r: LiRow, what: "email" | "phone") {
-    let domain = "";
-    if (what === "email" && !r.company) { setMsg("This person has no company on record, so there is nothing to build an address from."); return; }
-    if (what === "email") { const known = (res.rows.find((x) => x.company === r.company && x.kind === "company")?.domain) || ""; domain = known || (window.prompt(`Website of ${r.company} (for example acme.com)`, "") ?? ""); if (!domain.trim()) return; }
+    const domain = "";
     setWorking(`${r.id}:${what}`);
     const out = await act({ action: "liReveal", id: r.id, what, domain });
     setWorking("");
@@ -109,7 +107,7 @@ function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, i
   return (
     <div>
       <div style={{ ...row, justifyContent: "space-between", marginBottom: 8 }}>
-        <strong>{searching ? "Searching…" : `${res.total} ${people ? "people" : "companies"} found in your LinkedIn database`}</strong>
+        <strong>{searching ? "Searching…" : res.total > 0 ? `${res.total} ${people ? "people" : "companies"} found in your LinkedIn database` : ""}</strong>
         <span style={row}>
           {info ? <span style={hint}>{info.credits === null ? "Unlimited credits" : `${info.credits} credits`}</span> : null}
           <a className="btn btn-ghost" href={`/api/outreach/export?source=linkedin&kind=${res.kind}&filters=${encodeURIComponent(JSON.stringify(filters))}`}>Export CSV</a>
@@ -120,7 +118,6 @@ function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, i
       <div style={{ ...row, marginBottom: 8 }}>
         <select className="input" aria-label="Add selected to list" value={target} onChange={(e) => setTarget(e.target.value)}><option value="">Add to list…</option>{snap.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
         <button className="btn btn-secondary" disabled={!ids.length || !target} onClick={async () => { const r = await act({ action: "liToList", ids, listId: target }); setMsg(r.ok ? `Added ${r.data.added} to the list, ${r.data.duplicates} already there.` : r.error); }}>Add</button>
-        {people && info?.brightSet ? <button className="btn btn-secondary" disabled={!ids.length || ids.length > 5} title="Looks up the selected people's public LinkedIn profile data with Bright Data (up to 5 at a time) and fills in job title, company, place and skills" onClick={async () => { const r = await act({ action: "liEnrich", ids }); setMsg(r.ok ? String(r.data.note) : r.error); refresh(); }}>Fill in with Bright Data</button> : null}
         {people ? <button className="btn btn-ghost" disabled={!ids.length} title="Records the opt-out, erases them from your database and lists, and blocks them from being captured again" onClick={async () => { if (!confirm(`Opt out and erase ${ids.length}? They are removed everywhere and can't be captured again.`)) return; let n = 0; for (const r of res.rows.filter((x) => sel.has(x.id))) { const o = await act({ action: "suppress", kind: "linkedin", value: r.url, reason: "opted out" }); if (o.ok) n++; } setMsg(`Opted out and erased ${n}.`); setSel(new Set()); go(page); refresh(); }}>Opt out & erase</button> : null}
         <button className="btn btn-ghost" style={{ color: "#EF4444" }} disabled={!ids.length} onClick={async () => { if (!confirm(`Delete ${ids.length} from your LinkedIn database? This can't be undone.`)) return; const r = await act({ action: "liDelete", ids }); setMsg(r.ok ? `Deleted ${r.data.removed}.` : r.error); if (r.ok) { setSel(new Set()); go(page); } }}>Delete selected</button>
       </div>
@@ -149,7 +146,7 @@ function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, i
                 )}
                 {people ? (
                   <>
-                    <td>{r.email ? <span title={STATUS_DOT[r.emailStatus]?.[1]}><span aria-hidden style={{ display: "inline-block", width: 8, height: 8, borderRadius: 8, background: (STATUS_DOT[r.emailStatus] ?? STATUS_DOT.unknown)[0], marginRight: 5 }} />{r.email}<span style={hint}> {(STATUS_DOT[r.emailStatus] ?? STATUS_DOT.unknown)[1]}</span></span> : <button className="btn btn-secondary" disabled={working === `${r.id}:email`} onClick={() => reveal(r, "email")}>{working === `${r.id}:email` ? "Looking…" : `Reveal email${info ? ` (${info.emailPrice})` : ""}`}</button>}</td>
+                    <td>{r.email ? <span title={STATUS_DOT[r.emailStatus]?.[1]}><span aria-hidden style={{ display: "inline-block", width: 8, height: 8, borderRadius: 8, background: (STATUS_DOT[r.emailStatus] ?? STATUS_DOT.unknown)[0], marginRight: 5 }} />{r.email}<span style={hint}> {(STATUS_DOT[r.emailStatus] ?? STATUS_DOT.unknown)[1]}</span></span> : <span style={hint}>—</span>}</td>
                     <td>{r.phone ? r.phone : info?.phoneProvider ? <button className="btn btn-secondary" disabled={working === `${r.id}:phone`} onClick={() => reveal(r, "phone")}>{working === `${r.id}:phone` ? "Looking…" : `Reveal phone (${info.phonePrice})`}</button> : <span style={hint} title="Needs a phone data provider on the server">—</span>}</td>
                     <td style={{ whiteSpace: "nowrap", color: "var(--text-muted)" }}>{r.capturedAt ? new Date(r.capturedAt).toLocaleString() : "–"}</td>
                   </>
@@ -249,20 +246,28 @@ export function Finder({ snap, act }: { snap: Snap; act: Act }) {
     const k: Kind = over ? "people" : kind; // the sentence box always searches people
     const pg = more ? gpage : 0;
     if (source === "linkedin") showSearching();
+    let found: LiRow[] = []; // the people this Google search found, shown first in the table whatever the database filters match
     if (source === "linkedin" && k === "people" && google && (!isEmpty(flt) || over?.text)) {
       setBusy(true); setGmsg("Searching…");
       const g = await act({ action: "googleFind", filters: flt, text: over?.text ?? "", useAi, page: pg });
       setBusy(false);
       if (!g.ok) setGmsg(g.error);
       else {
-        const d = g.data as unknown as { skipped: boolean; why: string; q: string; provider?: string; country?: string; results?: number; dbError?: string; found: number; added: number; filtered: number; readBy: number; page: number; used: number; limit: number };
+        const d = g.data as unknown as { rows?: LiRow[]; skipped: boolean; why: string; q: string; provider?: string; country?: string; results?: number; dbError?: string; found: number; added: number; filtered: number; readBy: number; page: number; used: number; limit: number };
         setGmsg(d.skipped ? d.why : `Google page ${d.page + 1}: ${d.found} LinkedIn result${d.found === 1 ? "" : "s"}${d.results !== undefined && d.results > d.found ? ` (of ${d.results} returned)` : ""}, ${d.added} new saved${d.filtered ? `, ${d.filtered} left out (place not shown)` : ""}${d.readBy ? `, read by the AI Employee` : ""}${d.provider ? ` (${d.provider}${d.country ? `, searched from ${d.country}` : ""})` : ""}. Search used: ${d.q}${d.dbError ? ` ${d.dbError}` : ""}`);
         if (!d.skipped) setGpage(pg + 1);
+        found = d.rows ?? [];
       }
       void refreshLi();
     } else setGmsg("");
     if (!more) setGpage((p) => (source === "linkedin" && google ? p : 0));
     await run(k, flt);
+    if (found.length) setLires((cur) => {
+      if (!cur || cur.kind !== "person") return cur;
+      const ids = new Set(found.map((x) => x.id));
+      const rest = cur.rows.filter((x) => !ids.has(x.id));
+      return { ...cur, rows: [...found, ...rest], total: cur.total + (found.length - (cur.rows.length - rest.length)) };
+    });
     setSearching(false);
   }
 

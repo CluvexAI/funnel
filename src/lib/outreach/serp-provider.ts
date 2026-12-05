@@ -19,6 +19,8 @@ import { decodoConfig, decodoSerp } from "./decodo";
 import { agentKey } from "@/lib/agents/keys";
 import { googleUrl } from "./serp";
 import type { GoogleCountry } from "./dial-codes";
+/** The Serpent key: saved on the Serpent connector (Admin > AI Agents > Shared connector library), or SERPENT_API_KEY in the environment. */
+export const serpentKey = (env: NodeJS.ProcessEnv = process.env): string => agentKey("serpent", "SERPENT_API_KEY", env).key.trim();
 const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
 export const GOOGLE_SEARCH_LIMIT = (): number => Math.max(1, Number(process.env.OUTREACH_GOOGLE_SEARCHES_PER_DAY) || 30);
 /** Google searches run for the Prospects form today, against the daily number. */
@@ -36,12 +38,13 @@ export function dataForSeoAuth(env: NodeJS.ProcessEnv = process.env): string {
   return login && password ? Buffer.from(`${login}:${password}`).toString("base64") : "";
 }
 
-type Provider = "decodo" | "brightdata" | "google-cse" | "dataforseo";
-const LABEL: Record<Provider, string> = { decodo: "Decodo", brightdata: "Bright Data", "google-cse": "Google Programmable Search", dataforseo: "DataForSEO" };
+type Provider = "serpent" | "decodo" | "brightdata" | "google-cse" | "dataforseo";
+const LABEL: Record<Provider, string> = { serpent: "Serpent", decodo: "Decodo", brightdata: "Bright Data", "google-cse": "Google Programmable Search", dataforseo: "DataForSEO" };
 
-/** Every provider that is set up, in the order they are tried: Decodo, Bright Data, Google Programmable Search, DataForSEO. */
+/** Every provider that is set up, in the order they are tried: Serpent, Decodo, Bright Data, Google Programmable Search, DataForSEO. */
 export function serpProviders(env: NodeJS.ProcessEnv = process.env): Provider[] {
   const out: Provider[] = [];
+  if (serpentKey(env)) out.push("serpent");
   if (decodoConfig(env)) out.push("decodo");
   const bd = brightConfig(env);
   if (bd) out.push("brightdata"); // the Google Search scraper needs only the key; a saved SERP zone is a second route
@@ -51,7 +54,7 @@ export function serpProviders(env: NodeJS.ProcessEnv = process.env): Provider[] 
 }
 export const serpProvider = (env: NodeJS.ProcessEnv = process.env): Provider | null => serpProviders(env)[0] ?? null;
 
-export const SERP_SETUP_HINT = "Google search isn't set up on this server. Add your Decodo API key on the Decodo connector, or your Bright Data API key on the Bright Data connector (Admin > AI Agents > Shared connector library), or GOOGLE_CSE_KEY and GOOGLE_CSE_CX, or your DataForSEO credentials on the DataForSEO connector (the API key box), or DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in .env.local.";
+export const SERP_SETUP_HINT = "Google search isn't set up on this server. Add your Serpent API key on the Serpent connector (Admin > AI Agents > Shared connector library) or SERPENT_API_KEY in .env.local, or your Decodo API key on the Decodo connector, or your Bright Data API key on the Bright Data connector (Admin > AI Agents > Shared connector library), or GOOGLE_CSE_KEY and GOOGLE_CSE_CX, or your DataForSEO credentials on the DataForSEO connector (the API key box), or DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD in .env.local.";
 
 const clip = (v: unknown, n: number): string => (typeof v === "string" ? v : "").replace(/\s+/g, " ").trim().slice(0, n);
 
@@ -61,14 +64,17 @@ const refusedDecodo = new Map<string, number>(); // key fingerprint -> skip unti
 const fingerprint = (k: string) => createHash("sha256").update(k).digest("hex").slice(0, 16);
 
 /** `country` is where Google is searched from (from the phone code or place of the search); it wins over each service's own default. */
-export async function fetchSerp(q: string, page: number, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch, country: GoogleCountry | null = null): Promise<SerpFetch> {
+/** Most results Serpent returns in one call; it is asked for them all at once, so one search reads up to ten Google pages. */
+export const SERPENT_MAX = 100;
+
+export async function fetchSerp(q: string, page: number, env: NodeJS.ProcessEnv = process.env, fetchImpl: typeof fetch = fetch, country: GoogleCountry | null = null, size = SERP_RESULTS_PER_PAGE): Promise<SerpFetch> {
   const providers = serpProviders(env);
   const notes: string[] = [];
   if (!providers.length) return { ok: false, error: SERP_SETUP_HINT };
   for (const provider of providers) {
     const fp = provider === "decodo" ? fingerprint(decodoConfig(env)!.key) : "";
     if (fp && (refusedDecodo.get(fp) ?? 0) > Date.now() && providers.length > 1) { notes.push("Decodo: key was refused, skipped."); continue; }
-    const r = await fetchOne(provider, q, page, env, fetchImpl, country);
+    const r = await fetchOne(provider, q, page, env, fetchImpl, country, size);
     if (r.ok) {
       for (const item of r.items) {
         if (/^https?:\/\/(www\.)?google\.[a-z.]+\/url\?/i.test(item.url)) {
@@ -87,9 +93,25 @@ export async function fetchSerp(q: string, page: number, env: NodeJS.ProcessEnv 
   return { ok: false, error: notes.join(" ") };
 }
 
-async function fetchOne(provider: Provider, q: string, page: number, env: NodeJS.ProcessEnv, fetchImpl: typeof fetch, country: GoogleCountry | null): Promise<SerpFetch> {
+async function fetchOne(provider: Provider, q: string, page: number, env: NodeJS.ProcessEnv, fetchImpl: typeof fetch, country: GoogleCountry | null, size = SERP_RESULTS_PER_PAGE): Promise<SerpFetch> {
   const p = Math.min(9, Math.max(0, Math.floor(Number(page) || 0)));
   try {
+    if (provider === "serpent") {
+      // apiserpent.com per-page search: pages by `num` (up to 100), so ask for everything up to the page and keep the last `size`.
+      const per = Math.min(SERPENT_MAX, Math.max(1, Math.floor(size)));
+      const want = (p + 1) * per;
+      if (want > SERPENT_MAX) return { ok: true, provider, items: [] }; // past the 100 results Serpent gives for one search
+      const u = new URL("https://apiserpent.com/api/search");
+      u.searchParams.set("q", q);
+      u.searchParams.set("engine", "google");
+      u.searchParams.set("num", String(want));
+      if (country) u.searchParams.set("country", country.gl.toLowerCase());
+      const res = await fetchImpl(u, { headers: { "X-API-Key": serpentKey(env) }, signal: AbortSignal.timeout(40_000) });
+      const j = (await res.json().catch(() => ({}))) as { success?: boolean; code?: string; message?: string; results?: { organic?: { title?: string; snippet?: string; url?: string }[] } };
+      if (!res.ok || j.success === false) return { ok: false, error: `${clip(j.message || j.code, 140) || `HTTP ${res.status}`}.` };
+      const organic = (j.results?.organic ?? []).filter((x) => x.url);
+      return { ok: true, provider, items: organic.slice(p * per, (p + 1) * per).map((x) => ({ title: clip(x.title, 300), snippet: clip(x.snippet, 600), url: clip(x.url, 500) })) };
+    }
     if (provider === "decodo") {
       const cfg = decodoConfig(env)!;
       const r = await decodoSerp(country ? { ...cfg, geo: country.name } : cfg, { q, page: p }, fetchImpl);

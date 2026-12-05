@@ -12,6 +12,7 @@ export async function POST(request: NextRequest) {
   });
   if (!out.ok) return failure(out);
   if (out.step === "mfa") return done({ step: "mfa", mfaToken: out.mfaToken });
+  if (out.step !== "done") return failure({ error: "Unexpected state.", code: "state", status: 500 }); // email codes are for admins, who never sign in here
   const res = done({ step: "done", user: out.user });
   setSessionCookie(res, out.session);
   return res;

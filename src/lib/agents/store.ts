@@ -82,6 +82,7 @@ const DEFAULT_CONNECTORS: Omit<Connector, "id" | "createdAt">[] = [
   { type: "lmstudio", name: "LM Studio (local model)", secretRef: "LMSTUDIO_API_KEY", notes: "A model served by LM Studio on your own machine or network. Used by the LM Studio search agent (Outreach Search filters). The server address and model are set on that agent; its own key can be added there too." },
   { type: "brightdata", name: "Bright Data (Google results and LinkedIn data)", secretRef: "BRIGHTDATA_API_KEY", notes: "Outreach: Google search results (SERP API) and public LinkedIn profile data. Put the API key in the API key box and the name of your SERP API zone in the model box." },
   { type: "decodo", name: "Decodo (Google results for prospect search)", secretRef: "DECODO_API_KEY", notes: "Outreach prospect search: Google results for plain-words and filter searches, through Decodo's Web Scraping API. Put the API key in the API key box." },
+  { type: "serpent", name: "Serpent (Google results for LinkedIn Outreach)", secretRef: "SERPENT_API_KEY", notes: "LinkedIn Outreach prospect search: Google results through the Serpent SERP API (apiserpent.com), up to 100 per search. Tried before every other search service. Put the API key (sk_live_...) in the API key box." },
   { type: "omniroute", name: "OmniRoute (backup model router)", secretRef: "OMNIROUTE_API_KEY", notes: "The backup route for every agent: used when an agent's own model call fails, or when it has no key. Set up on Admin > OmniRoute (server address and key)." },
   { type: "llm", name: "OpenCode (audit model)", secretRef: "OPENCODE_API_KEY", notes: "The model the audit agent tries first; Claude answers when it is not set." },
 ];
@@ -194,6 +195,12 @@ function load(): ConfigDb {
   if (!db.flags.connectors6) {
     if (!db.connectors.some((c) => c.type === "decodo")) db.connectors.push({ ...DEFAULT_CONNECTORS.find((c) => c.type === "decodo")!, id: newId("con"), createdAt: now });
     db.flags.connectors6 = true;
+    changed = true;
+  }
+  // The Serpent connector (LinkedIn Outreach Google search), added once to a library that already exists.
+  if (!db.flags.connectors7) {
+    if (!db.connectors.some((c) => c.type === "serpent")) db.connectors.push({ ...DEFAULT_CONNECTORS.find((c) => c.type === "serpent")!, id: newId("con"), createdAt: now });
+    db.flags.connectors7 = true;
     changed = true;
   }
   // Starting SKILL.md and MEMORY.md for every agent (lib/agents/seed-files.ts). Added once per file, never over an admin's edit.

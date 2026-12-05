@@ -95,7 +95,7 @@ export const EMPTY_GUARDRAILS: Guardrails = { brandVoice: "", bannedTerms: [], n
 
 export type TierMap = Record<string, { tier: Tier; limit: string }>;
 
-export const CONNECTOR_TYPES = ["anthropic", "openai", "gemini", "fal", "facebook", "google", "maps", "search", "seo", "llm", "lmstudio", "omniroute", "brightdata", "decodo", "whatsapp", "email", "storage", "other"] as const;
+export const CONNECTOR_TYPES = ["anthropic", "openai", "gemini", "fal", "facebook", "google", "maps", "search", "seo", "llm", "lmstudio", "omniroute", "brightdata", "decodo", "serpent", "whatsapp", "email", "storage", "other"] as const;
 export type ConnectorType = (typeof CONNECTOR_TYPES)[number];
 export interface Connector {
   id: string;

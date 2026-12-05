@@ -10,8 +10,12 @@ import type { AuthUser } from "./store";
 export const adminTwoStepRequired = (): boolean => process.env.AUTH_REQUIRE_ADMIN_2FA?.trim().toLowerCase() !== "false";
 
 /** true while this account must enrol in two-step sign-in before doing anything else. */
+/** Admins get a 6-digit code by email after their password (two-step sign-in). On unless ADMIN_EMAIL_OTP is "off" (break-glass, server access only). */
+export const adminEmailCodeOn = (): boolean => !["off", "false", "0"].includes(process.env.ADMIN_EMAIL_OTP?.trim().toLowerCase() ?? "");
+
+/** true while this account must enrol in two-step sign-in before doing anything else. The emailed admin code is a second step too. */
 export const needsTwoStepSetup = (u: Pick<AuthUser, "kind" | "totp">): boolean =>
-  u.kind === "admin" && adminTwoStepRequired() && !u.totp?.enabled;
+  u.kind === "admin" && adminTwoStepRequired() && !u.totp?.enabled && !adminEmailCodeOn();
 
 export const TWO_STEP_REQUIRED_MESSAGE = "Turn on two-step sign-in first (Account page). Admins must use it.";
 

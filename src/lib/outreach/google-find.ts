@@ -11,12 +11,13 @@ import { captureToDatabase } from "./linkedin";
 import { builtinSerp, captureProfiles, type Metered, SERP_SYSTEM } from "./extras";
 import { cleanFilters, isEmpty, parseQuery, type Filters } from "./search";
 import { buildQuery, cleanSerp, emptySerp, enrichWithAgent, needFrom, type SerpNeed, type SerpQuery } from "./serp";
-import { fetchSerp, googleUsage, serpProvider, SERP_SETUP_HINT, type SerpFetch } from "./serp-provider";
+import { fetchSerp, googleUsage, serpProvider, SERP_RESULTS_PER_PAGE, SERP_SETUP_HINT, SERPENT_MAX, type SerpFetch } from "./serp-provider";
 import { cleanText } from "./model";
 import { dialCodeFor, googleCountry, type GoogleCountry } from "./dial-codes";
 import { newId } from "./model";
 import { logSearch } from "./li-hub";
 import { mutate } from "./store";
+import { locationTerms, repo, type LiRecord } from "./linkedin-db";
 
 const LABEL_OF: Record<string, string> = { decodo: "Decodo", brightdata: "Bright Data", "google-cse": "Google Programmable Search", dataforseo: "DataForSEO" };
 const today = (now: number) => new Date(now).toISOString().slice(0, 10);
@@ -71,11 +72,13 @@ export interface GoogleFound {
   country: string;
   used: number;
   limit: number;
+  /** The people this search found that are in the LinkedIn database (new and already saved), as saved: shown in the results table. */
+  rows: LiRecord[];
 }
 type Fail = { ok: false; status: number; error: string };
-const skip = (why: string, page: number, now: number): GoogleFound => ({ ok: true, skipped: true, why, q: "", page, found: 0, results: 0, dbError: "", added: 0, duplicates: 0, filtered: 0, readBy: 0, engine: "none", provider: "", country: "", ...googleUsage(now) });
+const skip = (why: string, page: number, now: number): GoogleFound => ({ ok: true, skipped: true, why, q: "", page, found: 0, results: 0, dbError: "", added: 0, duplicates: 0, filtered: 0, readBy: 0, engine: "none", provider: "", country: "", rows: [], ...googleUsage(now) });
 
-export interface Deps { fetchSerp?: (q: string, page: number, country?: GoogleCountry | null) => Promise<SerpFetch>; captureToDatabase?: typeof captureToDatabase; ask?: typeof askLmStudio; now?: number; configured?: () => boolean }
+export interface Deps { byUrls?: (urls: string[]) => Promise<LiRecord[]>; fetchSerp?: (q: string, page: number, country?: GoogleCountry | null, size?: number) => Promise<SerpFetch>; provider?: () => string | null; captureToDatabase?: typeof captureToDatabase; ask?: typeof askLmStudio; now?: number; configured?: () => boolean }
 
 export interface FindOpts { listId?: string; kind?: "google" | "goal"; goal?: string }
 
@@ -88,6 +91,7 @@ export async function googleFind(filtersRaw: unknown, pageRaw: unknown, useAi: b
   const sentence = cleanText(textRaw, 300);
   if (isEmpty(f) && !sentence) return { ok: false, status: 400, error: "Fill in at least one filter first." };
   if (!(deps.configured ?? (() => serpProvider() !== null))()) return skip(SERP_SETUP_HINT, page, now);
+  if (page > 0 && (deps.provider ?? serpProvider)() === "serpent") return skip("Serpent already read all 100 Google results (ten pages) in the first search. Change the filters to find more people.", page, now);
   const usage = googleUsage(now);
   if (usage.used >= usage.limit) return skip(`You've used your ${usage.limit} Google searches for today. The saved database is still searched.`, page, now);
 
@@ -110,13 +114,16 @@ export async function googleFind(filtersRaw: unknown, pageRaw: unknown, useAi: b
     // 2. Google's results for page `page`: meta title, meta description and link.
     // Google is searched from the country of the phone code (or of the place), as a person there would see it: "Kolkata" "+91" from the United States finds few.
     const country = googleCountry(f.phoneCode || query.phone.trim() || dialCodeFor(f.locations));
-    const got = await (deps.fetchSerp ?? ((q, p, c) => fetchSerp(q, p, undefined, undefined, c)))(built.q, page, country);
+    // Serpent gives up to 100 results (ten Google pages) in one call, so one search reads them all; the others give one page of ten.
+    const size = (deps.provider ?? serpProvider)() === "serpent" ? SERPENT_MAX : SERP_RESULTS_PER_PAGE;
+    const got = await (deps.fetchSerp ?? ((q, p, c, n) => fetchSerp(q, p, undefined, undefined, c, n)))(built.q, page, country, size);
     if (!got.ok) throw new Error(`__skip__${got.error}`);
     // 3. The agent reads each result; the place in the form is enforced on what is saved.
-    const need: SerpNeed = { ...needFrom({ location: f.locations.join(", ") }), email: [], phone: [] };
+    const need: SerpNeed = { ...needFrom({ location: locationTerms(f.locations).join(", ") }), email: [], phone: [] };
     const dial = /^\+\d{1,3}$/.test(f.phoneCode) ? f.phoneCode : /^\+\d{1,3}$/.test(query.phone.trim()) ? query.phone.trim() : "";
     const items = got.items.filter((x) => /linkedin\.com\/(in|company)\//i.test(x.url)).map((x) => ({ kind: "serp" as const, title: x.title, snippet: x.snippet, url: x.url, need, dial }));
     let readBy = 0, added = 0, duplicates = 0, filtered = 0, dbError = "";
+    let rows: LiRecord[] = [];
     if (items.length) {
       const e = await enrichWithAgent(items, (system, sentence, max, payload) => (deps.ask ?? askLmStudio)(system, sentence, max, payload));
       readBy = e.read;
@@ -129,9 +136,17 @@ export async function googleFind(filtersRaw: unknown, pageRaw: unknown, useAi: b
         let db = await toDb(r.records);
         if (!db.ok) db = await toDb(r.records);
         if (!db.ok) dbError = db.error;
+        // The people found, as the database now holds them (with their saved ids), in Google's order: the table shows these even when the
+        // database filters (job title words, place spelling) would not match them.
+        const urls = r.records.filter((x) => x.kind === "person").map((x) => x.url);
+        if (db.ok && urls.length) {
+          const got = await (deps.byUrls ?? (async (u: string[]) => (await repo()).byUrls(u)))(urls).catch(() => [] as LiRecord[]);
+          const at = new Map(urls.map((u, i) => [u, i]));
+          rows = got.filter((x) => at.has(x.url)).sort((a, b) => at.get(a.url)! - at.get(b.url)!);
+        }
       }
     }
-    return { q: built.q, provider: LABEL_OF[got.provider] ?? got.provider, country: country?.name ?? "", found: items.length, results: got.items.length, added, duplicates, filtered, readBy, dbError, engine: readBy ? "lmstudio" : engine };
+    return { q: built.q, provider: LABEL_OF[got.provider] ?? got.provider, country: country?.name ?? "", found: items.length, results: got.items.length, added, duplicates, filtered, readBy, dbError, rows, engine: readBy ? "lmstudio" : engine };
   });
   if (!out.ok) {
     const at = out.error.indexOf("__skip__");

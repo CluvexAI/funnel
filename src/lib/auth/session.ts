@@ -14,8 +14,8 @@ export const SESSION_HOURS = 12;
 export const SESSION_REMEMBER_DAYS = 14;
 export const MFA_TOKEN_MINUTES = 5;
 
-/** "session" = a signed-in session; "mfa" = password accepted, second factor still owed (not a login). */
-export interface TokenPayload { p: "session" | "mfa"; uid: string; sid?: string; exp: number }
+/** "session" = a signed-in session; "mfa" = password accepted, authenticator code owed; "email-mfa" = admin password accepted, emailed code owed. Neither is a login. */
+export interface TokenPayload { p: "session" | "mfa" | "email-mfa"; uid: string; sid?: string; exp: number }
 
 function sign(body: string): string {
   // Domain-separated from the portal cookies, which share the same secret.
