@@ -1,0 +1,197 @@
+// CD: Jenkins continuous-deployment pipeline for Cluvex Funnel (Next.js 16, Docker image on a single VPS).
+//
+// Jenkins job: "CD Pipeline" -> Pipeline script from SCM -> branch main -> Script Path: CD
+//
+// It builds nothing. It deploys an image that the CI pipeline (Jenkinsfile) already tested, built and pushed to the
+// registry as <repo>:<12-char commit sha>.
+//
+//   Build with Parameters
+//     ACTION=deploy   : resolve IMAGE_TAG -> check image on registry -> scp compose file + run remote-deploy.sh over SSH
+//                       (pull -> snapshot data/ -> replace the ONE container -> health check -> auto-rollback if unhealthy)
+//                       -> public smoke test
+//     ACTION=rollback : run remote-deploy.sh --rollback (back to the previous release recorded on the server)
+//
+// Rules this pipeline keeps (see deploy/jenkins-cd.md):
+//   * Exactly one app instance: the stores are cached in memory, so no blue/green and no replicas. Deploys are serialised.
+//   * Jenkins never holds runtime secrets: they live in /opt/cluvex/.env.production on the server.
+//   * Starting the job is the approval for non-production targets; production asks for an explicit confirmation.
+//
+// Jenkins setup (credentials / env vars), all described in deploy/jenkins-cd.md:
+//   credentials : 'docker'                   (username/password, registry)
+//                 'cluvex-prod-ssh'          (SSH private key of the deploy user)
+//                 'cluvex-prod-known-hosts'  (secret file, output of: ssh-keyscan -t ed25519 <host>)
+//   env vars    : CLUVEX_PROD_HOST           (required) VPS host or IP
+//                 CLUVEX_PROD_DIR            (optional) default /opt/cluvex
+//                 CLUVEX_IMAGE_REPO          (optional) default <docker-hub-user>/cluvex-funnel
+//                 CLUVEX_PUBLIC_ORIGIN       (optional) default https://cluvex.in, used for the smoke test
+//   plugins     : Pipeline, Credentials Binding, SSH Credentials, Lockable Resources, Timestamper, AnsiColor, Workspace Cleanup
+
+pipeline {
+  agent any   // any node with Docker CLI, git, ssh and scp installed
+
+  options {
+    timestamps()
+    ansiColor('xterm')
+    buildDiscarder(logRotator(numToKeepStr: '50'))
+    disableConcurrentBuilds()   // one deploy at a time; the lock in the Deploy stage also guards against other jobs
+    timeout(time: 25, unit: 'MINUTES')
+  }
+
+  parameters {
+    choice(name: 'ACTION', choices: ['deploy', 'rollback'],
+      description: 'deploy: release IMAGE_TAG.  rollback: return to the previous release recorded on the server.')
+    string(name: 'IMAGE_TAG', defaultValue: '', trim: true,
+      description: 'Commit sha to deploy: the tag the CI pipeline pushed, e.g. 438668025123 (a longer sha is cut to 12). Empty = newest commit on main. Ignored for rollback.')
+    booleanParam(name: 'CONFIRM_PRODUCTION', defaultValue: false,
+      description: 'Tick to confirm this release goes to PRODUCTION (live users, short gap in service while the single container is replaced).')
+    booleanParam(name: 'SKIP_SMOKE_TEST', defaultValue: false,
+      description: 'Skip the public HTTPS smoke test (use only when DNS / the reverse proxy is being changed).')
+  }
+
+  environment {
+    PUBLIC_ORIGIN = "${env.CLUVEX_PUBLIC_ORIGIN ?: 'https://cluvex.in'}"
+  }
+
+  stages {
+    stage('Approval') {
+      steps {
+        script {
+          if (!params.CONFIRM_PRODUCTION) {
+            error('Production deploy not confirmed. Re-run "Build with Parameters" and tick CONFIRM_PRODUCTION.')
+          }
+          echo "Action: ${params.ACTION}. Target: ${env.CLUVEX_PROD_HOST ?: '(CLUVEX_PROD_HOST not set)'}"
+        }
+      }
+    }
+
+    stage('Choose image') {
+      when { expression { params.ACTION == 'deploy' } }
+      steps {
+        checkout scm   // needed for deploy/docker/* and, when IMAGE_TAG is empty, for the newest commit sha
+        script {
+          def tag = (params.IMAGE_TAG ?: '').trim().toLowerCase()
+          if (!tag) {
+            tag = sh(returnStdout: true, script: 'git rev-parse --short=12 HEAD').trim()
+          }
+          if (!(tag ==~ /[0-9a-f]{12,40}/)) {
+            error("IMAGE_TAG must be a commit sha of at least 12 hex characters, got '${tag}'")
+          }
+          tag = tag.substring(0, 12)
+
+          // Same repository as the CI pipeline: CLUVEX_IMAGE_REPO, or <docker-hub-user>/cluvex-funnel.
+          if (env.CLUVEX_IMAGE_REPO) {
+            env.IMAGE_REPO = env.CLUVEX_IMAGE_REPO
+          } else {
+            withCredentials([usernamePassword(credentialsId: 'docker', usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
+              env.IMAGE_REPO = "${env.DH_USER.toLowerCase()}/cluvex-funnel"
+            }
+          }
+          env.IMAGE_REF = "${env.IMAGE_REPO}:${tag}"
+          currentBuild.displayName = "#${env.BUILD_NUMBER} deploy ${tag}"
+          currentBuild.description = "deploy ${env.IMAGE_REF}"
+          echo "Deploying ${env.IMAGE_REF}"
+        }
+      }
+    }
+
+    stage('Check image') {
+      when { expression { params.ACTION == 'deploy' } }
+      steps {
+        // Fail early, with a clear reason, when the CI pipeline has not pushed this tag (still running, failed, or a typo).
+        withCredentials([usernamePassword(credentialsId: 'docker', usernameVariable: 'REG_USER', passwordVariable: 'REG_PASS')]) {
+          sh '''
+            set -eu
+            FIRST="${IMAGE_REPO%%/*}"
+            case "$FIRST" in *.*|*:*|localhost) REGISTRY="$FIRST" ;; *) REGISTRY="" ;; esac
+            echo "$REG_PASS" | docker login ${REGISTRY:+"$REGISTRY"} -u "$REG_USER" --password-stdin > /dev/null
+            if ! docker manifest inspect "$IMAGE_REF" > /dev/null 2>&1; then
+              echo "Image $IMAGE_REF is not on the registry. Run the CI pipeline for that commit first and wait for 'Push image'." >&2
+              exit 1
+            fi
+            echo "Found $IMAGE_REF"
+          '''
+        }
+      }
+      post {
+        always {
+          sh '''
+            FIRST="${IMAGE_REPO%%/*}"
+            case "$FIRST" in *.*|*:*|localhost) docker logout "$FIRST" ;; *) docker logout ;; esac > /dev/null 2>&1 || true
+          '''
+        }
+      }
+    }
+
+    stage('Deploy') {
+      steps {
+        script {
+          if (params.ACTION == 'rollback') {
+            checkout scm
+            currentBuild.displayName = "#${env.BUILD_NUMBER} rollback"
+            currentBuild.description = 'rollback to the previous release'
+          }
+        }
+        // One deploy at a time (Lockable Resources plugin). The app must run as exactly one instance.
+        lock(resource: 'cluvex-production') {
+          withCredentials([
+            sshUserPrivateKey(credentialsId: 'cluvex-prod-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER'),
+            file(credentialsId: 'cluvex-prod-known-hosts', variable: 'KNOWN_HOSTS')
+          ]) {
+            sh '''
+              set -eu
+              : "${CLUVEX_PROD_HOST:?set the CLUVEX_PROD_HOST Jenkins env var (see deploy/jenkins-cd.md)}"
+              APP_DIR="${CLUVEX_PROD_DIR:-/opt/cluvex}"
+
+              # known_hosts without Windows line endings: a file saved on Windows (CRLF) matches no host.
+              KH="$(mktemp)"
+              trap 'rm -f "$KH"' EXIT
+              tr -d '\\r' < "$KNOWN_HOSTS" > "$KH"
+              if ! ssh-keygen -F "$CLUVEX_PROD_HOST" -f "$KH" > /dev/null; then
+                echo "The cluvex-prod-known-hosts file has no key for '$CLUVEX_PROD_HOST' (the CLUVEX_PROD_HOST value)." >&2
+                echo "Fix: on the Jenkins server run  ssh-keyscan -t ed25519 $CLUVEX_PROD_HOST > cluvex_known_hosts  and upload that file to the credential." >&2
+                exit 1
+              fi
+
+              # Functions, not a string: the key and known_hosts paths live under the job's @tmp folder (may contain spaces).
+              rssh() { ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KH" -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 "$@"; }
+              rscp() { scp -i "$SSH_KEY" -o IdentitiesOnly=yes -o UserKnownHostsFile="$KH" -o StrictHostKeyChecking=yes "$@"; }
+
+              if [ "$ACTION" = "rollback" ]; then
+                rssh "$SSH_USER@$CLUVEX_PROD_HOST" "CLUVEX_APP_DIR='$APP_DIR' bash -s -- --rollback" < deploy/docker/remote-deploy.sh
+              else
+                # Ship the compose file, then run the deploy script on the server.
+                rscp deploy/docker/docker-compose.prod.yml "$SSH_USER@$CLUVEX_PROD_HOST:$APP_DIR/docker-compose.yml"
+                rssh "$SSH_USER@$CLUVEX_PROD_HOST" "CLUVEX_APP_DIR='$APP_DIR' bash -s -- '$IMAGE_REF'" < deploy/docker/remote-deploy.sh
+              fi
+            '''
+          }
+        }
+      }
+    }
+
+    stage('Smoke test') {
+      when { expression { !params.SKIP_SMOKE_TEST } }
+      steps {
+        // remote-deploy.sh already checked http://127.0.0.1:3000/login on the server. This checks the real public path:
+        // DNS -> HTTPS -> reverse proxy (Caddy/nginx) -> container. /login answers 200 without a session.
+        sh '''
+          set -eu
+          for i in $(seq 1 12); do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$PUBLIC_ORIGIN/login" || echo 000)"
+            if [ "$code" = "200" ]; then echo "Smoke test OK: $PUBLIC_ORIGIN/login -> 200"; exit 0; fi
+            echo "Attempt $i/12: $PUBLIC_ORIGIN/login -> $code"
+            sleep 5
+          done
+          echo "Smoke test failed: $PUBLIC_ORIGIN/login did not return 200. Check the reverse proxy; run this job with ACTION=rollback if the release is bad." >&2
+          exit 1
+        '''
+      }
+    }
+  }
+
+  post {
+    success { echo "Done: ${params.ACTION == 'rollback' ? 'rolled back' : 'deployed ' + (env.IMAGE_REF ?: '')} on ${env.CLUVEX_PROD_HOST}" }
+    failure { echo 'Failed. If the new container started and was unhealthy, remote-deploy.sh already rolled back to the previous image. Check the log above; data snapshots are in <app dir>/backups on the server.' }
+    always  { cleanWs(deleteDirs: true, notFailBuild: true) }
+  }
+}

@@ -116,6 +116,7 @@ export interface NavGroup { label: NavGroupLabel; items: NavItem[] }
 export const ADMIN_NAV: NavItem[] = [
   { href: "/control", icon: "overview", label: "Overview" },
   { href: "/control/accounts", icon: "users", label: "Accounts" },
+  { href: "/control/admins", icon: "shield", label: "Admin users" },
   { href: "/control/portals", icon: "portal", label: "Client Portals" },
   { href: "/control/white-label", icon: "users", label: "White Label" },
   { href: "/control/domains", icon: "portal", label: "Domains" },
