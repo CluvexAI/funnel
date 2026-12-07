@@ -175,6 +175,25 @@ export async function hydrateDocs(): Promise<void> {
   }
 }
 
+/** Re-read one document from InsForge into the cache, so this instance sees changes another instance (or a script) made
+ *  since start-up. Pending local writes are flushed first, so nothing of ours is dropped. No-op in file mode; on a
+ *  network error the cached copy is kept. Call it before security-sensitive reads (sign-in, password reset). */
+export async function refreshDoc(key: string): Promise<void> {
+  if (!configured() || !state.hydrated || state.failed) return;
+  try {
+    if (state.dirty.has(key) || state.flushing) await flushDocs();
+    const q = client().database.from(TABLE);
+    const { data, error } = state.guarded ? await q.select("doc,version").eq("key", key) : await q.select("doc").eq("key", key);
+    if (error) throw new Error(error.message ?? String(error));
+    const row = (data as unknown as { doc: unknown; version?: number }[] | null)?.[0];
+    if (!row || state.dirty.has(key)) return; // a write landed while we were reading: keep the newer local copy
+    state.cache.set(key, row.doc);
+    if (state.guarded) state.versions.set(key, Number(row.version ?? 0));
+  } catch (e) {
+    console.error(`[insforge] refresh of "${key}" failed; using the cached copy:`, e instanceof Error ? e.message : e);
+  }
+}
+
 export interface DocIO {
   /** Parsed document, or null when it has never been written. */
   read(): unknown | null;

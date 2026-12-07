@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { refreshAuthDb } from "@/lib/auth/store";
 import { done, failure, readJson, str } from "@/lib/auth/http";
 import { resetPassword, resetTotp, setUserStatus } from "@/lib/auth/service";
 import { markEmailVerified } from "@/lib/auth/email-verify";
@@ -8,6 +9,7 @@ import { guard } from "@/lib/auth/session";
 export async function POST(request: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const r = await readJson(request);
   if ("blocked" in r) return r.blocked;
+  await refreshAuthDb(); // see changes made on another server instance (e.g. a password reset)
   const g = guard(request, ["admin"]);
   if (!g.ok) return failure({ error: g.error, code: "forbidden", status: g.status });
   const { id } = await ctx.params;

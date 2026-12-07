@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { refreshAuthDb } from "@/lib/auth/store";
 import { resendAdminCode, verifyAdminCode } from "@/lib/auth/admin-otp";
 import { clientIp, done, failure, readJson, str } from "@/lib/auth/http";
 import { ipHit, ipWait } from "@/lib/auth/service";
@@ -8,6 +9,7 @@ import { setSessionCookie } from "@/lib/auth/session";
 export async function POST(request: NextRequest) {
   const r = await readJson(request);
   if ("blocked" in r) return r.blocked;
+  await refreshAuthDb(); // see changes made on another server instance (e.g. a password reset)
   const ip = clientIp(request), now = Date.now();
   const wait = ipWait(ip, now);
   if (wait) return failure({ status: 429, code: "throttled", error: `Too many attempts from this address. Try again in ${wait}s.`, retryInMs: wait * 1000 });

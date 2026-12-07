@@ -2,7 +2,7 @@
 // (key "auth") via the shared doc store. Same read -> mutate -> write gateway as the other stores.
 
 import { randomBytes } from "node:crypto";
-import { docIO } from "@/lib/insforge/doc-store";
+import { docIO, refreshDoc } from "@/lib/insforge/doc-store";
 
 export type UserKind = "admin" | "reseller" | "client";
 
@@ -77,6 +77,10 @@ export interface AuthDb { version: 1; users: AuthUser[]; sessions: AuthSession[]
 
 const io = docIO("auth", "AUTH_STORE_PATH", "auth-store.json");
 const empty = (): AuthDb => ({ version: 1, users: [], sessions: [], resets: [], emailCodes: [] });
+
+/** Pull the latest accounts from InsForge before sign-in or a password reset, so a reset done on another server
+ *  instance takes effect here at once and this instance never writes an old password back. */
+export const refreshAuthDb = (): Promise<void> => refreshDoc("auth");
 
 export function getAuthDb(): AuthDb {
   try {
