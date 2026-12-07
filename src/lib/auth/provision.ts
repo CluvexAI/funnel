@@ -4,7 +4,8 @@
 import { readReselling } from "@/lib/reselling/store";
 import { listApplications } from "@/lib/signups/store";
 import { provisionResellerAccount } from "./service";
-import { normalizeEmail, type AccountState, type AuthUser } from "./store";
+import { effectiveAccountState } from "./account-state";
+import { mutateAuthDb, normalizeEmail, type AccountState, type AuthUser } from "./store";
 
 interface ResellerRow { id?: unknown; name?: unknown; contact?: unknown; status?: unknown; trialEndsAt?: unknown; expiresAt?: unknown; sponsorId?: unknown }
 
@@ -32,4 +33,27 @@ export function provisionFromResellerRecord(emailRaw: string, now = Date.now()):
       sponsorId: typeof row.sponsorId === "string" ? row.sponsorId : null,
     }, now);
   } catch { return null; }
+}
+
+/**
+ * The Reselling page (Edit / Renew / trial days) changes the reseller's record, while the sign-in lives on the login account.
+ * When the record grants more time than the login has (a longer trial, or an active plan) and an admin has not paused or
+ * blocked the account, bring the login up to date, so an extended reseller can sign in instead of seeing "trial ended".
+ */
+export function syncLoginFromResellerRecord(user: AuthUser, now = Date.now()): AuthUser {
+  if (user.kind !== "reseller" || !user.resellerId || user.status !== "active" || user.accountState === "suspended") return user;
+  try {
+    const rows = ((readReselling().doc?.resellers as ResellerRow[] | undefined) ?? []);
+    const row = rows.find((r) => r && r.id === user.resellerId);
+    if (!row) return user;
+    const status = String(row.status);
+    const patch: { accountState: AccountState; trialEndsAt: number | null; paidUntil: number | null } | null =
+      status === "trial" && typeof row.trialEndsAt === "number" && row.trialEndsAt > now && row.trialEndsAt > (user.trialEndsAt ?? 0)
+        ? { accountState: "trial", trialEndsAt: row.trialEndsAt, paidUntil: null }
+        : status === "active" && (row.expiresAt == null || (typeof row.expiresAt === "number" && row.expiresAt > now)) && effectiveAccountState(user, now) === "expired"
+          ? { accountState: "paid", trialEndsAt: null, paidUntil: typeof row.expiresAt === "number" ? row.expiresAt : null }
+          : null;
+    if (!patch) return user;
+    return mutateAuthDb((db) => { const u = db.users.find((x) => x.id === user.id); if (!u) return user; Object.assign(u, patch); return u; });
+  } catch { return user; }
 }

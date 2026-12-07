@@ -9,7 +9,7 @@ export type Json = { ok?: boolean; error?: string; [k: string]: unknown };
 export async function api(url: string, body?: object): Promise<Json> {
   try {
     const res = await fetch(url, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
-    return await res.json();
+    try { return await res.json(); } catch { return { ok: false, error: `The server answered ${res.status} without data. Reload the page and try again.` }; }
   } catch {
     return { ok: false, error: "Could not reach the server." };
   }

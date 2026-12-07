@@ -49,7 +49,9 @@ export interface AccountRow {
   preset: "trial" | "active";
   trialEndsAt: number | null;
   paidUntil: number | null;
+  /** The host reseller whose signup link this account joined through: name and email ("" when top level). */
   sponsor: string;
+  sponsorEmail: string;
   credits: number;
   lastLoginAt: number | null;
   createdAt: number;
@@ -58,7 +60,12 @@ export interface AccountRow {
 
 function rowFor(u: AuthUser, rows: ResellerRow[]): AccountRow {
   const rr = rows.find((r) => r.id === u.resellerId);
-  const sponsor = rr?.sponsorId ? rows.find((r) => r.id === rr.sponsorId)?.name ?? "" : "";
+  const sponsorId = rr?.sponsorId ?? u.sponsorId ?? null;
+  const host = sponsorId ? rows.find((r) => r.id === sponsorId) : undefined;
+  const sponsor = host?.name ?? "";
+  // The host's sign-in email; failing that, the email written in their contact line.
+  const hostLogin = sponsorId ? getAuthDb().users.find((x) => x.kind === "reseller" && x.resellerId === sponsorId) : undefined;
+  const sponsorEmail = hostLogin?.email ?? (typeof host?.contact === "string" ? host.contact.match(/[^\s@·,;<>]+@[^\s@·,;<>]+\.[^\s@·,;<>]{2,}/)?.[0]?.toLowerCase() ?? "" : "");
   const ws = u.resellerId as string;
   const access = resolveAccess(ws, u.accountState);
   const usage = usageSummary(ws);
@@ -68,7 +75,7 @@ function rowFor(u: AuthUser, rows: ResellerRow[]): AccountRow {
     accountState: effectiveAccountState(u) ?? null, resellerStatus: rr?.status ?? null, loginStatus: u.status,
     hold: access.hold, preset: access.preset,
     trialEndsAt: u.trialEndsAt ?? rr?.trialEndsAt ?? null, paidUntil: u.paidUntil ?? rr?.expiresAt ?? null,
-    sponsor, credits: hasBalanceRecord(ws) ? balanceOf(ws) : access.startingCredits,
+    sponsor, sponsorEmail, credits: hasBalanceRecord(ws) ? balanceOf(ws) : access.startingCredits,
     lastLoginAt: u.lastLoginAt, createdAt: u.createdAt,
     usageToday: Object.fromEntries(Object.entries(usage).map(([t, v]) => [t, v.day]).filter(([, n]) => (n as number) > 0)),
   };

@@ -10,7 +10,7 @@ import { isLocked } from "@/lib/client-portals/codes";
 import { sessionSecret } from "@/lib/security/secrets";
 import { escapeHtml, sendAccountEmail } from "./mail";
 import { canSignInWithCode } from "./policy";
-import { provisionFromResellerRecord } from "./provision";
+import { provisionFromResellerRecord, syncLoginFromResellerRecord } from "./provision";
 import { ipHit, ipWait, openSession, toPublic, type LoginOutcome } from "./service";
 import { MFA_TOKEN_MINUTES, serializeToken } from "./session";
 import { EMAIL_RE, findUserByEmail, getAuthDb, mutateAuthDb, newId, normalizeEmail } from "./store";
@@ -39,7 +39,8 @@ export function requestSignInCode(emailRaw: string, ctx: OtpCtx): { ok: true; de
   const email = normalizeEmail(String(emailRaw ?? ""));
   if (!EMAIL_RE.test(email)) return none;
   // An approved reseller record with no login yet gets one now; the code below proves the mailbox.
-  const user = findUserByEmail(getAuthDb(), email) ?? provisionFromResellerRecord(email, ctx.now);
+  const existing = findUserByEmail(getAuthDb(), email);
+  const user = existing ? syncLoginFromResellerRecord(existing, ctx.now) : provisionFromResellerRecord(email, ctx.now);
   if (!user || !canSignInWithCode(user)) {
     // Server log only (never sent to the browser, which must not learn which emails have accounts).
     if (process.env.NODE_ENV !== "production") console.warn(`[auth] No sign-in code sent to ${email}: ${!user ? "no reseller account or approved reseller record with this email" : user.kind === "admin" ? "this is an admin account (admins sign in with password)" : "account is suspended or not a reseller"}.`);

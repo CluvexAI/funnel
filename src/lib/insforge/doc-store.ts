@@ -90,37 +90,46 @@ async function flush(): Promise<void> {
     while (state.dirty.size) {
       const batch = [...state.dirty.entries()];
       state.dirty.clear();
-      const db = client().database;
+      let progress = 0; // entries before this index of the batch are already saved
       const requeue = (from: number, why: unknown) => {
         for (const [key, doc] of batch.slice(from)) if (!state.dirty.has(key)) state.dirty.set(key, doc);
         console.error("[insforge] doc-store write failed, will retry:", why instanceof Error ? why.message : (why as { message?: string })?.message ?? why);
         if (!state.retry) state.retry = setTimeout(() => { state.retry = null; void flush(); }, 5000);
       };
+      // A network failure can THROW (not just return an error). Without this catch it became an unhandled rejection:
+      // the request answered a blank 500 and the queued changes were dropped, so InsForge never got them.
+      try {
+        const db = client().database;
 
-      if (!state.guarded) {
-        const { error } = await db.from(TABLE).upsert(
-          batch.map(([key, doc]) => ({ key, doc, updated_at: new Date().toISOString() })),
-          { onConflict: "key" },
-        );
-        if (error) { requeue(0, error); break; }
-        continue;
-      }
-
-      for (let i = 0; i < batch.length; i++) {
-        const [key, doc] = batch[i];
-        const known = state.versions.get(key);
-        const updated_at = new Date().toISOString();
-        if (known === undefined) {
-          const { error } = await db.from(TABLE).insert([{ key, doc, version: 1, updated_at }]);
-          if (!error) { state.versions.set(key, 1); continue; }
-          if (isDuplicate(error)) { await resolveConflict(key); continue; }
-          requeue(i, error);
-          return;
+        if (!state.guarded) {
+          const { error } = await db.from(TABLE).upsert(
+            batch.map(([key, doc]) => ({ key, doc, updated_at: new Date().toISOString() })),
+            { onConflict: "key" },
+          );
+          if (error) { requeue(0, error); break; }
+          continue;
         }
-        const { data, error } = await db.from(TABLE).update({ doc, version: known + 1, updated_at }).eq("key", key).eq("version", known).select("key");
-        if (error) { requeue(i, error); return; }
-        if (!data || (data as unknown[]).length === 0) { await resolveConflict(key); continue; }
-        state.versions.set(key, known + 1);
+
+        for (let i = 0; i < batch.length; i++) {
+          progress = i;
+          const [key, doc] = batch[i];
+          const known = state.versions.get(key);
+          const updated_at = new Date().toISOString();
+          if (known === undefined) {
+            const { error } = await db.from(TABLE).insert([{ key, doc, version: 1, updated_at }]);
+            if (!error) { state.versions.set(key, 1); continue; }
+            if (isDuplicate(error)) { await resolveConflict(key); continue; }
+            requeue(i, error);
+            return;
+          }
+          const { data, error } = await db.from(TABLE).update({ doc, version: known + 1, updated_at }).eq("key", key).eq("version", known).select("key");
+          if (error) { requeue(i, error); return; }
+          if (!data || (data as unknown[]).length === 0) { await resolveConflict(key); continue; }
+          state.versions.set(key, known + 1);
+        }
+      } catch (e) {
+        requeue(progress, e);
+        return;
       }
     }
   })().finally(() => { state.flushing = null; });

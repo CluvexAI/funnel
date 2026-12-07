@@ -15,19 +15,25 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export const GET = adminRoute(async (_request: NextRequest, _actor: Actor, ctx: Ctx) => {
   await connection();
-  await refreshAuthDb(); // show the trial / paid dates as stored, not this instance's start-up copy
-  const { id } = await ctx.params;
-  const account = getAccount(id);
-  if (!account) return failure({ error: "Account not found.", code: "missing", status: 404 });
-  const access = resolveAccess(id, account.accountState);
-  return done({
-    account, access, tools: TOOLS, presets: getPresets(), usage: usageSummary(id),
-    credits: { balance: balanceOf(id, access.startingCredits), ledger: ledgerOf(id, 50) },
-    activity: listAudit({ target: id, limit: 50 }),
-  });
+  try {
+    await refreshAuthDb(); // show the trial / paid dates as stored, not this instance's start-up copy
+    const { id } = await ctx.params;
+    const account = getAccount(id);
+    if (!account) return failure({ error: "Account not found.", code: "missing", status: 404 });
+    const access = resolveAccess(id, account.accountState);
+    return done({
+      account, access, tools: TOOLS, presets: getPresets(), usage: usageSummary(id),
+      credits: { balance: balanceOf(id, access.startingCredits), ledger: ledgerOf(id, 50) },
+      activity: listAudit({ target: id, limit: 50 }),
+    });
+  } catch (e) {
+    // Always answer with JSON, so the panel shows the real reason instead of "Could not reach the server".
+    console.error("[control] account detail failed:", e);
+    return failure({ error: `Could not load this account: ${e instanceof Error ? e.message : "unexpected error"}`, code: "server", status: 500 });
+  }
 });
 
-export const POST = adminRoute(async (request: NextRequest, actor: Actor, ctx: Ctx) => {
+async function handlePost(request: NextRequest, actor: Actor, ctx: Ctx): Promise<Response> {
   await connection();
   const r = await readJson(request);
   if ("blocked" in r) return r.blocked;
@@ -66,5 +72,15 @@ export const POST = adminRoute(async (request: NextRequest, actor: Actor, ctx: C
     }
     default:
       return failure({ error: "Unknown action.", code: "action", status: 400 });
+  }
+}
+
+export const POST = adminRoute(async (request: NextRequest, actor: Actor, ctx: Ctx) => {
+  try {
+    return await handlePost(request, actor, ctx);
+  } catch (e) {
+    // Always answer with JSON, so the admin sees the real reason instead of a blank 500.
+    console.error("[control] account action failed:", e);
+    return failure({ error: `The action failed on the server: ${e instanceof Error ? e.message : "unexpected error"}`, code: "server", status: 500 });
   }
 });

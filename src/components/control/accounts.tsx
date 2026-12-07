@@ -7,7 +7,7 @@ import { useNow } from "@/components/reselling/store";
 interface Account {
   resellerId: string; userId: string | null; name: string; email: string; contact: string; accountState: string | null; resellerStatus: string | null;
   loginStatus: string; hold: { kind: "paused" | "blocked"; reason: string; at: number; by: string } | null; preset: string; trialEndsAt: number | null; paidUntil: number | null;
-  sponsor: string; credits: number; lastLoginAt: number | null; createdAt: number; usageToday: Record<string, number>;
+  sponsor: string; sponsorEmail: string; credits: number; lastLoginAt: number | null; createdAt: number; usageToday: Record<string, number>;
 }
 interface Quota { tool: string; limit: number; period: "day" | "month" | "total" }
 interface Detail {
@@ -34,43 +34,64 @@ export function AccountsScreen() {
   const rows = useMemo(() => (data?.accounts ?? []).filter((a) => {
     if (state === "held" ? !a.hold : state !== "all" && a.accountState !== state) return false;
     const s = q.trim().toLowerCase();
-    return !s || [a.name, a.email, a.contact, a.resellerId, a.sponsor].some((v) => v.toLowerCase().includes(s));
+    return !s || [a.name, a.email, a.contact, a.resellerId, a.sponsor, a.sponsorEmail ?? ""].some((v) => v.toLowerCase().includes(s));
   }), [data, q, state]);
 
   return (
     <>
       <PageHead title="Accounts" subtitle="Every reseller in one table. Open one to switch tools, set limits, give credits, pause or block." />
       <div style={{ display: "flex", gap: "0.6rem", marginBottom: "1rem", flexWrap: "wrap" }}>
-        <input className="input" placeholder="Search name, email, sponsor…" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 320 }} aria-label="Search accounts" />
+        <input className="input" placeholder="Search name, email, host…" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 320 }} aria-label="Search accounts" />
         <div className="cat-tabs" role="tablist">{STATES.map((s) => <button key={s} className={`cat-tab${state === s ? " active" : ""}`} onClick={() => setState(s)}>{s}</button>)}</div>
       </div>
       {error ? <div className="card" role="alert">{error}</div> : null}
-      <DataTable head={["Reseller", "State", "Plan", "Ends", "Sponsor", "Credits", "Last sign-in", ""]} empty={data && rows.length === 0 ? "No resellers match." : undefined}>
+      <DataTable head={["Reseller", "State", "Plan", "Ends", "Invited by (host reseller)", "Credits", "Last sign-in", "Actions"]} empty={data && rows.length === 0 ? "No resellers match." : undefined}>
         {rows.map((a) => (
           <tr key={a.resellerId} style={{ cursor: "pointer" }} onClick={() => setOpen(a.resellerId)}>
             <td style={tdStrong}>{a.name}<div style={{ fontWeight: 400, fontSize: "0.72rem", color: "var(--text-muted)" }}>{a.email}</div></td>
             <td style={td}>{a.hold ? <StatusBadge value={a.hold.kind} /> : <StatusBadge value={a.accountState} />}</td>
             <td style={td}>{a.preset}</td>
             <td style={td}>{a.accountState === "expired" ? <span style={{ color: "var(--red-400)" }}>Ended {fmtDate(endOf(a))}</span> : a.accountState === "trial" ? daysLeft(a.trialEndsAt, now) : fmtDate(a.paidUntil)}{a.accountState !== "expired" && endOf(a) && endOf(a)! - now < 7 * DAY && endOf(a)! > now ? <div style={{ fontSize: "0.7rem", color: "var(--amber-400)" }}>due soon</div> : null}</td>
-            <td style={td}>{a.sponsor || "—"}</td>
+            <td style={td}>{a.sponsor || a.sponsorEmail ? <>{a.sponsor || "—"}<div style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>{a.sponsorEmail}</div></> : "Direct (no host)"}</td>
             <td style={td}>{a.credits}</td>
             <td style={td}>{fmtDate(a.lastLoginAt)}</td>
-            <td style={td}><button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.25rem 0.6rem" }}>Open</button></td>
+            <td style={td} onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: "flex", gap: "0.3rem", flexWrap: "wrap" }}>
+                <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.25rem 0.6rem" }} onClick={() => setOpen(a.resellerId)}>Open</button>
+                <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.25rem 0.6rem" }} onClick={async () => { if (await quickAction(a.resellerId, "extend", a.accountState === "expired")) reload(); }}>Extend trial</button>
+                <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.25rem 0.6rem" }} onClick={async () => { if (await quickAction(a.resellerId, "paid", false)) reload(); }}>Mark paid</button>
+              </div>
+            </td>
           </tr>
         ))}
       </DataTable>
-      {open ? <AccountPanel id={open} onClose={() => setOpen(null)} onChanged={reload} /> : null}
+      {open ? <AccountPanel id={open} initial={data?.accounts.find((x) => x.resellerId === open)} onClose={() => setOpen(null)} onChanged={reload} /> : null}
     </>
   );
 }
 
-function AccountPanel({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+/** Extend trial / Mark as paid straight from the table: ask the days and the reason, then apply. Returns true when it was applied. */
+async function quickAction(id: string, kind: "extend" | "paid", expired: boolean): Promise<boolean> {
+  if (kind === "extend") {
+    const d = await askNumber(expired ? "Unblock: extend the trial" : "Extend trial", expired ? "Give this blocked account how many more trial days? It is unblocked at once." : "Extend the trial by how many days?", 7);
+    if (!d || d <= 0) return false;
+    const reason = await askReason(`Extend trial by ${d} days`);
+    if (reason === null) return false;
+    return act(`/api/control/accounts/${id}`, { action: "extend-trial", days: d, reason }, "Trial extended. They can sign in again.");
+  }
+  const reason = await askReason("Mark as paid (1 year)");
+  if (reason === null) return false;
+  return act(`/api/control/accounts/${id}`, { action: "mark-paid", days: 365, reason }, "Marked as paid for one year.");
+}
+
+function AccountPanel({ id, initial, onClose, onChanged }: { id: string; initial?: Account; onClose: () => void; onChanged: () => void }) {
   const { data, error, reload } = useApi<Detail>(`/api/control/accounts/${id}`);
   const [tab, setTab] = useState<"access" | "credits" | "activity">("access");
   const [tools, setTools] = useState<Record<string, boolean> | null>(null);
   const [quotas, setQuotas] = useState<Quota[] | null>(null);
   const [amount, setAmount] = useState("");
-  const a = data?.account;
+  // Until the detail loads (or if it fails) the table row stands in, so the account actions are always reachable.
+  const a = data?.account ?? initial;
   const now = useNow() ?? 0;
 
   const run = async (body: object, text: string, needReason = true, what = "") => {
@@ -99,7 +120,7 @@ function AccountPanel({ id, onClose, onChanged }: { id: string; onClose: () => v
           </div>
           <button className="btn-ghost" onClick={onClose} aria-label="Close">✕</button>
         </div>
-        {error ? <p role="alert">{error}</p> : null}
+        {error ? <p role="alert" style={{ color: "var(--red-400)", fontSize: "0.8rem" }}>{error} <button className="btn-ghost" style={{ fontSize: "0.75rem" }} onClick={reload}>Retry</button></p> : null}
         {a?.accountState === "expired" && !a.hold ? (
           <p className="card" role="status" style={{ marginTop: "0.75rem", fontSize: "0.8rem", borderColor: "var(--red-400)" }}>
             <b>Blocked automatically.</b> {a.paidUntil ? "The paid year" : "The free trial"} ended on {fmtDate(endOf(a))} and was not renewed, so sign-in and the tools are off and their clients&apos; pages follow the account. Extend the trial or mark the account paid to unblock it at once.

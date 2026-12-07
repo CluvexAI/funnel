@@ -98,7 +98,7 @@ describe("the SQL filters agree with the in-code filters", () => {
   });
   it("keeps odd characters out of the filter expression", () => {
     expect(L.safeTerm("a,b),(c*%\"'")).toBe("a b c");
-    expect(L.locationTerms(["US", "Pune", "zz"])).toEqual(["united states", "usa", "america", "pune"]);
+    expect(L.locationTerms(["US", "Pune", "zz"])).toEqual(["united states", "usa", "america", "pune", "poona"]);
   });
 });
 
