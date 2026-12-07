@@ -6,6 +6,18 @@ export interface Benefit {
   enabled: boolean;
 }
 
+/** A question the owner adds to the opt-in form. The answer is saved with the lead. */
+export interface ExtraQuestion {
+  id: string;
+  label: string;
+  type: "text" | "long" | "choice";
+  /** Answers to pick from when type is "choice". */
+  options: string[];
+  required: boolean;
+}
+
+export const MAX_EXTRA_QUESTIONS = 8;
+
 export interface Testimonial {
   id: string;
   quote: string;
@@ -78,7 +90,11 @@ export interface PageState {
   formAskPhoneTwice: boolean;
   formPreventDuplicates: boolean;
   formOneQuestionAtATime: boolean;
+  /** Extra questions asked after name / email / phone. */
+  formExtraQuestions: ExtraQuestion[];
   formConsentEnabled: boolean;
+  /** Small privacy line under the form ("Unsubscribe anytime"). */
+  formShowPrivacyNote: boolean;
   formConsentSms: boolean;
   formConsentCall: boolean;
   formConsentEmail: boolean;
@@ -206,7 +222,9 @@ export const DEFAULT_PAGE_STATE: PageState = {
   formAskPhoneTwice: true,
   formPreventDuplicates: true,
   formOneQuestionAtATime: true,
+  formExtraQuestions: [],
   formConsentEnabled: true,
+  formShowPrivacyNote: true,
   formConsentSms: true,
   formConsentCall: true,
   formConsentEmail: true,

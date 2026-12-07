@@ -7,11 +7,12 @@ import { ThankYouView } from "@/components/funnel/thank-you-view";
 import { AccentScope } from "@/components/funnel/accent-scope";
 import { magnetStateForSlug } from "@/components/funnel/presets";
 import { useFunnel } from "@/components/funnel/storage";
+import { useThankYouData } from "@/components/funnel/use-thank-you";
+import { addEventIdToFbq, lastEventId } from "@/lib/tracking/client";
 
 function ThankYouContent({ slug }: { slug: string }) {
   const params = useSearchParams();
-  const name = params.get("name") ?? "";
-  const email = params.get("email") ?? "";
+  const { name, email } = useThankYouData(params.get("name") ?? "", params.get("email") ?? "");
 
   const defaults = useMemo(() => magnetStateForSlug(slug || "new-customer-offer"), [slug]);
   const saved = useFunnel(slug);
@@ -22,7 +23,11 @@ function ThankYouContent({ slug }: { slug: string }) {
   const eventCode = (state.trackingEvents ?? []).map((e) => e.code).filter((c) => c.trim()).join("\n");
   useEffect(() => {
     if (!base.trim() && !eventCode.trim()) return;
-    return injectTrackingCode({ header: [base, eventCode].filter((c) => c.trim()).join("\n"), footer: "" });
+    // The pasted Meta event call (Lead, CompleteRegistration, ...) gets this visitor's lead event id, so it dedupes against the
+    // browser event fired on the opt-in page and the server-side (CAPI) event instead of counting the lead twice.
+    const id = lastEventId();
+    const events = id ? addEventIdToFbq(eventCode, id) : eventCode;
+    return injectTrackingCode({ header: [base, events].filter((c) => c.trim()).join("\n"), footer: "" });
   }, [base, eventCode]);
 
   return (

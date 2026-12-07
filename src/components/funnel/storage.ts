@@ -211,6 +211,14 @@ export function deleteMagnet(id: string, slug: string): void {
   dropFunnelKeys([id, slug].filter(Boolean));
 }
 
+/** Keep the lead-magnet list in step when its public URL name changes (the editor's "Edit URL"). */
+export function renameMagnetRecordSlug(id: string, slug: string): void {
+  const list = readList();
+  if (!list.created.some((m) => m.id === id)) return;
+  list.created = list.created.map((m) => (m.id === id ? { ...m, slug } : m));
+  writeList(list);
+}
+
 export function getMagnetSlug(id: string): string | null {
   if (typeof window === "undefined" || !id) return null;
   try {

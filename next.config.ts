@@ -27,6 +27,13 @@ const nextConfig: NextConfig = {
   typescript: { ignoreBuildErrors: process.env.NEXT_IGNORE_TS_ERRORS === "1" },
   cacheComponents: true,
   partialPrefetching: true,
+  // Embedded forms (public/t/embed.js): when EMBED_ALLOWED_ORIGINS is set (space-separated origins, e.g. "https://client.com https://www.client.com"),
+  // funnel pages may only be framed by this app and those sites. Unset = framing is not restricted (as before).
+  async headers() {
+    const allowed = (process.env.EMBED_ALLOWED_ORIGINS ?? "").trim();
+    if (!allowed) return [];
+    return [{ source: "/f/:path*", headers: [{ key: "Content-Security-Policy", value: `frame-ancestors 'self' ${allowed}` }] }];
+  },
   turbopack: {
     rules: {
       "*.css": {

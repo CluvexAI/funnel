@@ -14,12 +14,14 @@ import {
   templateAccentHint,
   templateIsLight,
   type BandKey,
+  type ExtraQuestion,
   DEFAULT_PAGE_STATE,
   type PageState,
 } from "./state";
 import { visitorGet, visitorSet } from "@/lib/visitor/client";
 import { recordLead, useRecentLeads } from "./storage";
-import { submitLead, getCrm } from "@/components/pipeline/store";
+import { submitLeadTracked, getCrm } from "@/components/pipeline/store";
+import { firePixels, notifyParentLead, saveThankYou } from "@/lib/tracking/client";
 import type { Channel } from "@/components/pipeline/types";
 import { DEFAULT_OWNER } from "@/components/pipeline/types";
 
@@ -238,6 +240,7 @@ function OptInForm({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [stepIndex, setStepIndex] = useState(0);
+  const [extraAnswers, setExtraAnswers] = useState<Record<string, string>>({});
 
   const eventDateObj =
     state.boosterEventEnabled && state.eventDateTime
@@ -550,11 +553,13 @@ function OptInForm({
   const oneStep = state.formOneQuestionAtATime;
   const effectiveRow = row && !oneStep;
   const stepKeys: {
-    key: "name" | "email" | "phone" | "phone2";
+    key: "name" | "email" | "phone" | "phone2" | "extra";
     type: string;
     placeholder: string;
     question: string;
     required: boolean;
+    /** Set for an owner-added question: its id in state.formExtraQuestions. */
+    extraId?: string;
   }[] = [
     { key: "name", type: "text", placeholder: "Your name", question: "What's your name?", required: true },
   ];
@@ -585,6 +590,11 @@ function OptInForm({
       required: false,
     });
   }
+  const extraQuestions = (state.formExtraQuestions ?? []).filter((q) => q.label.trim());
+  for (const q of extraQuestions) {
+    stepKeys.push({ key: "extra", extraId: q.id, type: q.type === "choice" ? "select" : q.type === "long" ? "textarea" : "text", placeholder: "Your answer", question: q.label.trim(), required: q.required });
+  }
+  const answerOf = (k: (typeof stepKeys)[number]): string => (k.extraId ? (extraAnswers[k.extraId] ?? "") : k.key === "extra" ? "" : formData[k.key]);
   const step = Math.min(stepIndex, stepKeys.length - 1);
   const stepPct = Math.round(((step + 1) / stepKeys.length) * 100);
 
@@ -595,9 +605,9 @@ function OptInForm({
 
     if (oneStep && step < stepKeys.length - 1) {
       const current = stepKeys[step];
-      if (current.required && !formData[current.key].trim()) {
+      if (current.required && !answerOf(current).trim()) {
         setFormError(
-          current.key === "email" ? "Please enter your email address." : "Please enter your name.",
+          current.key === "email" ? "Please enter your email address." : current.extraId ? "Please answer this question." : "Please enter your name.",
         );
         return;
       }
@@ -612,6 +622,12 @@ function OptInForm({
     }
     if (state.formShowEmail && !formData.email.trim()) {
       setFormError("Please enter your email address.");
+      return;
+    }
+    const unanswered = stepKeys.find((k) => k.extraId && k.required && !answerOf(k).trim());
+    if (unanswered) {
+      setFormError(`Please answer: ${unanswered.question}`);
+      if (oneStep) setStepIndex(stepKeys.indexOf(unanswered));
       return;
     }
     if (state.formShowPhone && state.formAskPhoneTwice && phone !== formData.phone2.trim()) {
@@ -631,8 +647,9 @@ function OptInForm({
     }
     setFormError(null);
     setIsSubmitting(true);
-    setTimeout(() => {
+    void (async () => {
       recordLead(formData.name);
+      let eventId = "";
       if (pipelineId) {
         const consentChannels: Channel[] = [];
         if (state.formConsentSms) consentChannels.push("sms");
@@ -642,7 +659,9 @@ function OptInForm({
           question: k.question,
           fieldType: k.type,
           answer:
-            k.key === "email"
+            k.extraId
+              ? (extraAnswers[k.extraId] ?? "").trim()
+              : k.key === "email"
               ? state.formShowEmail
                 ? formData.email
                 : ""
@@ -659,7 +678,8 @@ function OptInForm({
         }));
         const parts = pathname.split("/").filter(Boolean);
         const slug = parts[0] === "f" && parts[1] ? parts[1] : "";
-        submitLead({
+        // Wait for the server to confirm the lead (or queue it for retry) BEFORE moving on: the page change used to cancel it.
+        const sent = await submitLeadTracked({
           pipelineId,
           name: formData.name,
           email: state.formShowEmail ? formData.email : "",
@@ -678,19 +698,21 @@ function OptInForm({
             text: state.formConsentText,
           },
         });
+        eventId = sent.eventId;
+        // Browser pixel on the opt-in page with the SAME event id the server-side ad events carry, so it counts once.
+        if (mode === "live") { firePixels(eventId); notifyParentLead(eventId); }
       }
       setIsSubmitting(false);
       if (mode === "live") {
-        const params = new URLSearchParams({ name: formData.name });
-        if (state.formShowEmail && formData.email) params.set("email", formData.email);
-        if (state.formShowPhone && phone) params.set("phone", phone);
+        // Name and email go to the thank-you page through this tab's session, not the URL (no personal data in links, logs or ad-platform page URLs).
+        saveThankYou({ name: formData.name, email: state.formShowEmail ? formData.email : "" });
         const parts = pathname.split("/").filter(Boolean);
         const slug = parts[0] === "f" && parts[1] ? parts[1] : "";
-        router.push(slug ? `/f/${slug}/thank-you?${params.toString()}` : `/thank-you?${params.toString()}`);
+        router.push(slug ? `/f/${slug}/thank-you` : `/thank-you`);
       } else {
         setSubmitted(true);
       }
-    }, 800);
+    })();
   };
 
   const cardShadow =
@@ -775,6 +797,45 @@ function OptInForm({
       </div>
     );
   }
+
+  const extraField = (q: ExtraQuestion, showLabel: boolean) => {
+    const id = `funnel-extra-${q.id}`;
+    const value = extraAnswers[q.id] ?? "";
+    const set = (v: string) => setExtraAnswers({ ...extraAnswers, [q.id]: v });
+    const style: CSSProperties = sp
+      ? {
+          fontSize: T.inputFs, padding: T.inputPad, borderRadius: T.inputRadius,
+          background: isLight ? "rgba(15,23,42,0.05)" : "rgba(255,255,255,0.08)",
+          border: `1px solid ${isLight ? "rgba(15,23,42,0.18)" : "rgba(255,255,255,0.18)"}`,
+          color: isLight ? "#0F172A" : "#fff", width: "100%",
+        }
+      : { fontSize: s.input, padding: mode === "live" ? "0.75rem 1rem" : "0.5rem 0.75rem", width: "100%" };
+    // The open list is drawn by the browser: give it a solid background and text colour from the page theme (never the default white).
+    const listStyle: CSSProperties = sp
+      ? isLight
+        ? { background: `color-mix(in srgb, ${accent} 8%, #ffffff)`, color: "#0F172A" }
+        : { background: `color-mix(in srgb, ${accent} 22%, #120c1f)`, color: "#ffffff" }
+      : { background: "var(--bg-elevated)", color: "var(--text-primary)" };
+    return (
+      <div key={q.id} style={{ flex: effectiveRow ? "1 1 150px" : "1 1 auto" }}>
+        {showLabel && (
+          <label htmlFor={id} style={{ display: "block", fontSize: mode === "live" ? "0.75rem" : "0.62rem", fontWeight: 600, color: "var(--text-label)", marginBottom: "0.375rem" }}>
+            {q.label.trim()}{q.required ? " *" : ""}
+          </label>
+        )}
+        {q.type === "long" ? (
+          <textarea id={id} className="input" rows={3} placeholder="Your answer" value={value} onChange={(e) => set(e.target.value)} maxLength={1000} style={{ ...style, resize: "vertical" }} />
+        ) : q.type === "choice" ? (
+          <select id={id} className="input" value={value} onChange={(e) => set(e.target.value)} style={{ ...style, colorScheme: sp ? (isLight ? "light" : "dark") : undefined }}>
+            <option value="" style={listStyle}>{q.label.trim()}</option>
+            {q.options.filter((o) => o.trim()).map((o) => <option key={o} value={o} style={listStyle}>{o}</option>)}
+          </select>
+        ) : (
+          <input id={id} className="input" type="text" placeholder="Your answer" value={value} onChange={(e) => set(e.target.value)} maxLength={300} style={style} />
+        )}
+      </div>
+    );
+  };
 
   const field = (
     key: "name" | "email" | "phone" | "phone2",
@@ -929,8 +990,8 @@ function OptInForm({
             >
               {stepKeys[step].question}
             </h4>
-            {field(
-              stepKeys[step].key,
+            {stepKeys[step].extraId ? extraQuestions.filter((q) => q.id === stepKeys[step].extraId).map((q) => extraField(q, false)) : field(
+              stepKeys[step].key === "extra" ? "name" : stepKeys[step].key,
               stepKeys[step].key === "name" ? "Full Name *" : stepKeys[step].key === "email" ? "Work Email Address *" : "WhatsApp / Mobile Number",
               stepKeys[step].type,
               stepKeys[step].placeholder,
@@ -958,6 +1019,7 @@ function OptInForm({
               </div>
             ) : null}
             {state.formShowPhone && state.formAskPhoneTwice && field("phone2", "Re-enter mobile number", "tel", "e.g. +91 98765 43210")}
+            {extraQuestions.map((q) => extraField(q, true))}
           </>
         )}
 
@@ -1068,6 +1130,7 @@ function OptInForm({
           );
         })()}
 
+        {state.formShowPrivacyNote ? (
         <div
           style={{
             textAlign: "center",
@@ -1079,8 +1142,9 @@ function OptInForm({
         >
           {sp ? null : "🔒 Zero spam. We respect your privacy. Unsubscribe at any time."}
         </div>
+        ) : null}
       </form>
-      {sp && !oneStep ? (
+      {sp && !oneStep && state.formShowPrivacyNote ? (
         <div style={{ marginTop: mode === "live" ? "1.1rem" : "0.55rem", textAlign: "center", fontSize: mode === "live" ? "0.72rem" : "0.42rem", color: "rgba(255,255,255,0.45)" }}>
           🔒 {mode === "live" ? DEFAULT_OWNER.name : "Creator"} will contact you about this. Unsubscribe anytime.
         </div>

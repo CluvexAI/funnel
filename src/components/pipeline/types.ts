@@ -303,6 +303,10 @@ export interface SourceMeta {
   device?: string;
   url?: string;
   utm?: Record<string, string>;
+  /** First / last touch (click ids, UTMs, ad macros) captured by the tracking script; shown on the lead in the Admin report. */
+  attribution?: import("@/lib/tracking/types").Attribution;
+  /** Id of the server-side conversion event for this lead; used to send the Won stage back to the ad platforms. */
+  eventId?: string;
 }
 
 export type ConsentStatus = "granted" | "withdrawn";

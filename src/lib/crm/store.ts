@@ -11,6 +11,8 @@ import { randomBytes } from "node:crypto";
 import { workspaceOfPage } from "@/lib/sync/store";
 import { resellerWorkspaces } from "@/lib/workspace";
 import { workspaceDoc } from "@/lib/workspace-doc";
+import { trackWonLeads } from "@/lib/tracking/dispatch";
+import { sanitizeAttribution } from "@/lib/tracking/touch";
 import { sameEvent, sanitizeEvent, type InternalEvent } from "./events";
 import { pageKeyFor, recordRecent } from "./recent";
 
@@ -69,6 +71,7 @@ export function writeCrm(doc: unknown, baseRev: number | null, ack: string[], no
   if ((baseRev ?? 0) !== cur.rev) return { ok: false, reason: "conflict", rev: cur.rev, doc: cur.doc, inbox: readInbox(ws) };
   const rev = cur.rev + 1;
   crmIo_(ws).write({ version: 1, rev, doc, updatedAt: now } satisfies CrmEnvelope);
+  try { trackWonLeads(cur.doc, doc); } catch { /* ad-platform feedback must never block saving the CRM */ }
   const drop = new Set(ack);
   const inbox = drop.size ? readInbox(ws).filter((i) => !drop.has(i.id)) : readInbox(ws);
   if (drop.size) writeInbox(inbox, ws);
@@ -105,6 +108,8 @@ export function sanitizeCapture(raw: unknown): Record<string, unknown> | null {
       referrer: clip(meta.referrer, 500) || undefined,
       url: clip(meta.url, 800) || undefined,
       device: clip(meta.device, 20) || undefined,
+      attribution: sanitizeAttribution(meta.attribution),
+      eventId: /^[A-Za-z0-9_-]{16,64}$/.test(clip(meta.eventId, 64)) ? clip(meta.eventId, 64) : undefined,
     },
     consent: consent
       ? {

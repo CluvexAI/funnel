@@ -55,6 +55,7 @@ import {
 } from "./types";
 import { DEFAULT_VOICE_PROMPT, PROVIDER_CAPABILITIES, isWalletLow, payloadHash, toProviderPayload } from "./voice-adapters";
 import { AB_DEFAULTS, AB_VARIABLES, judgeExperiment, singleVariableGuard, winnerPatch } from "./ab-testing";
+import { newEventId, sendLead } from "@/lib/tracking/client";
 import type {
   NodeExecution as WfNodeExecution,
   RunEvent as WfRunEvent,
@@ -707,13 +708,16 @@ function subscribe(onStoreChange: () => void): () => void {
  * server inbox and the console files it. Without sync (tests, server) it is filed directly, as before.
  */
 export function submitLead(input: CaptureInput): void {
-  if (!syncEnabled()) { captureLead(input); return; }
-  void fetch("/api/crm/capture", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(input),
-    keepalive: true,
-  }).catch(() => { /* a lost submission is reported by the form's own success state; nothing to retry client-side */ });
+  void submitLeadTracked(input);
+}
+
+/**
+ * Same, but resolves once the SERVER has stored the lead (or it is safely queued in the browser outbox for retry), and returns the
+ * conversion's event id so the page can fire its browser pixel with the same id the server-side ad events use.
+ */
+export async function submitLeadTracked(input: CaptureInput): Promise<{ eventId: string; confirmed: boolean }> {
+  if (!syncEnabled()) { captureLead(input); return { eventId: newEventId(), confirmed: true }; }
+  return sendLead(input as unknown as Record<string, unknown>);
 }
 
 const EMPTY_SNAPSHOT = emptyDb();

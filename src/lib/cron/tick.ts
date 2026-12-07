@@ -16,6 +16,8 @@ import { heldKind } from "@/lib/admin/access";
 import { purgeExpired } from "@/lib/files/private-store";
 import { eraseExpiredKyc } from "@/lib/kyc/store";
 import { cleanupVisitorState } from "@/lib/visitor/store";
+import { retryDue } from "@/lib/tracking/dispatch";
+import { pruneTracking } from "@/lib/tracking/store";
 
 export type StepResult = { ok: true; result: unknown } | { ok: false; error: string };
 
@@ -42,6 +44,7 @@ export interface TickReport {
   seoRescans: StepResult;
   outreach: StepResult;
   socialMedia: StepResult;
+  tracking: StepResult;
 }
 
 export async function runPlatformTick(now: number = Date.now()): Promise<TickReport> {
@@ -79,5 +82,7 @@ export async function runPlatformTick(now: number = Date.now()): Promise<TickRep
   });
   // Social Media: scheduled posts that are due, in every workspace.
   const socialMedia = await step(() => runSocialTick(now));
-  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, bioDomains, siteDomains, seoRescans, outreach, socialMedia };
+  // Ad-platform conversions (Admin > Lead tracking): retry what failed, then drop events past the retention window.
+  const tracking = await step(async () => ({ ...(await retryDue(now)), pruned: pruneTracking(now) }));
+  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, bioDomains, siteDomains, seoRescans, outreach, socialMedia, tracking };
 }

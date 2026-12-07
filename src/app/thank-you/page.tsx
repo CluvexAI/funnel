@@ -5,12 +5,12 @@ import { useSearchParams } from "next/navigation";
 import { ThankYouView } from "@/components/funnel/thank-you-view";
 import { magnetStateForSlug } from "@/components/funnel/presets";
 import { useFunnel } from "@/components/funnel/storage";
+import { useThankYouData } from "@/components/funnel/use-thank-you";
 
 function ThankYouContent() {
   const params = useSearchParams();
   const slug = params.get("slug") ?? "";
-  const name = params.get("name") ?? "";
-  const email = params.get("email") ?? "";
+  const { name, email } = useThankYouData(params.get("name") ?? "", params.get("email") ?? "");
 
   const defaults = useMemo(() => magnetStateForSlug(slug || "new-customer-offer"), [slug]);
   const saved = useFunnel(slug);

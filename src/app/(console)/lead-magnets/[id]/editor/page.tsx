@@ -9,7 +9,7 @@ import { ThankYouView } from "@/components/funnel/thank-you-view";
 import { GUIDED_STARTER_STATES, magnetStateForSlug, slugify, SLUG_BY_ID } from "@/components/funnel/presets";
 import { DesignPanel, type DesignValue } from "@/components/design/design-panel";
 import { starterByKey } from "@/components/builder/starters";
-import { getMagnetSlug, deleteMagnet, dropFunnelKeys, funnelSaveError, saveFunnel, saveFunnelNow, setMagnetSlug, useFunnel } from "@/components/funnel/storage";
+import { getMagnetSlug, deleteMagnet, dropFunnelKeys, funnelSaveError, saveFunnel, saveFunnelNow, renameMagnetRecordSlug, setMagnetSlug, useFunnel } from "@/components/funnel/storage";
 import { createPipeline, usePipelines } from "@/components/pipeline/store";
 import type { Pipeline } from "@/components/pipeline/types";
 import {
@@ -18,6 +18,8 @@ import {
   PAGE_TEMPLATES,
   type BandKey,
   type CardKey,
+  type ExtraQuestion,
+  MAX_EXTRA_QUESTIONS,
   type PageState,
   type Tint,
 } from "@/components/funnel/state";
@@ -172,6 +174,37 @@ function Textarea({ value, onChange, placeholder, rows = 3, id }: {
 }
 
 // ─── Tab Panels ───────────────────────────────────────────────────────────────
+
+/** The page's public address (/f/<name>), editable from the Content tab. Saving checks the name with the server first. */
+function PageUrlField({ slug, saving, error, onChange, onSave }: {
+  slug: string; saving: boolean; error: string | null; onChange: () => void; onSave: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(slug);
+  useEffect(() => { setDraft(slug); }, [slug]);
+  const changed = slugify(draft).slice(0, 60) !== slug;
+  return (
+    <FieldRow label="Page URL" hint="The old link stops working once you save a new name.">
+      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+        <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>/f/</span>
+        <input
+          id="page-url-input"
+          className="input"
+          value={draft}
+          onChange={(e) => { setDraft(e.target.value); onChange(); }}
+          onKeyDown={(e) => { if (e.key === "Enter" && changed) onSave(draft); }}
+          aria-label="Page URL name"
+          placeholder="my-free-guide"
+          maxLength={60}
+          style={{ flex: 1, minWidth: 0 }}
+        />
+        <button className="btn-primary" style={{ fontSize: "0.72rem", padding: "0.4rem 0.7rem", whiteSpace: "nowrap" }} disabled={saving || !changed} onClick={() => onSave(draft)} id="page-url-save-btn">
+          {saving ? "Checking…" : "Save URL"}
+        </button>
+      </div>
+      {error ? <p role="alert" style={{ fontSize: "0.72rem", color: "var(--red-400)", marginTop: "0.25rem" }}>{error}</p> : null}
+    </FieldRow>
+  );
+}
 
 function ContentTab({ state, setState }: { state: PageState; setState: (s: PageState) => void }) {
   const set = (key: keyof PageState) => (val: string) => setState({ ...state, [key]: val });
@@ -757,6 +790,122 @@ function AboutYouTab({ state, setState }: { state: PageState; setState: (s: Page
   );
 }
 
+/** Owner-added questions for the opt-in form: add, rename, change the answer type, make required, remove. */
+function ExtraQuestionsEditor({ state, setState }: { state: PageState; setState: (s: PageState) => void }) {
+  const list = state.formExtraQuestions ?? [];
+  const update = (next: ExtraQuestion[]) => setState({ ...state, formExtraQuestions: next });
+  const patchOne = (id: string, change: Partial<ExtraQuestion>) => update(list.map((q) => (q.id === id ? { ...q, ...change } : q)));
+  const add = () => {
+    if (list.length >= MAX_EXTRA_QUESTIONS) return;
+    update([...list, { id: `q${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, label: "", type: "text", options: [], required: false }]);
+  };
+  return (
+    <div style={{ marginTop: "1rem" }}>
+      <div style={{ fontSize: "0.7rem", fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--text-label)", marginBottom: "0.35rem" }}>
+        Extra questions
+      </div>
+      <p style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginBottom: "0.6rem" }}>
+        Add your own questions to learn more about each lead. Answers are saved with the lead.
+      </p>
+      {list.map((q, i) => (
+        <div key={q.id} className="card" style={{ padding: "0.7rem", marginBottom: "0.6rem", display: "flex", flexDirection: "column", gap: "0.5rem" }} id={`extra-question-${i}`}>
+          <input
+            className="input"
+            value={q.label}
+            onChange={(e) => patchOne(q.id, { label: e.target.value })}
+            placeholder="Your question, e.g. What is your monthly budget?"
+            aria-label={`Question ${i + 1}`}
+            maxLength={120}
+            autoFocus={!q.label && i === list.length - 1}
+          />
+          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+            <select
+              className="input"
+              value={q.type}
+              onChange={(e) => { const type = e.target.value as ExtraQuestion["type"]; patchOne(q.id, { type, options: type === "choice" && q.options.length < 2 ? [...q.options, "", ""].slice(0, Math.max(2, q.options.length)) : q.options }); }}
+              aria-label="Answer type"
+              style={{ flex: "1 1 130px", fontSize: "0.78rem", padding: "0.35rem 0.5rem" }}
+            >
+              <option value="text">Short answer</option>
+              <option value="long">Long answer</option>
+              <option value="choice">Pick from a list</option>
+            </select>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", fontSize: "0.75rem", color: "var(--text-secondary)" }}>
+              <input type="checkbox" checked={q.required} onChange={(e) => patchOne(q.id, { required: e.target.checked })} />
+              Required
+            </label>
+            <button
+              className="btn-ghost"
+              style={{ fontSize: "0.72rem", padding: "0.25rem 0.5rem", color: "var(--red-400)" }}
+              onClick={() => update(list.filter((x) => x.id !== q.id))}
+              aria-label={`Remove question ${i + 1}`}
+            >
+              Remove
+            </button>
+          </div>
+          {q.type === "choice" ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+              <div style={{ fontSize: "0.72rem", fontWeight: 600, color: "var(--text-label)" }}>Answers people can pick</div>
+              {q.options.map((opt, oi) => (
+                <div key={oi} style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
+                  <input
+                    className="input"
+                    value={opt}
+                    onChange={(e) => patchOne(q.id, { options: q.options.map((o, k) => (k === oi ? e.target.value.slice(0, 80) : o)) })}
+                    placeholder={"Answer " + (oi + 1)}
+                    aria-label={"Answer " + (oi + 1) + " for question " + (i + 1)}
+                    style={{ flex: 1, minWidth: 0 }}
+                  />
+                  <button
+                    className="btn-ghost"
+                    style={{ fontSize: "0.85rem", padding: "0.2rem 0.5rem", color: "var(--red-400)" }}
+                    onClick={() => patchOne(q.id, { options: q.options.filter((_, k) => k !== oi) })}
+                    aria-label={"Remove answer " + (oi + 1)}
+                    title="Remove this answer"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              <button
+                className="btn-ghost"
+                style={{ alignSelf: "flex-start", fontSize: "0.75rem", padding: "0.25rem 0.6rem", color: "var(--accent)" }}
+                onClick={() => patchOne(q.id, { options: [...q.options, ""] })}
+                disabled={q.options.length >= 12}
+              >
+                + Add answer
+              </button>
+              {q.options.filter((o) => o.trim()).length < 2 ? (
+                <p style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>Add at least two answers for people to choose from.</p>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ))}
+      <button
+        id="add-extra-question-btn"
+        type="button"
+        onClick={add}
+        disabled={list.length >= MAX_EXTRA_QUESTIONS}
+        style={{
+          width: "100%",
+          background: "transparent",
+          border: "1px dashed var(--accent)",
+          color: "var(--accent)",
+          borderRadius: "var(--radius-md)",
+          padding: "0.6rem",
+          fontSize: "0.8rem",
+          fontWeight: 700,
+          cursor: list.length >= MAX_EXTRA_QUESTIONS ? "not-allowed" : "pointer",
+          opacity: list.length >= MAX_EXTRA_QUESTIONS ? 0.5 : 1,
+        }}
+      >
+        {list.length >= MAX_EXTRA_QUESTIONS ? `Up to ${MAX_EXTRA_QUESTIONS} questions` : "+ Add a field"}
+      </button>
+    </div>
+  );
+}
+
 function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: PageState) => void }) {
   const pipelines = usePipelines();
   const [newPipelineName, setNewPipelineName] = useState("");
@@ -1044,40 +1193,7 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
         </div>
       ))}
 
-      <div style={{ marginTop: "1rem" }}>
-        <div
-          style={{
-            fontSize: "0.7rem",
-            fontWeight: 800,
-            letterSpacing: "0.12em",
-            textTransform: "uppercase",
-            color: "var(--text-label)",
-            marginBottom: "0.35rem",
-          }}
-        >
-          Extra questions
-        </div>
-        <p style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginBottom: "0.6rem" }}>
-          Add your own questions to learn more about each lead.
-        </p>
-        <button
-          id="add-extra-question-btn"
-          onClick={(e) => e.preventDefault()}
-          style={{
-            width: "100%",
-            background: "transparent",
-            border: "1px dashed var(--accent)",
-            color: "var(--accent)",
-            borderRadius: "var(--radius-md)",
-            padding: "0.6rem",
-            fontSize: "0.8rem",
-            fontWeight: 700,
-            cursor: "pointer",
-          }}
-        >
-          + Add a field
-        </button>
-      </div>
+      <ExtraQuestionsEditor state={state} setState={setState} />
 
       <div className="divider" />
       <div
@@ -1195,6 +1311,41 @@ function FormFieldsTab({ state, setState }: { state: PageState; setState: (s: Pa
           </Link>
         </div>
       ) : null}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "0.6rem",
+          background: "color-mix(in srgb, var(--bg-panel) 65%, transparent)",
+          border: "1px solid var(--border)",
+          borderRadius: "var(--radius-md)",
+          padding: "0.7rem 0.85rem",
+          marginBottom: "0.5rem",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", minWidth: 0 }}>
+          <span
+            aria-hidden="true"
+            style={{ width: 30, height: 30, borderRadius: 8, display: "grid", placeItems: "center", fontSize: "0.85rem", background: "var(--bg-elevated)", flex: "0 0 auto" }}
+          >
+            🔒
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--text-primary)" }}>
+              Show privacy note under the form
+            </div>
+            <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", lineHeight: 1.5 }}>
+              The small line under the button, e.g. &ldquo;will contact you about this. Unsubscribe anytime.&rdquo;
+            </div>
+          </div>
+        </div>
+        <Toggle
+          id="privacy-note-toggle"
+          on={state.formShowPrivacyNote}
+          onChange={(v) => setState({ ...state, formShowPrivacyNote: v })}
+        />
+      </div>
       <div
         style={{
           display: "flex",
@@ -1625,6 +1776,10 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
   const [publishing, setPublishing] = useState(false);
   const skipIdRef = useRef(false); // the page id itself is a name another workspace owns (e.g. demo id "lm1")
   const [, setSlugTick] = useState(0); // re-render after the public name changes
+  const [editingSlug, setEditingSlug] = useState(false);
+  const [slugDraft, setSlugDraft] = useState("");
+  const [slugError, setSlugError] = useState<string | null>(null);
+  const [slugSaving, setSlugSaving] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [showPublishSuccessModal, setShowPublishSuccessModal] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -1714,6 +1869,33 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
     setShowPublishSuccessModal(true);
   };
 
+  /**
+   * Change this page's public URL (/f/<name>). The new name is saved first: the server refuses it when another page or
+   * workspace owns it, or it is reserved. Only then does the page move; the old URL stops working.
+   */
+  const handleSaveSlug = async (value: string = slugDraft) => {
+    const next = slugify(value).slice(0, 60);
+    if (!next) { setSlugError("Enter a URL name using letters, numbers and dashes."); return; }
+    if (next === slug) { setEditingSlug(false); return; }
+    setSlugSaving(true);
+    setSlugError(null);
+    const current = edits[id] ?? state;
+    const ok = await saveFunnelNow([next], current);
+    if (!ok) {
+      const refused = refusedNames(funnelSaveError());
+      dropFunnelKeys([next]);
+      setSlugError(refused.includes(next) ? `/f/${next} is already used or reserved. Try another name.` : "Could not save the new URL right now. Check your connection and try again.");
+      setSlugSaving(false);
+      return;
+    }
+    setMagnetSlug(id, next);
+    renameMagnetRecordSlug(id, next);
+    dropFunnelKeys([slug].filter((k) => k && k !== id && k !== next)); // the old address stops working
+    setSlugTick((n) => n + 1);
+    setSlugSaving(false);
+    setEditingSlug(false);
+  };
+
   const handleDelete = () => {
     deleteMagnet(id, slug);
     setShowDeleteConfirm(false);
@@ -1726,7 +1908,12 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
 
   const renderTabContent = () => {
     switch (activeTab) {
-      case "content": return <ContentTab state={state} setState={setState} />;
+      case "content": return (
+        <>
+          <PageUrlField slug={slug} saving={slugSaving} error={slugError} onChange={() => setSlugError(null)} onSave={(v) => void handleSaveSlug(v)} />
+          <ContentTab state={state} setState={setState} />
+        </>
+      );
       case "media": return <MediaTab state={state} setState={setState} />;
       case "layout": return <LayoutTab state={state} setState={setState} />;
       case "benefits": return <BenefitsTab state={state} setState={setState} />;
@@ -1823,7 +2010,39 @@ function EditorPageContent({ params }: { params: Promise<{ id: string }> }) {
             >
               ↗
             </a>
+            <button
+              onClick={() => { setSlugDraft(slug); setSlugError(null); setEditingSlug((v) => !v); }}
+              className="btn-ghost"
+              style={{ padding: "0.1rem 0.35rem", fontSize: "0.68rem", color: "var(--text-secondary)" }}
+              id="topbar-edit-slug-btn"
+              title="Edit the page URL"
+            >
+              ✎ Edit URL
+            </button>
           </div>
+          {editingSlug ? (
+            <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }} id="edit-slug-panel">
+              <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>/f/</span>
+              <input
+                className="input"
+                value={slugDraft}
+                onChange={(e) => { setSlugDraft(e.target.value); setSlugError(null); }}
+                onKeyDown={(e) => { if (e.key === "Enter") void handleSaveSlug(); if (e.key === "Escape") setEditingSlug(false); }}
+                aria-label="Page URL name"
+                placeholder="my-free-guide"
+                maxLength={60}
+                autoFocus
+                style={{ width: 200, fontSize: "0.78rem", padding: "0.3rem 0.5rem" }}
+              />
+              <button className="btn-primary" style={{ fontSize: "0.72rem", padding: "0.3rem 0.7rem" }} disabled={slugSaving} onClick={() => void handleSaveSlug()} id="save-slug-btn">
+                {slugSaving ? "Checking…" : "Save URL"}
+              </button>
+              <button className="btn-ghost" style={{ fontSize: "0.72rem" }} onClick={() => setEditingSlug(false)}>Cancel</button>
+              {slugError ? <span role="alert" style={{ fontSize: "0.72rem", color: "var(--red-400)" }}>{slugError}</span> : (
+                <span style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>The old link stops working once you save.</span>
+              )}
+            </div>
+          ) : null}
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>

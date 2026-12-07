@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMe } from "@/components/auth/use-me";
-import { addMagnetRecord, deleteMagnet, readMagnetList, setMagnetSlug } from "@/components/funnel/storage";
+import { addMagnetRecord, deleteMagnet, getMagnetSlug, readMagnetList, setMagnetSlug } from "@/components/funnel/storage";
 import { STARTERS, STARTER_TABS, type Starter, type StarterIcon, type StarterTab } from "@/components/builder/starters";
 
 const STARTER_PATHS: Record<StarterIcon, string> = {
@@ -489,7 +489,7 @@ export default function LeadMagnetsPage() {
     const { created, deleted } = readMagnetList();
     const createdPages: LeadMagnet[] = created.map((m) => ({ ...m, views: 0, leads: 0, conversionRate: "0.0%" }));
     /* eslint-disable react-hooks/set-state-in-effect -- localStorage is an external system */
-    setPages([...createdPages, ...(me?.clientOf ? [] : PAGES)].filter((p) => !deleted.includes(p.id)));
+    setPages([...createdPages, ...(me?.clientOf ? [] : PAGES)].filter((p) => !deleted.includes(p.id)).map((p) => ({ ...p, slug: getMagnetSlug(p.id) ?? p.slug }))); // a URL changed in the editor wins
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [me]);
   const [quotaLimit, setQuotaLimit] = useState(5);

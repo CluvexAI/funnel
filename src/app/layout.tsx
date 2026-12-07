@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Inter, Playfair_Display } from "next/font/google";
 import "./globals.css";
+import { TouchCapture } from "@/components/funnel/touch-capture";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -29,7 +31,12 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} ${playfair.variable}`} data-accent="pink" data-scroll-behavior="smooth" suppressHydrationWarning>
       {/* Browser extensions (e.g. ColorZilla's cz-shortcut-listen) add attributes to <body> before React loads. */}
-      <body suppressHydrationWarning>{children}</body>
+      <body suppressHydrationWarning>
+        {children}
+        <Suspense fallback={null}>
+          <TouchCapture />
+        </Suspense>
+      </body>
     </html>
   );
 }
