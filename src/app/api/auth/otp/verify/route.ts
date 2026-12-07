@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { refreshAuthDb } from "@/lib/auth/store";
 import { clientIp, done, failure, readJson, str } from "@/lib/auth/http";
 import { verifySignInCode } from "@/lib/auth/otp";
 import { setSessionCookie } from "@/lib/auth/session";
@@ -7,6 +8,7 @@ import { setSessionCookie } from "@/lib/auth/session";
 export async function POST(request: NextRequest) {
   const r = await readJson(request);
   if ("blocked" in r) return r.blocked;
+  await refreshAuthDb(); // see changes made on another server instance (trial extended, password reset)
   const out = verifySignInCode(str(r.body.email), str(r.body.code), {
     ip: clientIp(request), userAgent: request.headers.get("user-agent") ?? "", now: Date.now(), remember: r.body.remember === true,
   });

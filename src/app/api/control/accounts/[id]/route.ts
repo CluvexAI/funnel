@@ -2,6 +2,7 @@
 
 import { connection } from "next/server";
 import type { NextRequest } from "next/server";
+import { refreshAuthDb } from "@/lib/auth/store";
 import { done, failure, readJson, str } from "@/lib/auth/http";
 import { getPresets, resolveAccess, TOOLS, updateRecord } from "@/lib/admin/access";
 import { listAudit, recordAudit } from "@/lib/admin/audit";
@@ -14,6 +15,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export const GET = adminRoute(async (_request: NextRequest, _actor: Actor, ctx: Ctx) => {
   await connection();
+  await refreshAuthDb(); // show the trial / paid dates as stored, not this instance's start-up copy
   const { id } = await ctx.params;
   const account = getAccount(id);
   if (!account) return failure({ error: "Account not found.", code: "missing", status: 404 });
@@ -29,6 +31,7 @@ export const POST = adminRoute(async (request: NextRequest, actor: Actor, ctx: C
   await connection();
   const r = await readJson(request);
   if ("blocked" in r) return r.blocked;
+  await refreshAuthDb(); // see changes made on another server instance (trial extended, password reset)
   const { id } = await ctx.params;
   const reason = str(r.body.reason).trim();
   const action = str(r.body.action);
