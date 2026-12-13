@@ -9,6 +9,7 @@ import { failure } from "@/lib/auth/http";
 import { guard } from "@/lib/auth/session";
 import { readReselling } from "@/lib/reselling/store";
 import { buildDashboard } from "@/lib/reselling/dashboard";
+import { getDemoVideo } from "@/lib/platform-demo/store";
 
 const noStore = { "Cache-Control": "no-store" };
 
@@ -21,5 +22,6 @@ export async function GET(request: NextRequest): Promise<Response> {
   const env = readReselling();
   const data = env.doc ? buildDashboard(env.doc, resellerId) : null;
   if (!data) return failure({ error: "Reseller not found.", code: "not_found", status: 404 });
-  return NextResponse.json({ ok: true, data }, { headers: noStore });
+  const demo = getDemoVideo();
+  return NextResponse.json({ ok: true, data: { ...data, demo: demo ? { url: demo.url, name: demo.name } : null } }, { headers: noStore });
 }

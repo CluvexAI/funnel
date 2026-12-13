@@ -181,8 +181,9 @@ function TrialCard({ trial }: { trial: NonNullable<DashboardData["trial"]> }) {
   );
 }
 
-function DemoCard() {
-  const url = process.env.NEXT_PUBLIC_DEMO_VIDEO_URL;
+function DemoCard({ demo }: { demo?: DashboardData["demo"] }) {
+  // The admin's upload (Control Center → Platform Demo); the old env variable still works until one is uploaded.
+  const url = demo?.url || process.env.NEXT_PUBLIC_DEMO_VIDEO_URL;
   return (
     <section className="rd-card">
       <div className="rd-card-title" style={{ marginBottom: "0.75rem" }}>🎬 Platform Demo</div>
@@ -212,7 +213,7 @@ export default function ResellerDashboard() {
           <div className="rd-col">
             <ProfileCard data={state.data} />
             {state.data.trial ? <TrialCard trial={state.data.trial} /> : null}
-            <DemoCard />
+            <DemoCard demo={state.data.demo} />
           </div>
           <PerformanceWall wall={state.data.leaderboard} />
         </div>

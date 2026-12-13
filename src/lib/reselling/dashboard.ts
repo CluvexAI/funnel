@@ -19,6 +19,8 @@ export interface DashboardData {
   trial: { active: boolean; totalDays: number; daysLeft: number; elapsedPct: number; endsAt: number | null } | null;
   income: { reselling: number; digitalAgency: number; total: number };
   leaderboard: { monthLabel: string; resetsLabel: string; rows: LeaderboardRow[]; top: LeaderboardRow | null };
+  /** The Platform Demo video the admin uploaded (Control Center), added by the route; null until one is uploaded. */
+  demo?: { url: string; name: string } | null;
 }
 
 const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
