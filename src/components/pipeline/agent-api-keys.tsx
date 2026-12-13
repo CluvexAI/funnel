@@ -9,6 +9,7 @@ import {
   CATEGORY_ORDER, groupedCards, providerById, type KeyCategory, type KeyProvider, type KeyStatus,
 } from "@/lib/voice-keys/catalog";
 import { SipTrunkPanel } from "./agent-sip-trunk";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 async function call(url: string, init?: RequestInit) {
@@ -178,7 +179,7 @@ function KeyDialog({ provider: p, status, onClose, onStatus }: { provider: KeyPr
     setBusy("");
   };
   const remove = async () => {
-    if (!window.confirm(`Remove the saved ${p.name} credentials? Agents that rely on them will stop working with ${p.name}.`)) return;
+    if (!(await confirmDialog(`Remove the saved ${p.name} credentials? Agents that rely on them will stop working with ${p.name}.`))) return;
     setBusy("remove");
     const r = await call(`/api/voice-keys/${p.id}`, { method: "DELETE" });
     if (r.ok) { onStatus(r.d.status); onClose(); } else setMsg({ tone: "bad", text: r.d.error ?? "Couldn't remove." });

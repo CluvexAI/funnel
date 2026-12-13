@@ -1,12 +1,14 @@
 "use client";
 
+import { KIE_IMAGE_MODEL, KIE_IMAGE_MODELS, KIE_VIDEO_MODEL, KIE_VIDEO_MODELS, type KieModelInfo } from "@/lib/ai-images/kie-models";
 import Link from "next/link";
 import { useState } from "react";
 import { DataTable, Metric, PageHead, StatusBadge, api, fmtTime, td, tdStrong, useApi } from "@/components/control/ui";
-import { toast } from "@/components/pipeline/ui";
+import { Modal, toast } from "@/components/pipeline/ui";
 import type { registrySummary } from "@/lib/agents/admin";
 import { CONNECTOR_TYPES, CLASS_LABEL, type AgentClass } from "@/lib/agents/types";
 import { Field, Panel, pct, usd } from "./shared";
+import { RulesEditor } from "./policy-panel";
 
 type Summary = ReturnType<typeof registrySummary>;
 type Row = Summary["agents"][number];
@@ -32,6 +34,7 @@ export function AgentRegistryScreen() {
 
   return (
     <>
+      <Link href="/control" style={{ fontSize: "0.8rem", display: "inline-block", marginBottom: "0.5rem" }}>← Back</Link>
       <PageHead title="AI agents" subtitle="Every AI agent and employee: its role, instructions, skills, limits and approvals. Changes here take effect on the next run, with no deploy.">
         <button className="btn-secondary" onClick={() => void run({ action: "master-pause", on: !data?.masterPause }, data?.masterPause ? "All agents resumed." : "All agents paused.")} style={data?.masterPause ? { color: "var(--green-400)" } : { color: "var(--red-400)" }}>
           {data?.masterPause ? "Resume all agents" : "Pause all agents"}
@@ -51,6 +54,21 @@ export function AgentRegistryScreen() {
         <Metric label="Need an owner" value={data?.agents.filter((a) => a.needsOwner).length ?? "—"} tone={data?.agents.some((a) => a.needsOwner) ? "var(--yellow-400)" : undefined} hint="Cannot publish until named" />
       </div>
 
+      {data ? (
+        <RulesEditor
+          policy={data.globalPolicy}
+          title="Global rules for all AI agents and AI employees"
+          subtitle="The Company's security, confidentiality, permissions, task integrity, communication and approval policies. They are added to every agent's prompt, before that agent's own rules (Rules tab in each agent). An agent's own rules may add to them, never loosen them."
+          enableLabel="Apply the global rules to every agent"
+          offNote="switched off: no agent gets the global rules"
+          saveLabel="Save global rules"
+          resetConfirm="Replace the global rules with the default?"
+          collapsible
+          onSave={(policy) => run({ action: "save-global-rules", policy }, "Global rules saved. Every agent follows them from its next run.")}
+          onReset={() => run({ action: "reset-global-rules" }, "Default global rules restored.")}
+        />
+      ) : null}
+
       <LimitsPanel data={data} reload={reload} />
 
       {adding ? <AddAgent onDone={() => { setAdding(false); reload(); }} /> : null}
@@ -63,7 +81,7 @@ export function AgentRegistryScreen() {
         ))}
       </div>
 
-      <DataTable head={["Agent", "Class", "Status", "Version", "Last run", "Pending", "Tests", "Spend", ""]} empty={rows.length ? undefined : list.loading ? "Loading…" : "No agents."}>
+      <DataTable head={["Agent", "Class", "Model", "Status", "Version", "Last run", "Pending", "Tests", "Spend", ""]} empty={rows.length ? undefined : list.loading ? "Loading…" : "No agents."}>
         {rows.map((r) => <RegistryRow key={r.slug} r={r} onToggle={() => void run({ action: "status", slug: r.slug, status: r.status === "active" ? "paused" : "active" }, r.status === "active" ? "Paused." : "Resumed.")} />)}
       </DataTable>
 
@@ -104,6 +122,7 @@ function RegistryRow({ r, onToggle }: { r: Row; onToggle: () => void }) {
         <div style={{ fontSize: "0.68rem", fontWeight: 400, color: "var(--text-muted)", marginTop: 2 }}>{r.owner ? `Owner: ${r.owner}` : <b style={{ color: "var(--yellow-400)" }}>No owner — publishing is held</b>}{r.confFail ? <b style={{ color: "var(--red-400)" }}> · {r.confFail} check{r.confFail > 1 ? "s" : ""} failing</b> : r.confWarn ? <span style={{ color: "var(--yellow-400)" }}> · {r.confWarn} to review</span> : <span style={{ color: "var(--green-400)" }}> · conforms</span>} · <code>{r.codePath || "—"}</code></div>
       </td>
       <td style={td}><span className={`badge ${CLASS_TONE[r.cls]}`}>{r.cls}</span><div style={{ fontSize: "0.68rem", color: "var(--text-muted)", marginTop: 2 }}>{r.classLabel}</div></td>
+      <td style={td}>{r.model ? <><b style={{ fontWeight: 600 }}>{r.model}</b><div style={{ fontSize: "0.68rem", color: "var(--text-muted)", marginTop: 2 }}>{r.providerLabel}</div></> : <span style={{ color: "var(--text-muted)", fontSize: "0.74rem" }}>No model (rules)</span>}</td>
       <td style={td}>
         <StatusBadge value={r.status} />
         <div style={{ fontSize: "0.66rem", color: "var(--text-muted)", marginTop: 3 }}>{r.wired ? `Connected · ${r.filesConnected}/${r.filesTotal} files read this config` : "Registered, not connected yet"}</div>
@@ -185,27 +204,45 @@ function ConnectorLibrary({ connectors, reload }: { connectors: Conn[]; reload: 
           ))}
         </DataTable>
         {edit ? (
-          <div style={{ marginTop: "1rem", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0 1rem" }}>
+          <Modal title={edit.id ? `Edit connector: ${edit.name ?? ""}` : "Add connector"} onClose={() => setEdit(null)} width={760}
+            footer={<div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", width: "100%" }}>
+              {edit.hasKey ? <button className="btn-secondary" style={{ color: "var(--red-400)", marginRight: "auto" }} onClick={() => void save({ clearKey: true })}>Remove saved key</button> : null}
+              <button className="btn-secondary" onClick={() => setEdit(null)}>Cancel</button>
+              <button className="btn-primary" onClick={() => void save()}>Save connector</button>
+            </div>}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0 1rem" }}>
             <Field label="Name"><input className="input" value={edit.name ?? ""} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
             <Field label="Type"><select className="input" value={edit.type ?? "other"} onChange={(e) => setEdit({ ...edit, type: e.target.value as Conn["type"] })}>{CONNECTOR_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select></Field>
             <Field label="Secret reference (optional)" hint="The NAME of an environment variable, like LMSTUDIO_API_KEY. Not the key itself: type the key in the API key box."><input className="input" value={edit.secretRef ?? ""} onChange={(e) => setEdit({ ...edit, secretRef: e.target.value.toUpperCase() })} /></Field>
             <Field label={edit.hasKey ? "Replace API key" : "API key"} hint={edit.hasKey ? `A key is saved (ends in ${edit.last4}). Type a new one to replace it, or leave blank to keep it.` : "Paste the key once. It is encrypted and never shown again."}><input className="input" type="password" autoComplete="off" spellCheck={false} value={edit.apiKey ?? ""} onChange={(e) => setEdit({ ...edit, apiKey: e.target.value })} /></Field>
+            {edit.type === "openai" ? (
+              <>
+                <Field label="OpenAI address (optional)" hint="Leave blank for OpenAI itself (https://api.openai.com/v1). Set it only for an OpenAI-compatible service."><input className="input" value={edit.baseUrl ?? ""} placeholder="https://api.openai.com/v1" onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })} /></Field>
+                <Field label="Default model" hint="Used by every agent on OpenAI unless its Role tab names its own, for example gpt-4o-mini."><input className="input" value={edit.model ?? ""} placeholder="gpt-4o-mini" onChange={(e) => setEdit({ ...edit, model: e.target.value })} /></Field>
+              </>
+            ) : null}
             {edit.type === "lmstudio" ? (
               <>
                 <Field label="LM Studio server address" hint="Where LM Studio's local server answers, for example http://localhost:1234/v1. The server running Cluvex must be able to reach it."><input className="input" value={edit.baseUrl ?? ""} placeholder="http://localhost:1234/v1" onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })} /></Field>
                 <Field label="Default model" hint="The model name shown in LM Studio. Used by every agent on LM Studio unless it names its own."><input className="input" value={edit.model ?? ""} placeholder="local-model" onChange={(e) => setEdit({ ...edit, model: e.target.value })} /></Field>
               </>
             ) : null}
+            {edit.type === "kie" ? (
+              <>
+                <Field label="Image model" hint={KIE_IMAGE_MODELS.find((m) => m.id === (edit.model || KIE_IMAGE_MODEL))?.note ?? "Used for every Client Portal picture. If it fails, the default model is tried once."}>
+                  <KieModelSelect models={KIE_IMAGE_MODELS} def={KIE_IMAGE_MODEL} value={edit.model ?? ""} onChange={(v) => setEdit({ ...edit, model: v })} />
+                </Field>
+                <Field label="Video model" hint={KIE_VIDEO_MODELS.find((m) => m.id === (edit.videoModel || KIE_VIDEO_MODEL))?.note ?? "Used for the brand video."}>
+                  <KieModelSelect models={KIE_VIDEO_MODELS} def={KIE_VIDEO_MODEL} value={edit.videoModel ?? ""} onChange={(v) => setEdit({ ...edit, videoModel: v })} />
+                </Field>
+              </>
+            ) : null}
             {edit.type === "brightdata" ? (
               <Field label="SERP API zone" hint="The name of your SERP API zone in Bright Data (Proxies & Scraping > SERP API). Needed for Google results; the LinkedIn profile data needs only the API key."><input className="input" value={edit.model ?? ""} placeholder="serp_api1" onChange={(e) => setEdit({ ...edit, model: e.target.value })} /></Field>
             ) : null}
             <Field label="Notes"><input className="input" value={edit.notes ?? ""} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} /></Field>
-            <div style={{ gridColumn: "1 / -1", display: "flex", gap: "0.5rem" }}>
-              <button className="btn-primary" onClick={() => void save()}>Save connector</button>
-              {edit.hasKey ? <button className="btn-secondary" style={{ color: "var(--red-400)" }} onClick={() => void save({ clearKey: true })}>Remove saved key</button> : null}
-              <button className="btn-secondary" onClick={() => setEdit(null)}>Cancel</button>
-            </div>
           </div>
+          </Modal>
         ) : null}
       </Panel>
     </div>
@@ -222,5 +259,24 @@ function ExistingControls() {
         <li><b>Pipeline kill switch</b> — each pipeline&apos;s own pause control.</li>
       </ul>
     </Panel>
+  );
+}
+
+const CUSTOM = "__custom__";
+
+/** A drop-down of the Kie AI models, grouped by maker, with the default first and "Other model id" for one that is not listed. */
+function KieModelSelect({ models, def, value, onChange }: { models: KieModelInfo[]; def: string; value: string; onChange: (v: string) => void }) {
+  const listed = !value || models.some((m) => m.id === value);
+  const [custom, setCustom] = useState(!listed);
+  const groups = [...new Set(models.map((m) => m.provider))];
+  return (
+    <>
+      <select className="input" value={custom ? CUSTOM : value} onChange={(e) => { if (e.target.value === CUSTOM) setCustom(true); else { setCustom(false); onChange(e.target.value); } }}>
+        <option value="">Default ({models.find((m) => m.id === def)?.label ?? def})</option>
+        {groups.map((g) => <optgroup key={g} label={g}>{models.filter((m) => m.provider === g).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</optgroup>)}
+        <option value={CUSTOM}>Other model id…</option>
+      </select>
+      {custom ? <input className="input" style={{ marginTop: "0.4rem" }} value={value} placeholder="vendor/model-name" onChange={(e) => onChange(e.target.value)} /> : null}
+    </>
   );
 }

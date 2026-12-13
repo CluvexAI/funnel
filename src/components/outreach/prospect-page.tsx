@@ -11,6 +11,7 @@ import type { Prospect, ProspectActivity } from "@/lib/outreach/model";
 import { render, variablesFor } from "@/lib/outreach/template";
 import { BASIS_LABEL, STATUS_DOT, hint, post, row, type Act, type Snap } from "./api";
 import { Menu, MenuItem } from "./menu";
+import { confirmDialog, promptDialog } from "@/components/ui/dialogs";
 
 interface Info { listName: string; activity: ProspectActivity[]; related: { id: string; name: string; title: string; email: string }[]; mailboxes: { id: string; label: string; fromEmail: string; paused: boolean; left: number }[]; phoneProvider: boolean }
 type Tab = "note" | "email" | "linkedin" | "inmail";
@@ -78,7 +79,7 @@ export function ProspectPage({ snap, prospect, act, back, open }: { snap: Snap; 
           <h2 style={{ fontSize: "1.5rem", margin: 0, lineHeight: 1.2 }}>{name}</h2>
           <Menu ghost label="⋮" width={190}>{(close) => <>
             <MenuItem onClick={() => { close(); back(); }}>Back to the list</MenuItem>
-            <MenuItem danger onClick={async () => { close(); if (!confirm("Move this prospect to Trash?")) return; const r = await act({ action: "update", ids: [p.id], trash: true }); if (r.ok) back(); else setMsg(r.error); }}>Move to Trash</MenuItem>
+            <MenuItem danger onClick={async () => { close(); if (!(await confirmDialog("Move this prospect to Trash?"))) return; const r = await act({ action: "update", ids: [p.id], trash: true }); if (r.ok) back(); else setMsg(r.error); }}>Move to Trash</MenuItem>
           </>}</Menu>
         </div>
         <div style={{ margin: "8px 0" }}>
@@ -188,7 +189,7 @@ export function ProspectPage({ snap, prospect, act, back, open }: { snap: Snap; 
                   <>
                     <MenuItem disabled={busy} onClick={async () => {
                       close();
-                      const offer = window.prompt("What do you offer? One sentence, in your own words.");
+                      const offer = (await promptDialog("What do you offer? One sentence, in your own words."));
                       if (!offer?.trim()) return;
                       setBusy(true); setMsg("Writing…");
                       const r = await act({ action: "write", offer, audience: [p.title, p.company].filter(Boolean).join(" at "), goal: "a short call", tone: "friendly", senderName, useAi: true });
@@ -200,7 +201,7 @@ export function ProspectPage({ snap, prospect, act, back, open }: { snap: Snap; 
                   </>
                 )}</Menu>
                 <button className={source ? "btn btn-secondary" : "btn btn-ghost"} aria-pressed={source} onClick={() => setSource(!source)}>&lt;&gt; Source code</button>
-                <button className="btn btn-ghost" onClick={() => { const u = window.prompt("Your scheduling link (https://…)"); if (u && /^https:\/\/\S+$/.test(u.trim())) setBody(`${body}${body ? "\n\n" : ""}Book a time: ${u.trim()}`); else if (u) setMsg("A scheduling link must start with https://"); }}>📅 Calendly link</button>
+                <button className="btn btn-ghost" onClick={async () => { const u = (await promptDialog("Your scheduling link (https://…)")); if (u && /^https:\/\/\S+$/.test(u.trim())) setBody(`${body}${body ? "\n\n" : ""}Book a time: ${u.trim()}`); else if (u) setMsg("A scheduling link must start with https://"); }}>📅 Calendly link</button>
                 <span className="btn btn-ghost" style={{ cursor: "default", opacity: 0.7 }} title="Emails from here are sent as plain text">Tx Plain text</span>
               </div>
               {source ? (

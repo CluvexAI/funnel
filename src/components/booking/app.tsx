@@ -8,6 +8,7 @@ import {
   CANCELLED, COMMON_TIMEZONES, FREEING, LOCATIONS, WEEKDAYS, blankCalendar, formatWhen,
   type Booking, type BookingCalendar, type DayHours, type EventStatus, type LocationKind,
 } from "@/lib/booking/shared";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const fetchJson = async (url: string, init?: RequestInit) => {
@@ -113,7 +114,7 @@ function Bookings({ rows, cals, statuses, reload, goEvents }: { rows: Row[]; cal
     if (!r.ok) setErr(r.d.error ?? "Couldn't change the status.");
     await reload();
   };
-  const remove = async (b: Row) => { if (!window.confirm(`Delete the booking for ${b.name}? This can't be undone.`)) return; await fetchJson(`/api/booking/bookings/${b.id}`, { method: "DELETE" }); await reload(); };
+  const remove = async (b: Row) => { if (!(await confirmDialog(`Delete the booking for ${b.name}? This can't be undone.`))) return; await fetchJson(`/api/booking/bookings/${b.id}`, { method: "DELETE" }); await reload(); };
   const nameOf = (id: string) => (id === CANCELLED ? "Cancelled" : statuses.find((s) => s.id === id)?.name ?? id);
 
   if (rows.length === 0) {
@@ -186,7 +187,7 @@ function EventTypes({ cals, reload }: { cals: BookingCalendar[]; reload: () => P
     setDraft(null); await reload();
   };
   const toggle = async (c: BookingCalendar) => { await fetchJson(`/api/booking/calendars/${c.id}`, { method: "PATCH", body: JSON.stringify({ active: !c.active }) }); await reload(); };
-  const remove = async (c: BookingCalendar) => { if (!window.confirm(`Delete “${c.title}” and all of its bookings? This can't be undone.`)) return; await fetchJson(`/api/booking/calendars/${c.id}`, { method: "DELETE" }); await reload(); };
+  const remove = async (c: BookingCalendar) => { if (!(await confirmDialog(`Delete “${c.title}” and all of its bookings? This can't be undone.`))) return; await fetchJson(`/api/booking/calendars/${c.id}`, { method: "DELETE" }); await reload(); };
   const copy = async (c: BookingCalendar) => { try { await navigator.clipboard.writeText(`${origin}/book/${c.slug}`); setCopied(c.id); window.setTimeout(() => setCopied(""), 1500); } catch { /* blocked */ } };
   const set = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   const setDay = (i: number, patch: Partial<DayHours>) => setDraft((d) => (d ? { ...d, hours: d.hours.map((h, j) => (j === i ? { ...h, ...patch } : h)) } : d));

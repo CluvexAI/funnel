@@ -9,6 +9,7 @@ import type { SocialComment } from "@/lib/social/more";
 import { api } from "./api";
 import { useSocial } from "./context";
 import { PlatformDot, card, input, muted } from "./ui";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 const fmt = (t: number) => new Date(t).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 const small: React.CSSProperties = { padding: "2px 9px", fontSize: "0.74rem" };
@@ -104,7 +105,7 @@ export function Comments() {
               <div style={{ display: "flex", gap: 6 }}>
                 {c.readAt === null ? <button type="button" className="btn-secondary" style={small} onClick={() => brand && void run(() => api.readComment(brand.id, c.id))}>Mark read</button> : null}
                 <button type="button" className="btn-secondary" style={small} onClick={() => { setReplying(replying === c.id ? null : c.id); setDraft(c.reply); }}>{c.repliedAt ? "Edit reply" : "Reply"}</button>
-                <button type="button" className="btn-secondary" style={{ ...small, color: "#EF4444" }} onClick={() => brand && window.confirm("Delete this comment?") && void run(() => api.deleteComment(brand.id, c.id))}>Delete</button>
+                <button type="button" className="btn-secondary" style={{ ...small, color: "#EF4444" }} onClick={async () => brand && (await confirmDialog("Delete this comment?")) && void run(() => api.deleteComment(brand.id, c.id))}>Delete</button>
               </div>
             </div>
             <p style={{ margin: "8px 0 0", fontSize: "0.9rem", whiteSpace: "pre-wrap" }}>{c.text}</p>

@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { PLATFORM_LABEL, PLATFORMS, type Platform } from "@/lib/tracking/types";
 import { auditUrl, buildAdUrl } from "@/lib/tracking/url-builder";
 import { act, DataTable, fmtTime, Metric, PageHead, td, tdStrong, useApi } from "./ui";
+import { confirmDialog } from "@/components/ui/dialogs";
 
-interface Dest { id: string; platform: Platform; name: string; enabled: boolean; pixelId: string; hasToken: boolean; hasToken2: boolean; extra: Record<string, string>; testCode: string; eventName: string; wonEventName: string; consentRule: "always" | "consent" }
+interface Dest { id: string; platform: Platform; name: string; enabled: boolean; pixelId: string; hasToken: boolean; hasToken2: boolean; extra: Record<string, string>; testCode: string; eventName: string; wonEventName: string; consentRule: "always" | "consent"; loadPixel?: boolean }
 interface Overview {
   destinations: Dest[]; leads: number;
   quality: { total: number; clickId: number; browserId: number; email: number; phone: number; campaign: number };
@@ -26,13 +27,13 @@ const tone = (s: string) => (s === "sent" ? "badge-success" : s === "failed" ? "
 
 function DestinationForm({ initial, onDone }: { initial: Dest | null; onDone: () => void }) {
   const [platform, setPlatform] = useState<Platform>(initial?.platform ?? "meta");
-  const [f, setF] = useState({ name: initial?.name ?? "", pixelId: initial?.pixelId ?? "", token: "", token2: "", customerId: initial?.extra.customerId ?? "", loginCustomerId: initial?.extra.loginCustomerId ?? "", testCode: initial?.testCode ?? "", eventName: initial?.eventName ?? "", wonEventName: initial?.wonEventName ?? "", consentRule: initial?.consentRule ?? "always", enabled: initial?.enabled ?? true });
+  const [f, setF] = useState({ name: initial?.name ?? "", pixelId: initial?.pixelId ?? "", token: "", token2: "", customerId: initial?.extra.customerId ?? "", loginCustomerId: initial?.extra.loginCustomerId ?? "", testCode: initial?.testCode ?? "", eventName: initial?.eventName ?? "", wonEventName: initial?.wonEventName ?? "", consentRule: initial?.consentRule ?? "always", loadPixel: initial?.loadPixel ?? false, enabled: initial?.enabled ?? true });
   const [busy, setBusy] = useState(false);
   const h = HELP[platform];
   const set = (k: keyof typeof f, v: string | boolean) => setF({ ...f, [k]: v });
   const save = async () => {
     setBusy(true);
-    const ok = await act("/api/control/tracking", { action: "save-destination", destination: { id: initial?.id, platform, name: f.name, pixelId: f.pixelId, token: f.token, token2: f.token2, extra: { customerId: f.customerId, loginCustomerId: f.loginCustomerId }, testCode: f.testCode, eventName: f.eventName, wonEventName: f.wonEventName, consentRule: f.consentRule, enabled: f.enabled } }, "Destination saved.");
+    const ok = await act("/api/control/tracking", { action: "save-destination", destination: { id: initial?.id, platform, name: f.name, pixelId: f.pixelId, token: f.token, token2: f.token2, extra: { customerId: f.customerId, loginCustomerId: f.loginCustomerId }, testCode: f.testCode, eventName: f.eventName, wonEventName: f.wonEventName, consentRule: f.consentRule, loadPixel: f.loadPixel, enabled: f.enabled } }, "Destination saved.");
     setBusy(false);
     if (ok) onDone();
   };
@@ -56,6 +57,7 @@ function DestinationForm({ initial, onDone }: { initial: Dest | null; onDone: ()
           <select className="input" value={f.consentRule} onChange={(e) => set("consentRule", e.target.value)}><option value="always">Every lead</option><option value="consent">Only leads who ticked consent</option></select>
         </label>
       </div>
+      {platform === "meta" ? <label style={{ display: "flex", gap: "0.5rem", alignItems: "center", fontSize: "0.8125rem" }}><input type="checkbox" checked={f.loadPixel} onChange={(e) => set("loadPixel", e.target.checked)} /> Also load this pixel in the browser on funnel pages (Meta needs it to detect the pixel and track PageView; skipped on pages where the owner already pasted a Meta pixel)</label> : null}
       <label style={{ display: "flex", gap: "0.5rem", alignItems: "center", fontSize: "0.8125rem" }}><input type="checkbox" checked={f.enabled} onChange={(e) => set("enabled", e.target.checked)} /> Send events to this destination</label>
       <div style={{ display: "flex", gap: "0.5rem" }}>
         <button className="btn-primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save destination"}</button>
@@ -137,7 +139,7 @@ export function TrackingScreen() {
                 <td style={{ ...td, whiteSpace: "nowrap" }}>
                   <button className="btn-secondary" style={{ fontSize: "0.75rem" }} onClick={() => void run({ action: "test-destination", id: d.id }, "Test event accepted.")}>Test</button>{" "}
                   <button className="btn-secondary" style={{ fontSize: "0.75rem" }} onClick={() => setEditing(d)}>Edit</button>{" "}
-                  <button className="btn-secondary" style={{ fontSize: "0.75rem" }} onClick={() => { if (window.confirm(`Remove ${d.name}?`)) void run({ action: "delete-destination", id: d.id }, "Destination removed."); }}>Remove</button>
+                  <button className="btn-secondary" style={{ fontSize: "0.75rem" }} onClick={async () => { if ((await confirmDialog(`Remove ${d.name}?`))) void run({ action: "delete-destination", id: d.id }, "Destination removed."); }}>Remove</button>
                 </td>
               </tr>
             ))}

@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CALL_LANGUAGES, COUNTRIES, MAX_CALL_MESSAGE, MAX_SMS_BODY, NUMBER_TYPES, type Channel, type NumberType } from "@/lib/twilio/validate";
 import type { VoiceKeys } from "./agent-api-keys";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 async function api(url: string, body?: unknown) {
@@ -125,7 +126,7 @@ function Numbers({ ov, reload, result }: { ov: Overview; reload: () => Promise<v
 
   const buy = async (n: Found) => {
     const cost = found?.price ? `about ${money(found.price.monthly, found.price.unit)} per month` : "a monthly fee (see Twilio's pricing)";
-    if (!window.confirm(`Buy ${n.phoneNumber}?\n\nTwilio will charge ${cost} to your Twilio account until you release the number. Some countries also need a regulatory bundle before the number works.`)) return;
+    if (!(await confirmDialog(`Buy ${n.phoneNumber}?\n\nTwilio will charge ${cost} to your Twilio account until you release the number. Some countries also need a regulatory bundle before the number works.`))) return;
     setBusy(n.phoneNumber);
     const r = await api("/api/twilio/numbers/buy", { phoneNumber: n.phoneNumber, confirm: true });
     setBusy("");
@@ -134,7 +135,7 @@ function Numbers({ ov, reload, result }: { ov: Overview; reload: () => Promise<v
   };
 
   const release = async (n: Owned) => {
-    if (!window.confirm(`Release ${n.phoneNumber}?\n\nYou will stop being billed for it, but you can't get this number back.`)) return;
+    if (!(await confirmDialog(`Release ${n.phoneNumber}?\n\nYou will stop being billed for it, but you can't get this number back.`))) return;
     setBusy(n.sid);
     const r = await api("/api/twilio/numbers/release", { sid: n.sid, confirm: true });
     setBusy("");
@@ -197,7 +198,7 @@ function CallForm({ ov, reload, result }: { ov: Overview; reload: () => Promise<
 
   const go = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!window.confirm(`Call ${to || "this number"} now?\n\nThis places a real phone call from ${from}. Twilio bills the call per minute.`)) return;
+    if (!(await confirmDialog(`Call ${to || "this number"} now?\n\nThis places a real phone call from ${from}. Twilio bills the call per minute.`))) return;
     setBusy(true);
     const r = await api("/api/twilio/call", { to, from, message, language, consent });
     setBusy(false);
@@ -239,7 +240,7 @@ function MessageForm({ ov, reload, result }: { ov: Overview; reload: () => Promi
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!window.confirm(`Send this ${channel === "sms" ? "SMS" : "WhatsApp message"} to ${to || "this number"} now?\n\nIt is a real message, billed per message by Twilio.`)) return;
+    if (!(await confirmDialog(`Send this ${channel === "sms" ? "SMS" : "WhatsApp message"} to ${to || "this number"} now?\n\nIt is a real message, billed per message by Twilio.`))) return;
     setBusy(true);
     const r = await api("/api/twilio/message", { channel, to, from: channel === "sms" ? from : "", body, consent });
     setBusy(false);

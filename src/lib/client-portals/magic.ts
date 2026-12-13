@@ -20,7 +20,7 @@
 import { categoryById, classifyCategory, snapshotIdForCategory, type CategoryDef } from "./categories";
 import { takeAnalysis } from "./analysis-cache";
 import { enrichCompanyDetails, researchBusiness, profileDetail, type BusinessProfile } from "./business-profile";
-import { prepareCatalogue, type GenerateFn } from "./catalogue";
+import { addGeneratedImages, prepareCatalogue, type GenerateFn, type ImageFn } from "./catalogue";
 import { createPortal, type CreatePortalInput } from "./creation";
 import { pushAudit } from "./audit";
 import { queuePortalNotifications } from "./notifications";
@@ -174,6 +174,10 @@ export interface MagicInput {
 export interface MagicDeps extends ProbeDeps {
   /** Catalogue generator (tests inject one). Default: Claude, else the built-in engine. */
   generate?: GenerateFn;
+  /** Product picture generator (tests inject one). Default: Kie AI, ElevenLabs, Gemini, then OpenAI; none when no key is set. */
+  image?: ImageFn;
+  /** Time allowed for all product pictures together, in ms (default 45 000). */
+  imageBudgetMs?: number;
   /** Catalogue timeout in ms (default 20 000). */
   catalogueTimeoutMs?: number;
   /** Server origin for the live probe; omit to skip probing (no HTTP server available). */
@@ -261,7 +265,32 @@ export function startMagicCreate(input: MagicInput): StartResult {
 }
 
 /** Back half: AI catalogue → atomic create + provisioning → data parity → live probe → notify. */
+/**
+ * Runs the build job. Anything that throws on the way (research, catalogue, pictures, the save) is written onto the job as its error and its unfinished
+ * stages are marked failed, so the person creating the portal sees the real reason and not a job that never finishes.
+ */
 export async function executeMagicJob(jobId: string, input: MagicInput, deps: MagicDeps = {}): Promise<MagicResult> {
+  try {
+    return await runMagicJob(jobId, input, deps);
+  } catch (e) {
+    const message = e instanceof Error && e.message ? e.message.slice(0, 300) : "The build stopped unexpectedly.";
+    console.error("[client-portals] build job failed:", jobId, e);
+    try {
+      mutatePortalsDb((db) => {
+        const j = findJob(db, jobId);
+        if (j && j.status === "running") {
+          j.status = "failed";
+          j.error = message;
+          j.finishedAt = Date.now();
+          for (const st of j.stages) if (st.status === "pending" || st.status === "running") st.status = "failed";
+        }
+      });
+    } catch { /* the store is the problem: the console line above is all there is */ }
+    return { ok: false, code: "create_failed", error: message, job: findJob(getPortalsDb(), jobId) };
+  }
+}
+
+async function runMagicJob(jobId: string, input: MagicInput, deps: MagicDeps = {}): Promise<MagicResult> {
   const now = input.now ?? Date.now();
   const job0 = findJob(getPortalsDb(), jobId);
   if (!job0) return { ok: false, code: "create_failed", error: "Job not found.", job: null };
@@ -308,13 +337,22 @@ export async function executeMagicJob(jobId: string, input: MagicInput, deps: Ma
     input.form && !input.form.includeSampleData
       ? { prepared: null, detail: "Skipped — no sample data requested" }
       : await prepareCatalogue(
-          { prompt: input.prompt, businessName: analysis.businessName, cat, profile },
+          { prompt: input.prompt, businessName: analysis.businessName, cat, profile, location: [input.form?.city || analysis.city, input.form?.state, input.form?.country].filter(Boolean).join(", ") },
           { generate: deps.generate, timeoutMs: deps.catalogueTimeoutMs },
         );
+  // Pictures: every product without a matching photo gets a generated one (Kie AI first, then ElevenLabs, Gemini, OpenAI) inside a time limit. Skipped in tests unless one is injected.
+  let imageNote = "";
+  if (outcome.prepared && (deps.image || process.env.NODE_ENV !== "test")) {
+    patchJob((j) => { stage(j, "catalogue").detail = "Creating product pictures…"; });
+    try {
+      const made = await addGeneratedImages(outcome.prepared, { businessName: analysis.businessName, niche: cat.label }, { image: deps.image, budgetMs: deps.imageBudgetMs });
+      if (made.wanted) imageNote = ` · ${made.generated} of ${made.wanted} pictures generated`;
+    } catch { /* pictures are optional polish */ }
+  }
   patchJob((j) => {
     const s = stage(j, "catalogue");
     s.status = "done";
-    s.detail = outcome.detail;
+    s.detail = outcome.detail + imageNote;
     s.at = Date.now();
   });
 
@@ -421,7 +459,8 @@ export async function executeMagicJob(jobId: string, input: MagicInput, deps: Ma
       j.status = "done";
       j.finishedAt = Date.now();
       stage(j, "verify").status = "done";
-      stage(j, "verify").detail = `${live.results.length} live checks passed`;
+      const unverified = live.results.filter((r) => r.unverified).length;
+      stage(j, "verify").detail = `${live.results.length - unverified} live checks passed${unverified ? ` · ${unverified} could not be checked in time (the server was busy)` : ""}`;
       if (live.failures.length > 0) {
         portal.status = "setup_incomplete";
         j.status = "setup_incomplete";

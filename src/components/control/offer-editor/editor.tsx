@@ -19,6 +19,7 @@ import { FONT_PRESETS, OFFER_BANDS, OFFER_CARDS, OFFER_TEMPLATES, cleanOfferDesi
 import { PAGE_TEMPLATES } from "@/components/funnel/state";
 import { accentVarsFor } from "@/components/funnel/accents";
 import type { EffectiveOfferStatus, OfferContent, OfferDesign, ResellerOffer } from "@/lib/offers/types";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type Loaded = ResellerOffer & { computedStatus: EffectiveOfferStatus; seatsTaken: number; claimCount: number };
 type Tab = "settings" | "content" | "design";
@@ -143,7 +144,7 @@ export function OfferEditor({ id }: { id: string }) {
     setNote({ kind: "ok", text: `The page address is now /offer/${r.offer?.slug ?? slug}. The old address no longer opens this offer.` });
   };
   const discard = async () => {
-    if (!confirm("Throw away the draft changes and go back to what is live?")) return;
+    if (!(await confirmDialog("Throw away the draft changes and go back to what is live?"))) return;
     setBusy(true);
     await api(`/api/control/offers/${id}/action`, { action: "discard-draft" });
     const fresh = await fetch(`/api/control/offers/${id}`, { cache: "no-store" }).then((x) => x.json());
@@ -225,8 +226,8 @@ export function OfferEditor({ id }: { id: string }) {
           {tab === "settings" ? <Settings key={offer.audience.type} offer={offer} onSaved={(o) => setOffer((cur) => (cur ? { ...cur, ...o } : cur))} /> : null}
           {tab === "content" && page === "landing" ? (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
-              <button type="button" className="btn-secondary" style={{ fontSize: "0.72rem" }} onClick={() => { if (confirm("Replace all the writing with the reference text (the 16 OCT batch page)? You can still edit every line.")) setContent(referenceContent()); }}>Load the reference text</button>
-              <button type="button" className="btn-secondary" style={{ fontSize: "0.72rem" }} onClick={() => { if (confirm("Replace all the writing with the plain default text?")) setContent(defaultContent()); }}>Load the default text</button>
+              <button type="button" className="btn-secondary" style={{ fontSize: "0.72rem" }} onClick={async () => { if ((await confirmDialog("Replace all the writing with the reference text (the 16 OCT batch page)? You can still edit every line."))) setContent(referenceContent()); }}>Load the reference text</button>
+              <button type="button" className="btn-secondary" style={{ fontSize: "0.72rem" }} onClick={async () => { if ((await confirmDialog("Replace all the writing with the plain default text?"))) setContent(defaultContent()); }}>Load the default text</button>
             </div>
           ) : null}
           {tab === "content" ? (

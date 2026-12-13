@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { api, type MediaItemPublic, type MediaStats } from "./api";
 import { card, err, fmtBytes, fmtDuration, muted, pill, SOURCE_LABEL } from "./ui";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 const SOURCE_COLOR = { upload: "#38BDF8", link: "#A78BFA", youtube: "#EF4444" } as const;
 
@@ -14,7 +15,7 @@ export function MediaLibrary({ items, stats, loadError, selectedId, onUse, onCha
   const [error, setError] = useState<{ id: string; message: string } | null>(null);
 
   const remove = async (m: MediaItemPublic) => {
-    if (!window.confirm(`Delete "${m.name}" (${fmtBytes(m.sizeBytes)}) from Media and from the server's disk? This cannot be undone.`)) return;
+    if (!(await confirmDialog(`Delete "${m.name}" (${fmtBytes(m.sizeBytes)}) from Media and from the server's disk? This cannot be undone.`))) return;
     setBusy(m.id); setError(null);
     const r = await api.deleteMedia(m.id);
     setBusy("");

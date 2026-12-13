@@ -4,7 +4,7 @@ import { LIBRARY_TOOLS, isLibraryToolOpen } from "../../tool-library/catalogue";
 import { CLIENT_DENIED_PAGES, WL_CATEGORIES, WL_TOOLS, accessFor, hrefsFor, isGrantable, toolByKey } from "../tools";
 
 const GIVEN = ["website-builder", "logo-maker", "seo-aeo-geo", "thumbnail-generator", "short-video-reels"];
-const SHARED = ["ai-video", "ai-voice-assistant"];
+const SHARED = ["ai-video", "ai-voice-assistant", "ai-meeting"];
 
 describe("Tool Library tools for clients", () => {
   it("has a Tool Library group in the picker, and every library tool in it", () => {

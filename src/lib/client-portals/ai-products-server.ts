@@ -9,7 +9,7 @@ import { MAX_ITEMS_PER_RUN, type AiGeneratedProduct, type GeneratedCatalog } fro
 // ── Claude engine (used when ANTHROPIC_API_KEY is configured) ────────────────
 
 const CLAUDE_API_URL = "https://api.anthropic.com/v1/messages";
-const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-4-5";
+const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
 const AGENT = "ai-product-agent";
 
 /**
@@ -57,6 +57,14 @@ function buildClaudePrompt(input: {
     "Business-appropriate output only: a restaurant gets dishes and food categories;",
     "an agency gets service packages; a retail store gets physical goods.",
     "Never invent duplicate names of products that already exist.",
+    "Quality rules (every item is shown to real customers):",
+    "- Use real, specific item names. Never placeholders such as Product 1, Service A or Item.",
+    "- Each description is one clear sentence (at least 25 characters) that says what the customer gets. No filler, no all-caps, no emojis, no repeating the name.",
+    "- Do not invent facts: no awards, certifications, ingredients, guarantees or claims that were not given. Offer only what the business description and research say it offers.",
+    "- If a Location is given, use names and price levels that fit that city and market. Prices are whole rupees and realistic for that business type and place; never 0.",
+    "- Give 8 to 12 items spread over 3 to 5 categories, each category named in plain words.",
+    '- "confidence" is how sure you are that THIS business offers the item. 0.8 to 0.95 for items that are standard for the business type and city in the description (a Kolkata food store sells rolls, biryani and sweets). Use 0.5 to 0.69 only for an item you are really unsure this business has. Do not lower every item just because the description is short.',
+    '- Leave "imageUrl" empty unless you are certain of a real https:// photo of that exact item.',
   ].join("\n");
 
   const user = [

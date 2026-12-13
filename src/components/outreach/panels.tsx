@@ -7,6 +7,7 @@ import type { Report } from "@/lib/outreach/deliverability";
 import { hint, lab, row, type Act, type Snap } from "./api";
 import { LiAccountDialog } from "./li-account-dialog";
 import { ReportList } from "./step-editor";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 export function Mailboxes({ snap, act }: { snap: Snap; act: Act }) {
   const blank = { label: "", fromEmail: "", fromName: "", host: "smtp.gmail.com", port: "465", user: "", pass: "", dailyLimit: "30" };
@@ -52,7 +53,7 @@ export function Mailboxes({ snap, act }: { snap: Snap; act: Act }) {
               <button className="btn btn-secondary" onClick={async () => { const r = await act({ action: "testSender", id: s.id }); setMsg(r.ok ? `${s.label}: connected. The login works.` : `${s.label}: ${r.error}`); }}>Check connection</button>
               <button className="btn btn-secondary" onClick={async () => { const r = await act({ action: "domainCheck", id: s.id }); if (r.ok) setReports((x) => ({ ...x, [s.id]: { domain: String(r.data.domain), report: r.data.report as Report } })); else setMsg(r.error); }}>Check domain</button>
               <button className="btn btn-ghost" onClick={() => act({ action: "saveSender", id: s.id, sender: { paused: !s.paused } })}>{s.paused ? "Resume" : "Pause"}</button>
-              <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={() => confirm(`Remove ${s.label}?`) && act({ action: "deleteSender", id: s.id })}>Remove</button>
+              <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={async () => (await confirmDialog(`Remove ${s.label}?`)) && act({ action: "deleteSender", id: s.id })}>Remove</button>
             </div>
           </div>
           <div style={{ ...row, marginTop: 8 }}>
@@ -71,7 +72,7 @@ export function Mailboxes({ snap, act }: { snap: Snap; act: Act }) {
             <span><a href={a.url} target="_blank" rel="noopener noreferrer">{a.name}</a> <span style={hint}>{a.open} open to-dos{a.paused ? " · paused" : ""}</span></span>
             <span style={row}>
               <button className="btn btn-ghost" onClick={() => act({ action: "saveLiAccount", id: a.id, account: { paused: !a.paused } })}>{a.paused ? "Resume" : "Pause"}</button>
-              <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={() => confirm(`Remove ${a.name}?`) && act({ action: "deleteLiAccount", id: a.id }).then((r) => !r.ok && setMsg(r.error))}>Remove</button>
+              <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={async () => (await confirmDialog(`Remove ${a.name}?`)) && act({ action: "deleteLiAccount", id: a.id }).then((r) => !r.ok && setMsg(r.error))}>Remove</button>
             </span>
           </div>
         ))}

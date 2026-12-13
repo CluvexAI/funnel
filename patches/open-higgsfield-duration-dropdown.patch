@@ -1,0 +1,106 @@
+diff --git a/src/features/studio/components/command-bar/DurationPill.tsx b/src/features/studio/components/command-bar/DurationPill.tsx
+index 43004d9..eab4b69 100644
+--- a/src/features/studio/components/command-bar/DurationPill.tsx
++++ b/src/features/studio/components/command-bar/DurationPill.tsx
+@@ -9,9 +9,15 @@ interface DurationPillProps {
+     durations: string[];
+     value: string;
+     onChange: (duration: string) => void;
++    /** Called with a length in seconds when a longer-than-one-clip length is picked. Cluvex joins clips into that video. */
++    onLong?: (seconds: number) => void;
+ }
+ 
+-export function DurationPill({ durations, value, onChange }: DurationPillProps) {
++// cluvex:duration-dropdown. Lengths one clip cannot reach: the Cluvex Quick Studio makes them from joined clips.
++const LONG_LENGTHS = [15, 20, 30, 45, 60, 80, 100, 120, 180, 240, 300, 360, 420, 480, 540, 600];
++const longLabel = (s: number) => (s % 60 === 0 && s >= 120 ? `${s / 60} min` : `${s} sec`);
++
++export function DurationPill({ durations, value, onChange, onLong }: DurationPillProps) {
+     const t = useTranslations("commandBar");
+     const [open, setOpen] = useState(false);
+ 
+@@ -31,23 +37,50 @@ export function DurationPill({ durations, value, onChange }: DurationPillProps)
+             <p className="text-[10px] font-extrabold uppercase tracking-[.08em] mb-2 px-1" style={{ color: "rgba(244,247,251,.66)" }}>
+                 {t("duration")}
+             </p>
+-            <div className="flex flex-wrap gap-1.5">
+-                {durations.map((d) => (
+-                    <button
+-                        key={d}
+-                        aria-pressed={value === d}
+-                        type="button"
+-                        onClick={() => { onChange(d); setOpen(false); }}
+-                        className="rounded-[10px] min-h-10 px-3 py-2 text-xs font-bold transition-colors cursor-pointer"
+-                        style={{
+-                            background: value === d ? "var(--primary)" : "rgba(255,255,255,.06)",
+-                            color: value === d ? "#0b1118" : "#f4f7fb",
+-                        }}
+-                    >
+-                        {d}s
+-                    </button>
+-                ))}
++            {/* cluvex:duration-dropdown. The lengths are a dropdown list (one under the other, scrolling when long) instead of a wide row of buttons. */}
++            <div role="listbox" aria-label={t("duration")} className="flex max-h-64 min-w-28 flex-col gap-1 overflow-y-auto pr-1">
++                {durations.map((d) => {
++                    const selected = (value || durations[0]) === d;
++                    return (
++                        <button
++                            key={d}
++                            role="option"
++                            aria-selected={selected}
++                            type="button"
++                            onClick={() => { onChange(d); setOpen(false); }}
++                            className="rounded-[10px] min-h-10 px-3 py-2 text-left text-xs font-bold transition-colors cursor-pointer"
++                            style={{
++                                background: selected ? "var(--primary)" : "rgba(255,255,255,.06)",
++                                color: selected ? "#0b1118" : "#f4f7fb",
++                            }}
++                        >
++                            {d} seconds
++                        </button>
++                    );
++                })}
+             </div>
++            {onLong ? (
++                <>
++                    <p className="text-[10px] font-extrabold uppercase tracking-[.08em] mt-3 mb-1 px-1" style={{ color: "rgba(244,247,251,.66)" }}>
++                        Longer video, made from joined clips
++                    </p>
++                    <div role="listbox" aria-label="Longer video" className="flex max-h-48 min-w-28 flex-col gap-1 overflow-y-auto pr-1">
++                        {LONG_LENGTHS.filter((n) => !durations.includes(String(n))).map((n) => (
++                            <button
++                                key={n}
++                                role="option"
++                                aria-selected={false}
++                                type="button"
++                                onClick={() => { onLong(n); setOpen(false); }}
++                                className="rounded-[10px] min-h-10 px-3 py-2 text-left text-xs font-bold transition-colors cursor-pointer"
++                                style={{ background: "rgba(255,255,255,.06)", color: "#f4f7fb" }}
++                            >
++                                {longLabel(n)}
++                            </button>
++                        ))}
++                    </div>
++                </>
++            ) : null}
+         </PillPopover>
+     );
+ }
+diff --git a/src/features/studio/components/command-bar/CommandBar.tsx b/src/features/studio/components/command-bar/CommandBar.tsx
+index 1cea399..c6302e6 100644
+--- a/src/features/studio/components/command-bar/CommandBar.tsx
++++ b/src/features/studio/components/command-bar/CommandBar.tsx
+@@ -743,6 +743,13 @@ export function CommandBar({ mode, onModeChange, suggestion, incoming, onPromptS
+                                             durations={getDurations(videoModel, videoVariantId)}
+                                             value={videoSettings.duration}
+                                             onChange={(d) => setVideoSettings((s) => ({ ...s, duration: d }))}
++                                            onLong={(seconds) => {
++                                                // cluvex:duration-dropdown. Hand the prompt, length and shape to Cluvex Quick Studio > Long video, which joins clips.
++                                                try {
++                                                    window.sessionStorage.setItem("cluvex-long-prefill", JSON.stringify({ idea: textareaRef.current?.value ?? "", seconds, aspect: videoSettings.aspectRatio }));
++                                                } catch { /* storage unavailable: the form simply opens empty */ }
++                                                window.top!.location.assign("/ai-video?long=1");
++                                            }}
+                                         />
+                                     )}
+                                     {(getAspectRatios(videoModel, videoVariantId)?.length ?? 0) > 0 && !attachments.some(a => a.kind === "image") && (

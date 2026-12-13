@@ -8,6 +8,7 @@ import { PLATFORMS, platformInfo, type PlatformKey } from "@/lib/social/shared";
 import { api } from "./api";
 import { useSocial } from "./context";
 import { PlatformDot, card, input, muted } from "./ui";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 export function SocialSettings() {
   const { brand, accounts, groups, reload, openConnect, loading } = useSocial();
@@ -25,8 +26,8 @@ export function SocialSettings() {
     await reload();
   };
 
-  const remove = (id: string, name: string) => {
-    if (!brand || !window.confirm(`Disconnect ${name}? Its scheduled posts go back to drafts.`)) return;
+  const remove = async (id: string, name: string) => {
+    if (!brand || !(await confirmDialog(`Disconnect ${name}? Its scheduled posts go back to drafts.`))) return;
     void run(() => api.disconnect(brand.id, id));
   };
 

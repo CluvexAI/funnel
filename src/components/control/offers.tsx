@@ -11,6 +11,7 @@ import Link from "next/link";
 import type { ResellerOffer, EffectiveOfferStatus } from "@/lib/offers/types";
 import { defaultContent } from "@/lib/offers/content";
 import { defaultDesign } from "@/lib/offers/design";
+import { promptDialog } from "@/components/ui/dialogs";
 
 const lbl: React.CSSProperties = { display: "grid", gap: 5, fontSize: "0.78rem", fontWeight: 600, color: "var(--text-secondary)" };
 const hint: React.CSSProperties = { fontSize: "0.72rem", color: "var(--text-muted)", lineHeight: 1.5, margin: 0, fontWeight: 400 };
@@ -664,7 +665,7 @@ function OfferClaimsModal({
   };
 
   const handleMarkPaid = async (orderId: string) => {
-    const note = prompt("Enter verification note (e.g. Bank reference verified):");
+    const note = (await promptDialog("Enter verification note (e.g. Bank reference verified):"));
     if (!note) return;
     const res = await api("/api/control/subscriptions", { action: "mark-paid", id: orderId, note });
     if (res.ok) {

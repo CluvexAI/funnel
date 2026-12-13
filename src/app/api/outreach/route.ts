@@ -11,6 +11,7 @@ import * as linkedin from "@/lib/outreach/linkedin";
 import { bulkVerify, importVerified, domainViews } from "@/lib/outreach/service";
 import { load } from "@/lib/outreach/store";
 import { googleFind, runGoal } from "@/lib/outreach/google-find";
+import { deepStart, deepStatus, deepStop } from "@/lib/outreach/google-deep";
 import * as hub from "@/lib/outreach/li-hub";
 import * as icp from "@/lib/outreach/icp";
 import * as page from "@/lib/outreach/prospect-page";
@@ -137,7 +138,10 @@ export const POST = ownerRoute(async (request: NextRequest) => {
     case "deleteSearch": return wrap(deleteSearch(str(b.id)));
     case "copyToList": return wrap(copyToList(ids(b.ids), str(b.listId)));
     case "setDetails": return wrap(setDetails(ids(b.ids), b.details));
-    case "googleFind": return throttled(10) ? failure({ error: "Too many searches at once. Wait a minute.", code: "throttled", status: 429 }) : wrap(await googleFind(b.filters, b.page, b.useAi !== false, meter, {}, b.text));
+    case "googleFind": return throttled(40) ? failure({ error: "Too many searches at once. Wait a minute.", code: "throttled", status: 429 }) : wrap(await googleFind(b.filters, b.page, b.useAi !== false, meter, {}, b.text, { variant: Number(b.variant) || 0 }));
+    case "googleDeepStart": return throttled(6) ? failure({ error: "Too many searches at once. Wait a minute.", code: "throttled", status: 429 }) : done({ job: deepStart({ filters: b.filters, text: b.text, useAi: b.useAi !== false, variant: b.variant, page: b.page, strict: b.strict === true }, meter) });
+    case "googleDeepStatus": { const job = deepStatus(b.id); return job ? done({ job }) : failure({ error: "That search is no longer running. Search again.", code: "invalid", status: 404 }); }
+    case "googleDeepStop": return done({ stopped: deepStop(b.id) });
     case "serpResults": return wrap(await linkedin.serpResults());
     case "liSearchCounts": return wrap(await linkedin.searchCounts());
     case "bulkVerify": return throttled(40) ? failure({ error: "Too many checks at once. Wait a minute.", code: "throttled", status: 429 }) : wrap(await bulkVerify(b.emails, verifyMeter));

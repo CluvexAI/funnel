@@ -10,14 +10,18 @@
 
 import { randomBytes } from "node:crypto";
 import { docIO } from "@/lib/insforge/doc-store";
+import { defaultPolicy, defaultPolicyFor, sanitizePolicy, type AgentPolicy } from "./policy";
+import { sanitizeToolConfig } from "./tool-config";
+import { defaultDutiesFor, sanitizeDuties, type AgentDuties } from "./duties";
+import { defaultOutputSpec, sanitizeOutputSpec, type AgentOutputSpec } from "./outputs";
 import { recordAudit } from "@/lib/admin/audit";
 import { AGENT_SEEDS, GENERIC_ACTIONS } from "./defs";
 import { SEED_FILES } from "./seed-files";
 import { MAX_FILES_PER_AGENT, contentHash, validateAgentFile } from "./files";
 import {
-  CONNECTOR_TYPES, DEFAULT_BACKUP, DEFAULT_MEMORY, DEFAULT_OMNIROUTE, DEFAULT_SETTINGS, EMPTY_GUARDRAILS, EMPTY_ROLE, OMNI_TIERS, SCHEDULE_TASKS, TEST_TYPES, TIERS,
+  CONNECTOR_TYPES, TOOL_TYPES, DEFAULT_BACKUP, DEFAULT_MEMORY, DEFAULT_OMNIROUTE, DEFAULT_SETTINGS, EMPTY_GUARDRAILS, EMPTY_ROLE, OMNI_TIERS, SCHEDULE_TASKS, TEST_TYPES, TIERS,
   type ActionDef, type Agent, type AgentBackup, type AgentClass, type AgentConnector, type AgentFile, type AgentRun, type AgentSchedule, type AgentVersion,
-  type ApprovalItem, type CenterSettings, type Connector, type ConnectorType, type FileKind, type Guardrails, type MemorySettings, type OmniRouteModel, type OmniRouteSettings, type OmniTier, type ReviewEntry, type RoleSpec,
+  type ApprovalItem, type CenterSettings, type Connector, type ConnectorType, type FileKind, type Guardrails, type MemorySettings, type OmniRouteModel, type OmniRouteSettings, type OmniTier, type ToolSpec, type ReviewEntry, type RoleSpec,
   type ScheduleTask, type Suggestion, type TestCase, type TestRun, type TestType, type Tier, type TierMap,
 } from "./types";
 
@@ -41,7 +45,7 @@ interface ConfigDb {
   /** Per-agent API keys, encrypted (AES-256-GCM). Only the last four characters are ever shown. See lib/agents/keys.ts. */
   apiKeys?: Record<string, { enc: string; last4: string; by: string; at: number }>;
   /** Which model provider each agent calls: "claude" (default) or "lmstudio". Set on the agent's Connectors tab. */
-  providers?: Record<string, "claude" | "lmstudio">;
+  providers?: Record<string, "claude" | "openai" | "lmstudio">;
   /** OmniRoute, the backup model route (Admin > OmniRoute). The connection itself (address + key) is the "omniroute" connector. */
   omniroute?: OmniRouteSettings;
   /** Each agent's backup settings. An agent with no entry has the defaults (backup on, default model, works alone when it has no key). */
@@ -52,6 +56,14 @@ interface ConfigDb {
   suggestions: Suggestion[];
   reviews: ReviewEntry[];
   approvals: ApprovalItem[];
+  /** Each agent's own rules (see ./policy.ts). An agent with no entry has the default written from its role and actions. */
+  policies?: Record<string, AgentPolicy>;
+  /** Each agent's own responsibilities and SOPs (see ./duties.ts). An agent with no entry has its seeded default. */
+  duties?: Record<string, AgentDuties>;
+  /** Each agent's Output option: whether its runs are also saved as a file, and in which format (see ./outputs.ts). */
+  outputs?: Record<string, AgentOutputSpec>;
+  /** The Company-wide rules that apply to every agent (see ./policy.ts). Absent = the default. */
+  globalPolicy?: AgentPolicy;
 }
 interface RunsDb { version: 1; runs: AgentRun[]; testRuns: TestRun[] }
 
@@ -73,6 +85,8 @@ const DEFAULT_CONNECTORS: Omit<Connector, "id" | "createdAt">[] = [
   { type: "anthropic", name: "Claude (Anthropic)", secretRef: "ANTHROPIC_API_KEY", notes: "Model calls for the Claude agents and employees." },
   { type: "openai", name: "OpenAI images", secretRef: "OPENAI_API_KEY", notes: "Store and ad imagery (gpt-image-1); also an optional Content Studio model." },
   { type: "gemini", name: "Google Gemini", secretRef: "GEMINI_API_KEY", notes: "Optional Content Studio model." },
+  { type: "elevenlabs", name: "ElevenLabs images and video", secretRef: "ELEVENLABS_API_KEY", notes: "Client Portal pictures and brand clips (needs the Pro plan or above)." },
+  { type: "kie", name: "Kie AI images and video", secretRef: "KIE_API_KEY", notes: "Client Portal pictures and brand clips; tried first when a Kie AI key is set." },
   { type: "fal", name: "fal.ai video", secretRef: "FAL_KEY", notes: "Brand video clips (Seedance)." },
   { type: "facebook", name: "Meta / Facebook", secretRef: "FB_APP_SECRET", notes: "Facebook and Instagram ads and publishing." },
   { type: "google", name: "Google (Ads, Places)", secretRef: "GOOGLE_CLIENT_SECRET", notes: "Google Ads and Business Profile." },
@@ -101,8 +115,8 @@ export function defaultConnectorTypes(slug: string, cls: AgentClass): ConnectorT
   if (cls === "C") return [];
   // The services each agent's code really calls (see lib/agents/wiring.ts for its files).
   const extra: Record<string, ConnectorType[]> = {
-    "ai-content-agent": ["openai", "fal"], "content-studio-video-ai": ["openai", "gemini"], "ai-ads-create-ad": ["facebook", "google"], "ai-ads-promote": [],
-    "social-viral-strategist": ["anthropic", "search"], "website-builder-agent": ["anthropic"], "viral-reel-agent": ["anthropic"], "ai-audit-agent": ["llm", "maps", "seo"], "business-profile-inference": ["maps", "search"],
+    "ai-content-agent": ["openai", "gemini", "elevenlabs", "kie", "fal"], "content-studio-video-ai": ["openai", "gemini"], "ai-ads-create-ad": ["facebook", "google"], "ai-ads-promote": [],
+    "social-viral-strategist": ["anthropic", "search"], "website-builder-agent": ["anthropic"], "viral-reel-agent": ["anthropic"], "ai-video-director": ["kie"], "ai-audit-agent": ["llm", "maps", "seo"], "business-profile-inference": ["maps", "search"],
   };
   if (slug === "outreach-search-lmstudio") return ["lmstudio"]; // a local model: it does not call Claude
   return ["anthropic", ...(extra[slug] ?? [])];
@@ -201,6 +215,38 @@ function load(): ConfigDb {
   if (!db.flags.connectors7) {
     if (!db.connectors.some((c) => c.type === "serpent")) db.connectors.push({ ...DEFAULT_CONNECTORS.find((c) => c.type === "serpent")!, id: newId("con"), createdAt: now });
     db.flags.connectors7 = true;
+    changed = true;
+  }
+  // claude-sonnet-4-5 was retired by Anthropic on 2026-11-30: every call to it answers 404. Move the agent versions that still name it to the current model, once.
+  if (!db.flags.retiredSonnet45) {
+    for (const v of db.versions) if (v.model === "claude-sonnet-4-5") v.model = "claude-sonnet-5-5";
+    db.flags.retiredSonnet45 = true;
+    changed = true;
+  }
+  // Gemini (picture generation for Client Portals) linked to the AI content agent, once. An admin who later removes the link keeps it removed.
+  if (!db.flags.geminiImages) {
+    const g = db.connectors.find((c) => c.type === "gemini");
+    const links = db.agentConnectors["ai-content-agent"];
+    if (g && links && !links.some((l) => l.connectorId === g.id)) links.push({ connectorId: g.id, access: "write", scope: "" });
+    db.flags.geminiImages = true;
+    changed = true;
+  }
+  // ElevenLabs (images and video for Client Portals): add the connector to a library that already exists and link it to the AI content agent, once.
+  if (!db.flags.elevenlabsMedia) {
+    if (!db.connectors.some((c) => c.type === "elevenlabs")) db.connectors.push({ ...DEFAULT_CONNECTORS.find((c) => c.type === "elevenlabs")!, id: newId("con"), createdAt: now });
+    const el = db.connectors.find((c) => c.type === "elevenlabs");
+    const links = db.agentConnectors["ai-content-agent"];
+    if (el && links && !links.some((l) => l.connectorId === el.id)) links.push({ connectorId: el.id, access: "write", scope: "" });
+    db.flags.elevenlabsMedia = true;
+    changed = true;
+  }
+  // Kie AI (images and video): add the connector to a library that already exists and link it to the AI content agent, once.
+  if (!db.flags.kieMedia) {
+    if (!db.connectors.some((c) => c.type === "kie")) db.connectors.push({ ...DEFAULT_CONNECTORS.find((c) => c.type === "kie")!, id: newId("con"), createdAt: now });
+    const kc = db.connectors.find((c) => c.type === "kie");
+    const links = db.agentConnectors["ai-content-agent"];
+    if (kc && links && !links.some((l) => l.connectorId === kc.id)) links.push({ connectorId: kc.id, access: "write", scope: "" });
+    db.flags.kieMedia = true;
     changed = true;
   }
   // Starting SKILL.md and MEMORY.md for every agent (lib/agents/seed-files.ts). Added once per file, never over an admin's edit.
@@ -573,6 +619,133 @@ export function copyFiles(fromSlug: string, toSlug: string, kinds: FileKind[], a
   return { ok: true, copied };
 }
 
+// ─── The rules of each agent (security, confidentiality, permissions, task integrity, communication, approvals) ───
+
+/** This agent's rules: the ones the admin saved, else the default written from the agent's own role and actions. */
+export function getPolicy(slug: string): AgentPolicy {
+  const db = load();
+  const saved = db.policies?.[slug];
+  if (saved) return saved;
+  const agent = db.agents.find((x) => x.slug === slug);
+  return agent ? defaultPolicyFor({ name: agent.name, summary: agent.summary, cls: agent.cls, actions: agent.actions }) : defaultPolicy();
+}
+
+/** Save one agent's edited rules (admin only). Each save is a new version and is written to the audit log. */
+export function setPolicy(slug: string, raw: unknown, actor: Actor, now = Date.now()): Result<{ policy: AgentPolicy }> {
+  const db = load();
+  if (!db.agents.some((x) => x.slug === slug)) return fail("That agent doesn't exist.", 404);
+  const cur = getPolicy(slug);
+  const next = sanitizePolicy(raw, cur);
+  if (next.enabled && !next.sections.some((x) => x.rules.length)) return fail("Add at least one rule, or switch the rules off.");
+  const policy = { ...next, version: cur.version + 1, updatedAt: now, updatedBy: actor.email };
+  db.policies = { ...(db.policies ?? {}), [slug]: policy };
+  save(db);
+  audit(actor, "rules", slug, next.enabled ? `Updated the rules (version ${policy.version})` : "Switched off the rules", { version: policy.version, enabled: next.enabled });
+  return { ok: true, policy };
+}
+
+/** Back to the default written from the agent's role and actions. */
+export function resetPolicy(slug: string, actor: Actor, now = Date.now()): Result<{ policy: AgentPolicy }> {
+  const db = load();
+  const agent = db.agents.find((x) => x.slug === slug);
+  if (!agent) return fail("That agent doesn't exist.", 404);
+  const cur = getPolicy(slug);
+  const policy = { ...defaultPolicyFor({ name: agent.name, summary: agent.summary, cls: agent.cls, actions: agent.actions }), version: cur.version + 1, updatedAt: now, updatedBy: actor.email };
+  db.policies = { ...(db.policies ?? {}), [slug]: policy };
+  save(db);
+  audit(actor, "rules", slug, `Restored the default rules (version ${policy.version})`, { version: policy.version });
+  return { ok: true, policy };
+}
+
+// ─── Global rules: the Company-wide rulebook for every agent ───
+
+/** The Company-wide rules: the ones the admin saved, else the default. */
+export const getGlobalPolicy = (): AgentPolicy => load().globalPolicy ?? defaultPolicy();
+
+/** Save the Company-wide rules (admin only). Each save is a new version and is written to the audit log. */
+export function setGlobalPolicy(raw: unknown, actor: Actor, now = Date.now()): Result<{ policy: AgentPolicy }> {
+  const db = load();
+  const cur = getGlobalPolicy();
+  const next = sanitizePolicy(raw, cur);
+  if (next.enabled && !next.sections.some((x) => x.rules.length)) return fail("Add at least one rule, or switch the global rules off.");
+  const policy = { ...next, version: cur.version + 1, updatedAt: now, updatedBy: actor.email };
+  db.globalPolicy = policy;
+  save(db);
+  audit(actor, "global-rules", "*", next.enabled ? `Updated the global rules (version ${policy.version})` : "Switched off the global rules", { version: policy.version, enabled: next.enabled });
+  return { ok: true, policy };
+}
+
+/** Back to the default global rules. */
+export function resetGlobalPolicy(actor: Actor, now = Date.now()): Result<{ policy: AgentPolicy }> {
+  const db = load();
+  const cur = getGlobalPolicy();
+  const policy = { ...defaultPolicy(), version: cur.version + 1, updatedAt: now, updatedBy: actor.email };
+  db.globalPolicy = policy;
+  save(db);
+  audit(actor, "global-rules", "*", `Restored the default global rules (version ${policy.version})`, { version: policy.version });
+  return { ok: true, policy };
+}
+
+// ─── The responsibilities and SOPs of each agent ───
+
+const dutyFacts = (a: Agent) => ({ name: a.name, summary: a.summary, actions: a.actions });
+
+/** This agent's duties: the ones the admin saved, else the seed written for it. */
+export function getDuties(slug: string): AgentDuties {
+  const db = load();
+  const saved = db.duties?.[slug];
+  if (saved) return saved;
+  const agent = db.agents.find((x) => x.slug === slug);
+  return agent ? defaultDutiesFor(dutyFacts(agent), slug) : { ...defaultDutiesFor({ name: slug, summary: "", actions: [] }), enabled: false };
+}
+
+/** Save one agent's edited duties and SOPs (admin only). Each save is a new version and is audited. */
+export function setDuties(slug: string, raw: unknown, actor: Actor, now = Date.now()): Result<{ duties: AgentDuties }> {
+  const db = load();
+  if (!db.agents.some((x) => x.slug === slug)) return fail("That agent doesn't exist.", 404);
+  const cur = getDuties(slug);
+  const next = sanitizeDuties(raw, cur);
+  if (next.enabled && !next.responsibilities.length && !next.sops.length) return fail("Add at least one responsibility or SOP, or switch them off.");
+  const duties = { ...next, version: cur.version + 1, updatedAt: now, updatedBy: actor.email };
+  db.duties = { ...(db.duties ?? {}), [slug]: duties };
+  save(db);
+  audit(actor, "duties", slug, next.enabled ? `Updated responsibilities and SOPs (version ${duties.version})` : "Switched off responsibilities and SOPs", { version: duties.version, enabled: next.enabled });
+  return { ok: true, duties };
+}
+
+/** Back to the seed written for this agent. */
+export function resetDuties(slug: string, actor: Actor, now = Date.now()): Result<{ duties: AgentDuties }> {
+  const db = load();
+  const agent = db.agents.find((x) => x.slug === slug);
+  if (!agent) return fail("That agent doesn't exist.", 404);
+  const cur = getDuties(slug);
+  const duties = { ...defaultDutiesFor(dutyFacts(agent), slug), version: cur.version + 1, updatedAt: now, updatedBy: actor.email };
+  db.duties = { ...(db.duties ?? {}), [slug]: duties };
+  save(db);
+  audit(actor, "duties", slug, `Restored the default responsibilities and SOPs (version ${duties.version})`, { version: duties.version });
+  return { ok: true, duties };
+}
+
+// ─── The Output option of each agent ───
+
+/** This agent's Output option: what the admin saved, else the default (off). */
+export function getOutputSpec(slug: string): AgentOutputSpec {
+  return load().outputs?.[slug] ?? defaultOutputSpec(slug);
+}
+
+/** Save one agent's Output option (admin only). Audited. */
+export function setOutputSpec(slug: string, raw: unknown, actor: Actor, now = Date.now()): Result<{ output: AgentOutputSpec }> {
+  const db = load();
+  if (!db.agents.some((x) => x.slug === slug)) return fail("That agent doesn't exist.", 404);
+  const cur = getOutputSpec(slug);
+  const next = sanitizeOutputSpec(raw, cur);
+  const output = { ...next, version: cur.version + 1, updatedAt: now, updatedBy: actor.email };
+  db.outputs = { ...(db.outputs ?? {}), [slug]: output };
+  save(db);
+  audit(actor, "output", slug, output.enabled ? `Output on: every run is saved as ${output.format} (version ${output.version})` : `Output off (version ${output.version})`, { version: output.version, enabled: output.enabled, format: output.format });
+  return { ok: true, output };
+}
+
 // ─── Guardrails, tiers, connectors, memory ────────────────────────────────────────────────────────────────────────
 
 export const getGuardrails = (slug: string): Guardrails => ({ ...EMPTY_GUARDRAILS, ...(load().guardrails[slug] ?? {}) });
@@ -620,7 +793,7 @@ export function setTiers(slug: string, tiers: unknown, actor: Actor): Result {
 
 export const listConnectors = (): Connector[] => load().connectors;
 
-export function saveConnector(input: { id?: unknown; type: unknown; name: unknown; secretRef: unknown; notes?: unknown; baseUrl?: unknown; model?: unknown; keyEnc?: string; keyLast4?: string; clearKey?: boolean }, actor: Actor): Result<{ connector: Connector }> {
+export function saveConnector(input: { id?: unknown; type: unknown; name: unknown; secretRef: unknown; notes?: unknown; baseUrl?: unknown; model?: unknown; videoModel?: unknown; target?: unknown; authHeader?: unknown; tools?: unknown; config?: unknown; keyEnc?: string; keyLast4?: string; clearKey?: boolean }, actor: Actor): Result<{ connector: Connector }> {
   const type = input.type as ConnectorType;
   if (!CONNECTOR_TYPES.includes(type)) return fail("Unknown connector type.");
   const name = clip(input.name, 80);
@@ -643,11 +816,50 @@ export function saveConnector(input: { id?: unknown; type: unknown; name: unknow
   }
   c.baseUrl = baseUrl || undefined;
   c.model = clip(input.model, 120) || undefined;
+  const videoModel = clip(input.videoModel, 80);
+  if (videoModel && !/^[a-z0-9][a-z0-9._\-/]{1,79}$/i.test(videoModel)) return fail("A Kie AI model name looks like flux-2/pro-text-to-image: letters, numbers, dots, dashes and slashes.");
+  if (input.videoModel !== undefined) c.videoModel = videoModel || undefined;
+  if (type === "kie" && c.model && !/^[a-z0-9][a-z0-9._\-/]{1,79}$/i.test(c.model)) return fail("A Kie AI model name looks like flux-2/pro-text-to-image: letters, numbers, dots, dashes and slashes.");
+  if (input.target !== undefined) c.target = clip(input.target, 80) || undefined;
+  if (input.authHeader !== undefined) {
+    const h = clip(input.authHeader, 60);
+    if (h && !/^[A-Za-z][A-Za-z0-9-]*$/.test(h)) return fail("The key header is a name like Authorization or X-Api-Key.");
+    c.authHeader = h || undefined;
+  }
+  if (input.tools !== undefined) c.tools = sanitizeTools(input.tools);
+  if (input.config !== undefined) c.config = sanitizeToolConfig(type, input.config);
   if (input.keyEnc) { c.enc = input.keyEnc; c.last4 = input.keyLast4 ?? ""; }
   else if (input.clearKey) { delete c.enc; delete c.last4; }
   save(db);
   audit(actor, "connector-save", "*", `${name} (${type})${input.keyEnc ? ", API key saved" : input.clearKey ? ", API key removed" : ""}`, { secretRef });
   return { ok: true, connector: c };
+}
+
+/** The functions of a tool, cleaned: a safe name, a short description, a small JSON schema. */
+export function sanitizeTools(raw: unknown): ToolSpec[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ToolSpec[] = [];
+  for (const x of raw.slice(0, 60)) {
+    const o = (x && typeof x === "object" ? x : {}) as { name?: unknown; description?: unknown; inputSchema?: unknown; readOnly?: unknown };
+    const name = String(o.name ?? "").trim().replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 48);
+    if (!name || out.some((t) => t.name === name)) continue;
+    let schema: Record<string, unknown> = { type: "object", properties: {} };
+    try {
+      if (o.inputSchema && typeof o.inputSchema === "object" && !Array.isArray(o.inputSchema) && JSON.stringify(o.inputSchema).length <= 8000) schema = o.inputSchema as Record<string, unknown>;
+    } catch { /* keep the empty schema */ }
+    out.push({ name, description: clip(o.description, 500), inputSchema: schema, readOnly: o.readOnly === true });
+  }
+  return out;
+}
+
+export function setConnectorTools(id: string, tools: unknown, actor: Actor): Result<{ tools: ToolSpec[] }> {
+  const db = load();
+  const c = db.connectors.find((x) => x.id === id);
+  if (!c) return fail("That connector doesn't exist.", 404);
+  c.tools = sanitizeTools(tools);
+  save(db);
+  audit(actor, "connector-tools", "*", `${c.name}: ${c.tools.length} function(s) found`);
+  return { ok: true, tools: c.tools };
 }
 
 export function deleteConnector(id: string, actor: Actor): Result {
@@ -661,14 +873,14 @@ export function deleteConnector(id: string, actor: Actor): Result {
   return { ok: true };
 }
 
-export const getProvider = (slug: string): "claude" | "lmstudio" | null => load().providers?.[slug] ?? null;
+export const getProvider = (slug: string): "claude" | "openai" | "lmstudio" | null => load().providers?.[slug] ?? null;
 
-export function setProvider(slug: string, provider: "claude" | "lmstudio", actor: Actor): Result {
+export function setProvider(slug: string, provider: "claude" | "openai" | "lmstudio", actor: Actor): Result {
   const db = load();
   if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
   db.providers = { ...(db.providers ?? {}), [slug]: provider };
   save(db);
-  audit(actor, "provider-set", slug, `Model provider: ${provider === "lmstudio" ? "LM Studio" : "Claude (Anthropic)"}`);
+  audit(actor, "provider-set", slug, `Model provider: ${provider === "lmstudio" ? "LM Studio" : provider === "openai" ? "OpenAI" : "Claude (Anthropic)"}`);
   return { ok: true };
 }
 
@@ -858,12 +1070,36 @@ export function setAgentConnectors(slug: string, list: unknown, actor: Actor): R
   const next: AgentConnector[] = [];
   for (const x of list.slice(0, 30)) {
     const o = (x && typeof x === "object" ? x : {}) as { connectorId?: unknown; access?: unknown; scope?: unknown };
-    if (typeof o.connectorId !== "string" || !db.connectors.some((c) => c.id === o.connectorId) || next.some((n) => n.connectorId === o.connectorId)) continue;
+    const conn = db.connectors.find((c) => c.id === o.connectorId);
+    // Tools are managed on their own (setAgentTools); saving the other connectors never touches them.
+    if (typeof o.connectorId !== "string" || !conn || (TOOL_TYPES as readonly string[]).includes(conn.type) || next.some((n) => n.connectorId === o.connectorId)) continue;
     next.push({ connectorId: o.connectorId, access: o.access === "write" ? "write" : "read", scope: clip(o.scope, 200) });
   }
-  db.agentConnectors[slug] = next;
+  const keptTools = (db.agentConnectors[slug] ?? []).filter((g) => (TOOL_TYPES as readonly string[]).includes(db.connectors.find((c) => c.id === g.connectorId)?.type ?? ""));
+  db.agentConnectors[slug] = [...next, ...keptTools];
   save(db);
   audit(actor, "connectors", slug, `Connectors: ${next.length}`, { connectors: next.map((n) => `${n.connectorId}:${n.access}`) });
+  return { ok: true };
+}
+
+/** Replaces this agent's TOOL grants (internal agents, MCP servers, external apps, plugins). Its other connectors are left alone. */
+export function setAgentTools(slug: string, list: unknown, actor: Actor): Result {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  if (!Array.isArray(list)) return fail("Send the tool list.");
+  const isTool = (id: string) => (TOOL_TYPES as readonly string[]).includes(db.connectors.find((c) => c.id === id)?.type ?? "");
+  const next: AgentConnector[] = [];
+  for (const x of list.slice(0, 30)) {
+    const o = (x && typeof x === "object" ? x : {}) as { connectorId?: unknown; access?: unknown; scope?: unknown; approval?: unknown; functions?: unknown };
+    if (typeof o.connectorId !== "string" || !isTool(o.connectorId) || next.some((n) => n.connectorId === o.connectorId)) continue;
+    const access = o.access === "write" ? "write" : "read";
+    const fns = Array.isArray(o.functions) ? o.functions.map((f) => String(f).slice(0, 64)).filter(Boolean).slice(0, 60) : [];
+    next.push({ connectorId: o.connectorId, access, scope: clip(o.scope, 200), approval: o.approval === "auto" || o.approval === "human" ? o.approval : access === "write" ? "human" : "auto", ...(fns.length ? { functions: fns } : {}) });
+  }
+  const others = (db.agentConnectors[slug] ?? []).filter((g) => !isTool(g.connectorId));
+  db.agentConnectors[slug] = [...others, ...next];
+  save(db);
+  audit(actor, "tools", slug, `Tools: ${next.length}`, { tools: next.map((n) => `${n.connectorId}:${n.access}:${n.approval}`) });
   return { ok: true };
 }
 

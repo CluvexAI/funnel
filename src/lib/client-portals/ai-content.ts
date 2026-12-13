@@ -12,6 +12,10 @@
 
 import { randomUUID } from "node:crypto";
 import { connectorAllowed } from "@/lib/agents/runtime";
+import { agentKey } from "@/lib/agents/keys";
+import { geminiImage } from "@/lib/ai-images/gemini";
+import { elevenImage, elevenVideo } from "@/lib/ai-images/elevenlabs";
+import { kieImage, kieVideo } from "@/lib/ai-images/kie";
 import { openAgentCall } from "@/lib/agents/use";
 import { modelFetch, runTags } from "@/lib/agents/provider";
 import { agentApiKey, agentCanCall } from "@/lib/agents/keys";
@@ -45,7 +49,7 @@ export interface ContentCopyDraft extends StoreContentDraft {
 // ── Provider endpoints (server-side only) ────────────────────────────────────
 
 const CLAUDE_API_URL = "https://api.anthropic.com/v1/messages";
-const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-4-5";
+const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
 const OPENAI_IMAGES_URL = "https://api.openai.com/v1/images/generations";
 /**
  * ByteDance Seedance 1.0 Pro Fast text-to-video on fal.ai — the v1 family's
@@ -676,7 +680,36 @@ export async function generateStoreImage(opts: {
   scene?: string;
   /** Store hero banner colours — switches the cover to the cinematic, palette-matched prompt. */
   palette?: CoverPalette;
-}): Promise<{ url: string; engine: "openai" | "art" }> {
+}): Promise<{ url: string; engine: "kie" | "elevenlabs" | "gemini" | "openai" | "art" }> {
+  // Kie AI first (a key on its connector, else KIE_API_KEY), then ElevenLabs (the key on its connector, else ELEVENLABS_API_KEY), then Gemini, then OpenAI, then the in-app art. Each step is skipped, never fatal.
+  const kc = agentKey("kie", "KIE_API_KEY");
+  const kie = kc.key;
+  if (kie && connectorAllowed("ai-content-agent", "kie")) {
+    const img = await kieImage({ prompt: buildImagePrompt(opts), key: kie, model: kc.model, aspect: opts.kind === "cover" ? "16:9" : "1:1" });
+    if (img) {
+      const ext = /jpe?g/.test(img.mime) ? "jpg" : /webp/.test(img.mime) ? "webp" : "png";
+      const name = `${Date.now()}-${randomUUID().replace(/-/g, "").slice(0, 12)}.${ext}`;
+      try { await saveUploadBytes(name, img.bytes, img.mime); return { url: `/api/uploads/${name}`, engine: "kie" }; } catch { /* the disk failed: try the next engine */ }
+    }
+  }
+  const eleven = agentKey("elevenlabs", "ELEVENLABS_API_KEY").key;
+  if (eleven && connectorAllowed("ai-content-agent", "elevenlabs")) {
+    const img = await elevenImage({ prompt: buildImagePrompt(opts), key: eleven, aspect: opts.kind === "cover" ? "16:9" : "1:1" });
+    if (img) {
+      const ext = /jpe?g/.test(img.mime) ? "jpg" : /webp/.test(img.mime) ? "webp" : "png";
+      const name = `${Date.now()}-${randomUUID().replace(/-/g, "").slice(0, 12)}.${ext}`;
+      try { await saveUploadBytes(name, img.bytes, img.mime); return { url: `/api/uploads/${name}`, engine: "elevenlabs" }; } catch { /* the disk failed: try the next engine */ }
+    }
+  }
+  const gem = agentKey("gemini", "GEMINI_API_KEY").key;
+  if (gem && connectorAllowed("ai-content-agent", "gemini")) {
+    const img = await geminiImage({ prompt: buildImagePrompt(opts), key: gem, aspect: opts.kind === "cover" ? "16:9" : "1:1" });
+    if (img) {
+      const ext = img.mime === "image/jpeg" ? "jpg" : img.mime === "image/webp" ? "webp" : "png";
+      const name = `${Date.now()}-${randomUUID().replace(/-/g, "").slice(0, 12)}.${ext}`;
+      try { await saveUploadBytes(name, img.bytes, img.mime); return { url: `/api/uploads/${name}`, engine: "gemini" }; } catch { /* the disk failed: try the next engine */ }
+    }
+  }
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   // An administrator can switch a service off for this agent (Admin > AI agents > Connectors); the in-app art is used instead.
   if (apiKey && connectorAllowed("ai-content-agent", "openai")) {
@@ -710,6 +743,24 @@ export async function generateBrandVideo(opts: {
   niche: string;
   prompt: string;
 }): Promise<{ url: string } | null> {
+  // Kie AI first: a 5-second 720p clip. Then ElevenLabs (Veo): a silent 6-second 720p clip. Then fal.ai (Seedance) as before.
+  const kc = agentKey("kie", "KIE_API_KEY");
+  const kie = kc.key;
+  if (kie && connectorAllowed("ai-content-agent", "kie")) {
+    const clip = await kieVideo({ prompt: buildVideoPrompt(opts), key: kie, model: kc.videoModel, aspect: "16:9", seconds: 5 });
+    if (clip) {
+      const name = `${Date.now()}-${randomUUID().replace(/-/g, "").slice(0, 12)}.mp4`;
+      try { await saveUploadBytes(name, clip.bytes, "video/mp4"); return { url: `/api/uploads/${name}` }; } catch { /* fall through to ElevenLabs */ }
+    }
+  }
+  const eleven = agentKey("elevenlabs", "ELEVENLABS_API_KEY").key;
+  if (eleven && connectorAllowed("ai-content-agent", "elevenlabs")) {
+    const clip = await elevenVideo({ prompt: buildVideoPrompt(opts), key: eleven, aspect: "16:9", seconds: 6 });
+    if (clip) {
+      const name = `${Date.now()}-${randomUUID().replace(/-/g, "").slice(0, 12)}.mp4`;
+      try { await saveUploadBytes(name, clip.bytes, "video/mp4"); return { url: `/api/uploads/${name}` }; } catch { /* fall through to fal.ai */ }
+    }
+  }
   const apiKey = process.env.FAL_KEY?.trim();
   if (!apiKey || !connectorAllowed("ai-content-agent", "fal")) return null;
 

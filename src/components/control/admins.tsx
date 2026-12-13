@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { DataTable, PageHead, StatusBadge, api, td, tdStrong, useApi } from "@/components/control/ui";
 import { toast } from "@/components/pipeline/ui";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 interface User { id: string; kind: "admin" | "reseller" | "client"; email: string; name: string; status: "active" | "disabled"; totpEnabled: boolean; mustChangePassword: boolean }
 
@@ -29,7 +30,7 @@ export function AdminsScreen() {
   };
 
   const act = async (u: User, action: string, okText: string) => {
-    if (action === "disable" && !window.confirm(`Disable ${u.email}? They are signed out everywhere and can't sign in until enabled again.`)) return;
+    if (action === "disable" && !(await confirmDialog(`Disable ${u.email}? They are signed out everywhere and can't sign in until enabled again.`))) return;
     setBusy(`${u.id}:${action}`);
     const r = await api(`/api/admin/users/${u.id}`, { action });
     setBusy("");

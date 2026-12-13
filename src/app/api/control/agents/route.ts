@@ -14,7 +14,7 @@ import { done, failure, readJson, str } from "@/lib/auth/http";
 import { adminRoute } from "@/lib/admin/route";
 import { connectorView, registrySummary } from "@/lib/agents/admin";
 import { saveConnectorWithKey } from "@/lib/agents/keys";
-import { createAgent, deleteConnector, setAgentStatus, setMasterPause, updateSettings } from "@/lib/agents/store";
+import { createAgent, deleteConnector, resetGlobalPolicy, setAgentStatus, setGlobalPolicy, setMasterPause, updateSettings } from "@/lib/agents/store";
 
 export const GET = adminRoute(async () => {
   await connection();
@@ -44,13 +44,15 @@ export const POST = adminRoute(async (request: NextRequest, actor) => {
       return out.ok ? done({}) : refuse(out);
     }
     case "save-connector": {
-      const out = saveConnectorWithKey({ id: b.id, type: b.type, name: b.name, secretRef: b.secretRef, notes: b.notes, baseUrl: b.baseUrl, model: b.model, apiKey: b.apiKey, clearKey: b.clearKey }, actor);
+      const out = saveConnectorWithKey({ id: b.id, type: b.type, name: b.name, secretRef: b.secretRef, notes: b.notes, baseUrl: b.baseUrl, model: b.model, videoModel: b.videoModel, apiKey: b.apiKey, clearKey: b.clearKey }, actor);
       return out.ok ? done({ connector: connectorView(out.connector) }) : refuse(out);
     }
     case "delete-connector": {
       const out = deleteConnector(str(b.id), actor);
       return out.ok ? done({}) : refuse(out);
     }
+    case "save-global-rules": { const out = setGlobalPolicy(b.policy, actor); return out.ok ? done({ policy: out.policy }) : refuse(out); }
+    case "reset-global-rules": { const out = resetGlobalPolicy(actor); return out.ok ? done({ policy: out.policy }) : refuse(out); }
     case "save-limits": {
       const out = updateSettings({ globalCapUsd: b.globalCapUsd, defaultAgentCapUsd: b.defaultAgentCapUsd, maxScheduleFailures: b.maxScheduleFailures }, actor);
       return out.ok ? done({ settings: out.settings }) : refuse(out);

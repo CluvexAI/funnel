@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "@/components/pipeline/ui";
 import type { PortalCard } from "@/lib/client-portals/types";
 import { CreateStoreFlow } from "./create-store";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 export function OnlineStoreHome() {
   const router = useRouter();
@@ -24,7 +25,7 @@ export function OnlineStoreHome() {
   useEffect(() => { void load(); }, [load]);
 
   const remove = async (s: PortalCard) => {
-    if (!window.confirm(`Delete "${s.businessName}" for good? Its shop link stops working and its products and orders are removed.`)) return;
+    if (!(await confirmDialog(`Delete "${s.businessName}" for good? Its shop link stops working and its products and orders are removed.`))) return;
     const d = (await fetch(`/api/online-store/${s.id}`, { method: "DELETE" }).then((r) => r.json()).catch(() => ({ ok: false, error: "Couldn't reach the server." }))) as { ok?: boolean; error?: string };
     if (!d.ok) return toast(d.error ?? "Couldn't delete the store.", "error");
     toast("Store deleted.", "success");

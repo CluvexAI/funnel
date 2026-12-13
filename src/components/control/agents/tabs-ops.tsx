@@ -2,8 +2,11 @@
 
 import { useState } from "react";
 import { DataTable, fmtTime, td, tdStrong } from "@/components/control/ui";
-import { SCHEDULE_TASKS, SCHEDULE_TASK_LABEL, TEST_TYPES, TEST_TYPE_LABEL, type AgentConnector, type ScheduleTask, type TestType } from "@/lib/agents/types";
+import { isToolType, SCHEDULE_TASKS, SCHEDULE_TASK_LABEL, TEST_TYPES, TEST_TYPE_LABEL, type AgentConnector, type ScheduleTask, type TestType } from "@/lib/agents/types";
 import { Field, Panel, pct, ta, usd, type ProfileApi } from "./shared";
+import { ToolsPanel } from "./tools-panel";
+import { AskPanel } from "./ask-panel";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type P = { p: NonNullable<ProfileApi["profile"]>; a: ProfileApi };
 const lines = (s: string): string[] => s.split("\n").map((x) => x.trim()).filter(Boolean);
@@ -21,9 +24,10 @@ function ApiKeyPanel({ p, a }: P) {
     : k.keyOptional ? "No key is needed unless your LM Studio server asks for one." : `No key: this agent runs on its built-in path until you connect one or the server has ${k.sharedEnv} set.`;
   return (
     <Panel title="Model provider and API key" subtitle="Choose which model this agent calls and connect it to its own API key. The key is encrypted when saved, never shown again (only the last four characters) and never written to the run log. Without one the agent uses the key saved in the Shared connector library, then the server's.">
-      <Field label="Model provider" hint="Claude (Anthropic) or a model served by LM Studio. LM Studio's address and model are set on its connector in the Shared connector library (Agents page).">
+      <Field label="Model provider" hint="Claude (Anthropic), OpenAI, or a model served by LM Studio. Name the model on the Role tab (a Claude name for Claude, for example gpt-4o for OpenAI). OpenAI and LM Studio agents answer in text: tools (function calling) work with Claude only for now. The address and default model of OpenAI and LM Studio are set on their connectors in the Shared connector library (Agents page).">
         <select className="input" style={{ maxWidth: 320 }} value={k.provider} onChange={(e) => void a.act({ action: "set-provider", provider: e.target.value }, "Model provider changed.")}>
           <option value="claude">Anthropic (Claude)</option>
+          <option value="openai">OpenAI</option>
           <option value="lmstudio">LM Studio</option>
         </select>
       </Field>
@@ -36,16 +40,18 @@ function ApiKeyPanel({ p, a }: P) {
       </Field>
       <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
         <button className="btn-primary" disabled={!key.trim()} onClick={() => void a.act({ action: "save-key", apiKey: key }, "API key saved.").then(() => setKey(""))}>{k.source === "agent" ? "Replace key" : "Connect with this key"}</button>
-        {k.source === "agent" ? <button className="btn-secondary" style={{ color: "var(--red-400)" }} onClick={() => { if (window.confirm("Remove this agent's own key? It will use the library or shared key.")) void a.act({ action: "clear-key" }, "API key removed."); }}>Remove key</button> : null}
+        {k.source === "agent" ? <button className="btn-secondary" style={{ color: "var(--red-400)" }} onClick={async () => { if ((await confirmDialog("Remove this agent's own key? It will use the library or shared key."))) void a.act({ action: "clear-key" }, "API key removed."); }}>Remove key</button> : null}
       </div>
     </Panel>
   );
 }
 
 export function ConnectorsTab({ p, a }: P) {
-  const [rows, setRows] = useState<AgentConnector[]>(p.agentConnectors);
+  // Tools (internal agents, MCP servers, apps, plugins) have their own panel below; this table is for the services the agent's code uses.
+  const isTool = (id: string) => isToolType(p.connectorLibrary.find((c) => c.id === id)?.type ?? "");
+  const [rows, setRows] = useState<AgentConnector[]>(p.agentConnectors.filter((r) => !isTool(r.connectorId)));
   const used = new Set(rows.map((r) => r.connectorId));
-  const free = p.connectorLibrary.filter((c) => !used.has(c.id));
+  const free = p.connectorLibrary.filter((c) => !used.has(c.id) && !isToolType(c.type));
   const add = (id: string) => id && setRows([...rows, { connectorId: id, access: "read", scope: "" }]);
   return (
     <>
@@ -78,6 +84,7 @@ export function ConnectorsTab({ p, a }: P) {
         <button className="btn-primary" onClick={() => void a.act({ action: "save-connectors", connectors: rows }, "Connectors saved.")}>Save connectors</button>
       </div>
     </Panel>
+    <ToolsPanel p={p} a={a} />
     </>
   );
 }
@@ -152,12 +159,13 @@ export function TestingTab({ p, a }: P) {
   const last = p.testRuns[0];
   return (
     <>
+      <AskPanel p={p} a={a} />
       <Panel
         title="Test suite"
         subtitle="Four kinds of case: refusal, context-heavy, out of scope and golden output. Run them on the draft before you publish. A draft scoring under the pass mark cannot be published."
         action={<div style={{ display: "flex", gap: "0.4rem" }}>
-          <button className="btn-primary" disabled={busy || !p.tests.length} onClick={() => void run("draft")}>{busy ? "Running…" : p.draft ? "Run on draft" : "Run on live"}</button>
-          {p.draft ? <button className="btn-secondary" disabled={busy || !p.tests.length} onClick={() => void run("live")}>Run on live</button> : null}
+          <button className="btn-primary" disabled={busy} onClick={() => void run("draft")}>{busy ? "Running…" : p.draft ? "Run on draft" : "Run on live"}</button>
+          {p.draft ? <button className="btn-secondary" disabled={busy} onClick={() => void run("live")}>Run on live</button> : null}
         </div>}
       >
         <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", marginBottom: "1rem", flexWrap: "wrap", fontSize: "0.8rem" }}>
@@ -165,7 +173,7 @@ export function TestingTab({ p, a }: P) {
           <input className="input" style={{ width: 80 }} inputMode="numeric" value={threshold} onChange={(e) => setThreshold(e.target.value.replace(/\D/g, ""))} /> %
           <button className="btn-secondary" style={{ fontSize: "0.74rem" }} onClick={() => void a.act({ action: "settings", passThreshold: Number(threshold) }, "Pass mark saved.")}>Save</button>
         </div>
-        <DataTable head={["Case", "Type", "Checks", ""]} empty={p.tests.length ? undefined : "No test cases yet."}>
+        <DataTable head={["Case", "Type", "Checks", ""]} empty={p.tests.length ? undefined : "No saved test cases yet. Run uses four starter cases (refusal, out of scope, context-heavy, golden). Add your own below and they replace the starter cases and gate publishing."}>
           {p.tests.map((t) => (
             <tr key={t.id}>
               <td style={tdStrong}>{t.name}<div style={{ fontSize: "0.68rem", fontWeight: 400, color: "var(--text-muted)" }}>{t.input.slice(0, 90)}</div></td>
@@ -198,7 +206,7 @@ export function TestingTab({ p, a }: P) {
       </Panel>
 
       {last ? (
-        <Panel title={`Latest run · ${last.passed}/${last.total} passed`} subtitle={`${fmtTime(last.at)} · ${last.versionN ? `v${last.versionN}` : "no version"} · ${last.mode === "model" ? "ran the model" : last.mode === "fallback" ? "no API key, so only the built-in path was checked" : "nothing could run"} · ${usd(last.costUsd)}`}>
+        <Panel title={`Latest run · ${last.passed}/${last.total} passed`} subtitle={`${fmtTime(last.at)} · ${last.versionN ? `v${last.versionN}` : "no version"} · ${last.mode === "model" ? "ran the model" : last.mode === "fallback" ? "no API key, so only the built-in path was checked" : last.mode === "prompt" ? "no model reachable, so the prompt was checked" : "nothing could run"} · ${usd(last.costUsd)}`}>
           {last.results.map((r) => (
             <div key={r.caseId} style={{ padding: "0.5rem 0", borderBottom: "1px solid var(--border)", fontSize: "0.8rem" }}>
               <span className={`badge ${r.pass ? "badge-success" : "badge-danger"}`}>{r.pass ? "pass" : "fail"}</span> <b>{r.name}</b> <span style={{ color: "var(--text-muted)" }}>{r.note}</span>

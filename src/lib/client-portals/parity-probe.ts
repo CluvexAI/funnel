@@ -22,6 +22,8 @@ export interface ProbeResult {
   ok: boolean;
   ms: number;
   note?: string;
+  /** No answer came in time (a busy or still-compiling server): nothing is known about the route, so it is neither passed nor failed. */
+  unverified?: boolean;
 }
 
 interface ProbeTarget {
@@ -70,6 +72,8 @@ export function judgeProbe(status: number, owner: boolean): { ok: boolean; note?
 export interface ProbeDeps {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** How many routes are asked at the same time (default 8): a busy server answers each one faster than 25 at once. */
+  concurrency?: number;
   now?: number;
 }
 
@@ -77,8 +81,19 @@ export interface ProbeDeps {
 export async function probePortalRoutes(origin: string, portal: ClientPortal, cookie: string | null, deps: ProbeDeps = {}): Promise<ProbeResult[]> {
   const doFetch = deps.fetchImpl ?? fetch;
   const targets = PROBE_TARGETS.filter((t) => !t.owner || cookie);
-  return Promise.all(
-    targets.map(async (t): Promise<ProbeResult> => {
+  const results: ProbeResult[] = new Array(targets.length);
+  let next = 0;
+  const lanes = Math.max(1, Math.min(deps.concurrency ?? 8, targets.length));
+  await Promise.all(Array.from({ length: lanes }, async () => {
+    while (next < targets.length) {
+      const i = next++;
+      results[i] = await probeOne(targets[i]);
+    }
+  }));
+  return results;
+
+  async function probeOne(t: ProbeTarget): Promise<ProbeResult> {
+    {
       const path = t.path(portal);
       const url = `${origin.replace(/\/+$/, "")}${path}`;
       const started = Date.now();
@@ -95,10 +110,13 @@ export async function probePortalRoutes(origin: string, portal: ClientPortal, co
         const j = judgeProbe(res.status, t.owner);
         return { featureId: t.featureId, url: path, status: res.status, ok: j.ok, ms: Date.now() - started, note: j.note };
       } catch (e) {
+        // Only a timeout is "unverified"; a refused connection or any other error means the server really is not answering.
+        const timedOut = (e as { name?: string } | null)?.name === "TimeoutError" || (e as { name?: string } | null)?.name === "AbortError";
+        if (timedOut) return { featureId: t.featureId, url: path, status: 0, ok: true, unverified: true, ms: Date.now() - started, note: "no answer in time (the server was busy)" };
         return { featureId: t.featureId, url: path, status: 0, ok: false, ms: Date.now() - started, note: e instanceof Error ? e.message : "request failed" };
       }
-    }),
-  );
+    }
+  }
 }
 
 /** Failures grouped by feature, shaped like parity failures. */

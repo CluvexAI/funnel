@@ -1,6 +1,6 @@
 // AI Video Creation: the rules for forwarding /ai-video/studio requests to the studio, and for starting it. No network, nothing started.
 import { describe, expect, it } from "vitest";
-import { adminOnly, answerHeaders, forwardHeaders, isInternal, sameSiteChange, studioTarget } from "../forward";
+import { adminOnly, answerHeaders, forwardHeaders, isInternal, sameSiteChange, studioTarget, startingPage, wantsPage } from "../forward";
 import { lockState } from "../supervisor";
 
 const O = "http://127.0.0.1:3010";
@@ -110,5 +110,18 @@ describe("a reseller's studio pages", () => {
   });
   it("leave a page without a <head> as it is", () => {
     expect(hideProviderLinks("{\"json\":true}")).toBe("{\"json\":true}");
+  });
+});
+
+describe("the page shown while the studio starts", () => {
+  it("is only for a browser opening a page, and never shows the error code", () => {
+    expect(wantsPage("GET", "text/html,application/xhtml+xml,*/*;q=0.8")).toBe(true);
+    expect(wantsPage("GET", "application/json")).toBe(false);
+    expect(wantsPage("GET", "*/*")).toBe(false);
+    expect(wantsPage("POST", "text/html")).toBe(false);
+    const html = startingPage();
+    expect(html).toContain("Getting AI Video Creation ready");
+    expect(html).toContain('http-equiv="refresh"');
+    expect(html).not.toMatch(/ERR_STUDIO|"ok"|<script/i);
   });
 });

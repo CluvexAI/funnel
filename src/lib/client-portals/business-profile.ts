@@ -243,7 +243,7 @@ export async function synthesize(i: ResearchInput, gmb: GmbEvidence | null, site
   if (!agentCanCall(PROFILE_AGENT) || (!gmb && !siteText)) return null;
   const key = agentApiKey(PROFILE_AGENT);
   // Prompt additions, model and limit come from the agent's published config (Admin > AI agents); until one is published, today's values.
-  const call = openAgentCall(PROFILE_AGENT, { model: process.env.CLAUDE_MODEL || "claude-sonnet-4-5", maxTokens: 700 }, { task: i.businessName, action: "infer_profile" });
+  const call = openAgentCall(PROFILE_AGENT, { model: process.env.CLAUDE_MODEL || "claude-sonnet-5-5", maxTokens: 700 }, { task: i.businessName, action: "infer_profile" });
   if (call.stopped) return null;
   const started = Date.now();
   try {
@@ -324,6 +324,22 @@ export async function researchBusiness(i: ResearchInput, deps: ResearchDeps = {}
 }
 
 // ─── Using the profile ──────────────────────────────────────────────────────
+
+export type AnalystVerdictLevel = "go" | "warn" | "needs_owner";
+export interface AnalystVerdict { level: AnalystVerdictLevel; label: string; reasons: string[] }
+
+/** The Business Analyst 360 verdict, from the evidence only: GO, GO with warnings, or NEEDS OWNER INPUT. */
+export function analystVerdict(p: BusinessProfile, chosenCategoryId?: string | null): AnalystVerdict {
+  const real = p.sources.filter((x) => x !== "prompt").length;
+  if (real === 0 || p.confidence < 0.4 || p.offerings.length === 0) {
+    return { level: "needs_owner", label: "Needs owner input", reasons: [real === 0 ? "No Google listing, website or web evidence was found." : "Too little evidence of what the business offers.", "Ask the owner to list the products and services before launch."] };
+  }
+  const reasons: string[] = [];
+  if (p.gmbCategoryId && chosenCategoryId && p.gmbCategoryId !== chosenCategoryId) reasons.push(`Google lists this business as "${p.gmbCategory}", which differs from the chosen category.`);
+  if (real === 1) reasons.push("Only one source backs the findings.");
+  if (p.confidence < 0.7) reasons.push("Evidence is moderate: check the catalogue after launch.");
+  return reasons.length ? { level: "warn", label: "Go, with warnings", reasons } : { level: "go", label: "Go", reasons: ["Google, website and web agree on what the business offers."] };
+}
 
 /** Text appended to the catalogue prompt so the model only stocks what the business really offers. */
 export function groundingText(p: BusinessProfile | null | undefined): string {

@@ -40,6 +40,11 @@ describe("sponsor tree", () => {
     expect(resellerTree(db).map((r) => [r.reseller.name, r.depth])).toEqual([
       ["Main reseller", 0], ["A", 1], ["B", 2], ["C", 3], ["D", 4],
     ]);
+    // Partner view under A: A does NOT see itself, only resellers appointed under A (with B at depth 0)
+    expect(resellerTree(db, a.id).map((r) => [r.reseller.name, r.depth])).toEqual([
+      ["B", 0], ["C", 1], ["D", 2],
+    ]);
+    expect(resellerTree(db, d.id)).toEqual([]);
     expect(downlineOf(db, a.id).map((r) => r.id)).toEqual([b.id, c.id, d.id]);
     // payouts reach only payoutLevels (2) sponsors up
     expect(uplineOf(db, d.id).map((r) => r.id)).toEqual([c.id, b.id]);

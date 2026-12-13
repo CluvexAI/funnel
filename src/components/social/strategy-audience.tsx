@@ -7,6 +7,7 @@ import { PLATFORMS } from "@/lib/social/shared";
 import { LIMITS_AI, type CompanyProfile, type Icp, type ProductDetails } from "@/lib/social-ai/rules";
 import { api } from "./api";
 import { card, input, label, muted } from "./ui";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 export const ERR = { color: "#EF4444", fontSize: "0.84rem", margin: 0 } as const;
 
@@ -204,7 +205,7 @@ export function IcpManager({ brandId, onChange }: { brandId: string; onChange?: 
               {!p.primary ? <button type="button" className="btn-secondary" style={{ padding: "2px 9px", fontSize: "0.74rem" }} disabled={busy} onClick={() => void run(api.icpAction(brandId, p.id, "primary"))}>Make primary</button> : null}
               <button type="button" className="btn-secondary" style={{ padding: "2px 9px", fontSize: "0.74rem" }} disabled={busy} onClick={() => void run(api.icpAction(brandId, p.id, "duplicate"))}>Duplicate</button>
               <button type="button" className="btn-secondary" style={{ padding: "2px 9px", fontSize: "0.74rem" }} disabled={busy} onClick={() => void run(api.icpAction(brandId, p.id, "archive"))}>Archive</button>
-              <button type="button" className="btn-secondary" style={{ padding: "2px 9px", fontSize: "0.74rem" }} disabled={busy} onClick={() => { if (window.confirm(`Delete "${p.name}"?`)) void run(api.deleteIcp(brandId, p.id)); }}>Delete</button>
+              <button type="button" className="btn-secondary" style={{ padding: "2px 9px", fontSize: "0.74rem" }} disabled={busy} onClick={async () => { if ((await confirmDialog(`Delete "${p.name}"?`))) void run(api.deleteIcp(brandId, p.id)); }}>Delete</button>
             </div>
           </article>
         ))}

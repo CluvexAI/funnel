@@ -39,7 +39,11 @@ async function runTask(s: AgentSchedule, now: number): Promise<{ ok: boolean; re
   try {
     if (s.task === "run_tests") {
       const r = await runTestSuite(s.agent, { which: "live", now });
-      return r.ok ? { ok: true, result: `Tests: ${r.run.passed}/${r.run.total} passed (${r.run.mode})` } : { ok: false, result: r.error };
+      if (!r.ok) return { ok: false, result: r.error };
+      // A suite that scores under the agent's pass mark counts as a failed run, so a schedule that keeps failing is switched off and flagged.
+      const mark = getAgent(s.agent)?.passThreshold ?? 80;
+      const pct = r.run.total ? (r.run.passed / r.run.total) * 100 : 0;
+      return { ok: pct >= mark, result: `Tests: ${r.run.passed}/${r.run.total} passed (${r.run.mode})` };
     }
     if (s.task === "learn_from_data") {
       const r = await learnFromData(s.agent, { now });

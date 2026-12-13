@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/auth/use-me";
+import { api as controlApi, askNumber, askReason } from "@/components/control/ui";
 import { MembershipCard } from "@/components/reselling/membership-card";
 import {
   confirmDialog,
@@ -13,6 +14,7 @@ import {
 import {
   addClient,
   addReseller,
+  adoptResellingSnapshot,
   downlineOf,
   effectiveResellerStatus,
   findReseller,
@@ -102,8 +104,11 @@ export default function ResellingPage() {
   const [scope, setScope] = useState("");
   const [rsModal, setRsModal] = useState<null | { editing: Reseller | null }>(null);
   const [rsForm, setRsForm] = useState({ name: "", contact: "", sponsorId: "", keep: "", o1: "", o2: "", status: "active" as ResellerStatus, trialDays: "14", expiresOn: "" });
+  const [rsSaving, setRsSaving] = useState(false);
   const [clientReseller, setClientReseller] = useState("");
 
+  const me = useMe();
+  const ownResellerId = me?.kind === "reseller" ? me.resellerId ?? null : null;
   const db = useReselling();
   // Deferred clock: current-time reads during render block the prerender under
   // Cache Components, so `now` arrives from an effect (null on first paint).
@@ -156,6 +161,9 @@ export default function ResellingPage() {
   };
 
   const openResellerModal = (editing: Reseller | null) => {
+    const defaultSponsor = ownResellerId
+      ? (scopeId && scopeId !== ownResellerId ? scopeId : ownResellerId)
+      : (scopeId ?? "");
     setRsForm(
       editing
         ? {
@@ -169,12 +177,47 @@ export default function ResellingPage() {
             trialDays: "14",
             expiresOn: toDateInput(editing.expiresAt),
           }
-        : { name: "", contact: "", sponsorId: scopeId ?? "", keep: "", o1: "", o2: "", status: "active", trialDays: "14", expiresOn: "" },
+        : { name: "", contact: "", sponsorId: defaultSponsor, keep: "", o1: "", o2: "", status: ownResellerId ? "trial" : "active", trialDays: ownResellerId ? "15" : "14", expiresOn: "" },
     );
     setRsModal({ editing });
   };
 
-  const submitReseller = () => {
+  const submitReseller = async () => {
+    if (ownResellerId) {
+      if (rsModal?.editing || rsSaving) return;
+      if (!rsForm.name.trim()) {
+        toast("Enter a reseller name.", "error");
+        return;
+      }
+      setRsSaving(true);
+      try {
+        const res = await fetch("/api/reselling/resellers", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            name: rsForm.name,
+            contact: rsForm.contact,
+            sponsorId: rsForm.sponsorId || ownResellerId,
+          }),
+        });
+        const data = await res.json().catch(() => null) as { ok?: boolean; error?: string; reseller?: { name?: string }; value?: string; rev?: number } | null;
+        if (!res.ok || !data?.ok) {
+          toast(data?.error || "Could not add reseller.", "error");
+          return;
+        }
+        if (typeof data.value === "string") {
+          adoptResellingSnapshot(data.value, typeof data.rev === "number" ? data.rev : undefined);
+        }
+        toast(`${data.reseller?.name ?? rsForm.name.trim()} appointed under your network.`, "success");
+        setRsModal(null);
+      } catch {
+        toast("Could not reach the server. Please try again.", "error");
+      } finally {
+        setRsSaving(false);
+      }
+      return;
+    }
+
     const num = (v: string) => (v.trim() === "" ? 0 : Number(v));
     const keep = rsForm.keep.trim() === "" ? null : Number(rsForm.keep);
     const overrides: [number, number] = [num(rsForm.o1), num(rsForm.o2)];
@@ -270,6 +313,36 @@ export default function ResellingPage() {
     toast(`${r.name} is now active.`, "success");
   };
 
+  /**
+   * Admin: give a reseller more trial days, or mark them paid. The server updates the login (so they can sign in again) and the
+   * reseller record together; a reseller who has not signed in yet has no login, so only the record changes.
+   */
+  const adminTerm = async (r: Reseller, kind: "extend" | "paid") => {
+    let days = 365;
+    if (kind === "extend") {
+      const d = await askNumber("Extend trial", `Extend ${r.name}'s trial by how many days? An ended trial is unblocked at once.`, 7);
+      if (!d || d <= 0) return;
+      days = d;
+    }
+    const reason = await askReason(kind === "extend" ? `Extend ${r.name}'s trial by ${days} days` : `Mark ${r.name} as paid (1 year)`);
+    if (reason === null) return;
+    const out = await controlApi(`/api/control/accounts/${r.id}`, { action: kind === "extend" ? "extend-trial" : "mark-paid", days, reason });
+    const acc = out.account as { trialEndsAt?: number | null; paidUntil?: number | null } | undefined;
+    if (out.ok) {
+      if (kind === "extend") setResellerStatus(r.id, "trial", { trialEndsAt: acc?.trialEndsAt ?? Date.now() + days * 86_400_000 });
+      else setResellerStatus(r.id, "active", { expiresAt: acc?.paidUntil ?? Date.now() + days * 86_400_000 });
+      toast(kind === "extend" ? `${r.name}'s trial extended by ${days} days. They can sign in again.` : `${r.name} marked as paid.`, "success");
+      return;
+    }
+    if (String(out.error ?? "").includes("no login yet")) {
+      if (kind === "extend") setResellerStatus(r.id, "trial", { trialDays: days });
+      else setResellerStatus(r.id, "active", { expiresAt: Date.now() + days * 86_400_000 });
+      toast(kind === "extend" ? `${r.name}'s trial extended by ${days} days.` : `${r.name} marked as paid.`, "success");
+      return;
+    }
+    toast(String(out.error ?? "Could not update this reseller."), "error");
+  };
+
   const handleRemoveReseller = async (r: Reseller) => {
     const ok = await confirmDialog(`Delete ${r.name}?`, { title: "Delete reseller", confirmLabel: "Delete", danger: true });
     if (!ok) return;
@@ -309,8 +382,6 @@ export default function ResellingPage() {
 
   // A reseller signed in here always gets THEIR OWN link (new signups, and the commission on them, go to them). An admin
   // gets the link of the reseller picked in the dropdown, otherwise the built-in main reseller's.
-  const me = useMe();
-  const ownResellerId = me?.kind === "reseller" ? me.resellerId ?? null : null;
   const linkOwnerId = ownResellerId ?? scopeId ?? ROOT_RESELLER_ID;
   const inviteLink = signupLink(db, linkOwnerId);
   const linkReseller = findReseller(db, linkOwnerId);
@@ -453,10 +524,19 @@ export default function ResellingPage() {
             onChange={(e) => setScope(e.target.value)}
             aria-label="Reseller view"
           >
-            <option value="">All resellers</option>
-            {resellerTree(db).map(({ reseller, depth }) => (
-              <option key={reseller.id} value={reseller.id}>{`${"- ".repeat(depth)}${reseller.name}`}</option>
-            ))}
+            <option value="">{ownResellerId ? "All (my network)" : "All resellers"}</option>
+            {ownResellerId ? (
+              <>
+                <option value={ownResellerId}>{`${findReseller(db, ownResellerId)?.name ?? "My account"} (only me)`}</option>
+                {resellerTree(db, ownResellerId).map(({ reseller, depth }) => (
+                  <option key={reseller.id} value={reseller.id}>{`${"- ".repeat(depth)}${reseller.name}`}</option>
+                ))}
+              </>
+            ) : (
+              resellerTree(db).map(({ reseller, depth }) => (
+                <option key={reseller.id} value={reseller.id}>{`${"- ".repeat(depth)}${reseller.name}`}</option>
+              ))
+            )}
           </select>
           <button className="btn-secondary" style={{ fontSize: "0.8rem" }} id="free-trial-btn" onClick={() => setModal("trial")}>🎁 Free Trial</button>
           <button className="btn-secondary" style={{ fontSize: "0.8rem" }} id="add-client-btn" onClick={() => setModal("client")}>+ Add Client</button>
@@ -639,17 +719,35 @@ export default function ResellingPage() {
       )}
 
       {/* Resellers Tab - sponsor tree, admin-defined terms per reseller */}
-      {activeTab === "resellers" && (
+      {activeTab === "resellers" && (() => {
+        const visibleResellers = me === undefined ? [] : ownResellerId ? resellerTree(db, ownResellerId) : resellerTree(db);
+        return (
         <div className="card animate-fade-up">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", gap: "1rem", flexWrap: "wrap" }}>
             <div>
               <h3 style={{ fontSize: "0.875rem", fontWeight: 700 }}>Reseller network</h3>
               <div style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
-                Sponsor tree. Each reseller has their own keep and the override their sponsors earn (up to {db.payoutLevels} levels). Terms apply to future sales only.
+                {ownResellerId
+                  ? `Resellers you appointed under your network. Each reseller has their own keep and the override their sponsors earn (up to ${db.payoutLevels} levels).`
+                  : `Sponsor tree. Each reseller has their own keep and the override their sponsors earn (up to ${db.payoutLevels} levels). Terms apply to future sales only.`}
               </div>
             </div>
             <button className="btn-primary" style={{ fontSize: "0.8rem" }} id="add-reseller-btn" onClick={() => openResellerModal(null)}>+ Add Reseller</button>
           </div>
+          {me === undefined ? (
+            <p style={{ color: "var(--text-muted)", fontSize: "0.8rem" }}>Loading…</p>
+          ) : visibleResellers.length === 0 ? (
+            <div style={{ textAlign: "center", padding: "2.5rem" }}>
+              <div style={{ fontSize: "2rem", marginBottom: "0.75rem" }}>🤝</div>
+              <h2 style={{ fontSize: "1rem", fontWeight: 700, marginBottom: "0.4rem" }}>No resellers appointed yet</h2>
+              <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginBottom: "1rem" }}>
+                {ownResellerId
+                  ? "Resellers you appoint with + Add Reseller (or who join via your signup link) appear here under you."
+                  : "Add your first reseller to start building the sponsor tree."}
+              </p>
+              <button className="btn-primary" style={{ fontSize: "0.8rem" }} onClick={() => openResellerModal(null)}>+ Add Reseller</button>
+            </div>
+          ) : (
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem" }}>
               <thead>
@@ -664,7 +762,7 @@ export default function ResellingPage() {
                 </tr>
               </thead>
               <tbody>
-                {resellerTree(db).map(({ reseller: r, depth }) => {
+                {visibleResellers.map(({ reseller: r, depth }) => {
                   const rm = resellingMetrics(db, now, r.id);
                   return (
                     <tr key={r.id} style={{ borderTop: "1px solid var(--border)" }}>
@@ -691,19 +789,27 @@ export default function ResellingPage() {
                       <td style={{ padding: "0.65rem 0.75rem" }}>
                         <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
                           <button className="btn-secondary" style={{ fontSize: "0.7rem", padding: "0.3rem 0.65rem" }} onClick={() => setScope(r.id)}>View</button>
-                          <button className="btn-secondary" style={{ fontSize: "0.7rem", padding: "0.3rem 0.65rem" }} onClick={() => openResellerModal(r)}>Edit</button>
+                          {!ownResellerId ? (
+                            <button className="btn-secondary" style={{ fontSize: "0.7rem", padding: "0.3rem 0.65rem" }} onClick={() => openResellerModal(r)}>Edit</button>
+                          ) : null}
                           <button className="btn-ghost" style={{ fontSize: "0.7rem", padding: "0.3rem 0.65rem" }} onClick={() => copyResellerLink(r)}>Link</button>
-                          {["pending", "trial_expired", "expired"].includes(effectiveResellerStatus(r, now)) ? (
+                          {!ownResellerId && ["pending", "trial_expired", "expired"].includes(effectiveResellerStatus(r, now)) ? (
                             <button className="btn-secondary" style={{ fontSize: "0.7rem", padding: "0.3rem 0.65rem" }} onClick={() => approve(r)}>
                               {effectiveResellerStatus(r, now) === "pending" ? "Approve" : "Renew"}
                             </button>
                           ) : null}
-                          {r.id !== "rs-root" ? (
+                          {!ownResellerId && r.id !== "rs-root" ? (
+                            <>
+                              <button className="btn-secondary" style={{ fontSize: "0.7rem", padding: "0.3rem 0.65rem" }} onClick={() => void adminTerm(r, "extend")}>Extend trial</button>
+                              <button className="btn-secondary" style={{ fontSize: "0.7rem", padding: "0.3rem 0.65rem" }} onClick={() => void adminTerm(r, "paid")}>Mark paid</button>
+                            </>
+                          ) : null}
+                          {!ownResellerId && r.id !== "rs-root" ? (
                             <button className="btn-ghost" style={{ fontSize: "0.7rem", padding: "0.3rem 0.65rem", color: "var(--text-muted)" }} onClick={() => toggleSuspend(r)}>
                               {r.status === "suspended" ? "Reactivate" : "Suspend"}
                             </button>
                           ) : null}
-                          {r.id !== "rs-root" ? (
+                          {!ownResellerId && r.id !== "rs-root" ? (
                             <button className="btn-ghost" style={{ fontSize: "0.7rem", padding: "0.3rem 0.65rem", color: "var(--text-muted)" }} onClick={() => handleRemoveReseller(r)}>Delete</button>
                           ) : null}
                         </div>
@@ -714,8 +820,10 @@ export default function ResellingPage() {
               </tbody>
             </table>
           </div>
+          )}
         </div>
-      )}
+        );
+      })()}
 
       {/* My Clients Tab — the real client accounts behind Total Clients */}
       {activeTab === "my-clients" && (
@@ -1015,7 +1123,11 @@ export default function ResellingPage() {
       {rsModal && (
         <Modal
           title={rsModal.editing ? "Edit Reseller" : "Add Reseller"}
-          subtitle={`Per-reseller terms on a ${fmtMoney(plan.saleAmount)} sale. The rest goes to admin.`}
+          subtitle={
+            ownResellerId
+              ? "Appoint a reseller under your partner network (starts on a 15-day trial)."
+              : `Per-reseller terms on a ${fmtMoney(plan.saleAmount)} sale. The rest goes to admin.`
+          }
           onClose={() => setRsModal(null)}
           id="reseller-modal"
         >
@@ -1025,55 +1137,78 @@ export default function ResellingPage() {
           <Field label="Contact (phone or email)" htmlFor="rs-contact">
             <input id="rs-contact" className="input" value={rsForm.contact} onChange={(e) => setRsForm({ ...rsForm, contact: e.target.value })} />
           </Field>
-          <Field label="Sponsor" htmlFor="rs-sponsor" hint="Who recruited them. Sponsors earn the override on this reseller's sales.">
+          <Field
+            label="Sponsor"
+            htmlFor="rs-sponsor"
+            hint={ownResellerId ? "Resellers you appoint are placed under your account (or your downline)." : "Who recruited them. Sponsors earn the override on this reseller's sales."}
+          >
             <select id="rs-sponsor" className="input" value={rsForm.sponsorId} onChange={(e) => setRsForm({ ...rsForm, sponsorId: e.target.value })}>
-              <option value="">None - top level (sponsored by admin)</option>
-              {resellerTree(db)
-                .filter(({ reseller }) => !rsModal.editing || (reseller.id !== rsModal.editing.id && !downlineOf(db, rsModal.editing.id).some((d) => d.id === reseller.id)))
-                .map(({ reseller, depth }) => (
-                  <option key={reseller.id} value={reseller.id}>{`${"- ".repeat(depth)}${reseller.name}`}</option>
-                ))}
+              {ownResellerId ? (
+                <>
+                  <option value={ownResellerId}>{`${findReseller(db, ownResellerId)?.name ?? "You"} (directly under you)`}</option>
+                  {resellerTree(db, ownResellerId).map(({ reseller, depth }) => (
+                    <option key={reseller.id} value={reseller.id}>{`${"- ".repeat(depth + 1)}${reseller.name}`}</option>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <option value="">None - top level (sponsored by admin)</option>
+                  {resellerTree(db)
+                    .filter(({ reseller }) => !rsModal.editing || (reseller.id !== rsModal.editing.id && !downlineOf(db, rsModal.editing.id).some((d) => d.id === reseller.id)))
+                    .map(({ reseller, depth }) => (
+                      <option key={reseller.id} value={reseller.id}>{`${"- ".repeat(depth)}${reseller.name}`}</option>
+                    ))}
+                </>
+              )}
             </select>
           </Field>
-          {rsModal.editing?.id !== "rs-root" ? (
+          {ownResellerId ? (
+            <p style={{ fontSize: "0.72rem", color: "var(--text-muted)", margin: "0.25rem 0 0" }}>
+              Commission follows the active plan ({fmtMoney(plan.resellerKeep)} keep on {fmtMoney(plan.saleAmount)} sales). Admin can adjust custom rates later.
+            </p>
+          ) : (
             <>
-              <Field label="Status" htmlFor="rs-status" hint="Pending and expired resellers can't record sales or grant trials. Suspend/reactivate are in the table.">
-                <select
-                  id="rs-status"
-                  className="input"
-                  value={rsForm.status}
-                  onChange={(e) => setRsForm({ ...rsForm, status: e.target.value as ResellerStatus })}
-                >
-                  {RESELLER_STATUSES.map((st) => (
-                    <option key={st} value={st}>{RESELLER_STATUS_LABEL[st]}</option>
-                  ))}
-                </select>
+              {rsModal.editing?.id !== "rs-root" ? (
+                <>
+                  <Field label="Status" htmlFor="rs-status" hint="Pending and expired resellers can't record sales or grant trials. Suspend/reactivate are in the table.">
+                    <select
+                      id="rs-status"
+                      className="input"
+                      value={rsForm.status}
+                      onChange={(e) => setRsForm({ ...rsForm, status: e.target.value as ResellerStatus })}
+                    >
+                      {RESELLER_STATUSES.map((st) => (
+                        <option key={st} value={st}>{RESELLER_STATUS_LABEL[st]}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  {rsForm.status === "trial" && rsForm.status !== rsModal.editing?.status ? (
+                    <Field label="Trial length (days)" htmlFor="rs-trial-days">
+                      <input id="rs-trial-days" className="input" inputMode="numeric" value={rsForm.trialDays} onChange={(e) => setRsForm({ ...rsForm, trialDays: e.target.value })} />
+                    </Field>
+                  ) : null}
+                  {rsForm.status === "active" ? (
+                    <Field label="Membership ends on" htmlFor="rs-expires" hint="Leave empty for no end date.">
+                      <input id="rs-expires" className="input" type="date" value={rsForm.expiresOn} onChange={(e) => setRsForm({ ...rsForm, expiresOn: e.target.value })} />
+                    </Field>
+                  ) : null}
+                </>
+              ) : null}
+              <Field label="Keeps per sale (INR)" htmlFor="rs-keep" hint={`Leave empty to follow the plan (${fmtMoney(plan.resellerKeep)}).`}>
+                <input id="rs-keep" className="input" inputMode="numeric" value={rsForm.keep} onChange={(e) => setRsForm({ ...rsForm, keep: e.target.value })} />
               </Field>
-              {rsForm.status === "trial" && rsForm.status !== rsModal.editing?.status ? (
-                <Field label="Trial length (days)" htmlFor="rs-trial-days">
-                  <input id="rs-trial-days" className="input" inputMode="numeric" value={rsForm.trialDays} onChange={(e) => setRsForm({ ...rsForm, trialDays: e.target.value })} />
-                </Field>
-              ) : null}
-              {rsForm.status === "active" ? (
-                <Field label="Membership ends on" htmlFor="rs-expires" hint="Leave empty for no end date.">
-                  <input id="rs-expires" className="input" type="date" value={rsForm.expiresOn} onChange={(e) => setRsForm({ ...rsForm, expiresOn: e.target.value })} />
-                </Field>
-              ) : null}
+              <Field label="Direct sponsor earns per sale (L1, INR)" htmlFor="rs-o1">
+                <input id="rs-o1" className="input" inputMode="numeric" value={rsForm.o1} onChange={(e) => setRsForm({ ...rsForm, o1: e.target.value })} />
+              </Field>
+              <Field label="Sponsor's sponsor earns per sale (L2, INR)" htmlFor="rs-o2">
+                <input id="rs-o2" className="input" inputMode="numeric" value={rsForm.o2} onChange={(e) => setRsForm({ ...rsForm, o2: e.target.value })} />
+              </Field>
             </>
-          ) : null}
-          <Field label="Keeps per sale (INR)" htmlFor="rs-keep" hint={`Leave empty to follow the plan (${fmtMoney(plan.resellerKeep)}).`}>
-            <input id="rs-keep" className="input" inputMode="numeric" value={rsForm.keep} onChange={(e) => setRsForm({ ...rsForm, keep: e.target.value })} />
-          </Field>
-          <Field label="Direct sponsor earns per sale (L1, INR)" htmlFor="rs-o1">
-            <input id="rs-o1" className="input" inputMode="numeric" value={rsForm.o1} onChange={(e) => setRsForm({ ...rsForm, o1: e.target.value })} />
-          </Field>
-          <Field label="Sponsor's sponsor earns per sale (L2, INR)" htmlFor="rs-o2">
-            <input id="rs-o2" className="input" inputMode="numeric" value={rsForm.o2} onChange={(e) => setRsForm({ ...rsForm, o2: e.target.value })} />
-          </Field>
+          )}
           <div style={{ display: "flex", gap: "0.625rem", justifyContent: "flex-end", marginTop: "1rem" }}>
             <button className="btn-secondary" style={{ fontSize: "0.8rem" }} onClick={() => setRsModal(null)}>Cancel</button>
-            <button className="btn-primary" style={{ fontSize: "0.8rem" }} id="confirm-reseller-btn" onClick={submitReseller}>
-              {rsModal.editing ? "Save" : "+ Add Reseller"}
+            <button className="btn-primary" style={{ fontSize: "0.8rem" }} id="confirm-reseller-btn" disabled={rsSaving} onClick={() => void submitReseller()}>
+              {rsSaving ? "Saving…" : rsModal.editing ? "Save" : "+ Add Reseller"}
             </button>
           </div>
         </Modal>

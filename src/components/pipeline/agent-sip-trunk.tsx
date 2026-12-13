@@ -8,6 +8,7 @@ import {
   MAX_GATEWAYS, SIP_PROTOCOLS, blankTrunk, defaultGateway, gatewayLabel,
   type SipGateway, type SipProtocol, type SipTrunkView,
 } from "@/lib/voice-keys/sip";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 async function call(url: string, init?: RequestInit) {
@@ -79,7 +80,7 @@ export function SipTrunkPanel({ onBack, onChanged }: { onBack: () => void; onCha
   };
 
   const remove = async (t: SipTrunkView) => {
-    if (!window.confirm(`Delete the SIP trunk “${t.name}”? Numbers and agents using it will stop working.`)) return;
+    if (!(await confirmDialog(`Delete the SIP trunk “${t.name}”? Numbers and agents using it will stop working.`))) return;
     const r = await call(`/api/voice-keys/sip-trunks/${t.id}`, { method: "DELETE" });
     if (r.ok) { await load(); onChanged(); } else setError(r.d.error ?? "Couldn't delete.");
   };

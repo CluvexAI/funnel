@@ -19,7 +19,7 @@ import { modelFetch, runTags } from "@/lib/agents/provider";
 import { agentApiKey, agentCanCall } from "@/lib/agents/keys";
 
 const CLAUDE_API_URL = "https://api.anthropic.com/v1/messages";
-const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-4-5";
+const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
 
 const clamp = (s: unknown, n: number): string => (typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, n) : "");
 const rank = { critical: 0, warning: 1, info: 2, good: 3 } as const;

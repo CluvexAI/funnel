@@ -28,6 +28,7 @@ import {
   type MobileAppResponse,
   type StorefrontView,
 } from "./api";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type AppRecord = MobileAppResponse["app"];
 
@@ -491,8 +492,8 @@ export function MobileAppPanel({
             type="button"
             style={{ ...smallButton, alignSelf: "flex-start" }}
             title="Locks the package name forever — only do this after uploading the AAB to Google Play"
-            onClick={() => {
-              if (window.confirm("Lock the package name? Do this only after the app is uploaded to Google Play.")) {
+            onClick={async () => {
+              if ((await confirmDialog("Lock the package name? Do this only after the app is uploaded to Google Play."))) {
                 void saveIcon({ confirmPlayUpload: true });
               }
             }}

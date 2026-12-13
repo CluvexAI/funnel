@@ -95,8 +95,18 @@ export const EMPTY_GUARDRAILS: Guardrails = { brandVoice: "", bannedTerms: [], n
 
 export type TierMap = Record<string, { tier: Tier; limit: string }>;
 
-export const CONNECTOR_TYPES = ["anthropic", "openai", "gemini", "fal", "facebook", "google", "maps", "search", "seo", "llm", "lmstudio", "omniroute", "brightdata", "decodo", "serpent", "whatsapp", "email", "storage", "other"] as const;
+import type { ToolConfig } from "./tool-config";
+
+export const CONNECTOR_TYPES = ["anthropic", "openai", "gemini", "elevenlabs", "kie", "fal", "facebook", "google", "maps", "search", "seo", "llm", "lmstudio", "omniroute", "brightdata", "decodo", "serpent", "whatsapp", "email", "storage", "agent", "mcp", "app", "plugin", "other"] as const;
 export type ConnectorType = (typeof CONNECTOR_TYPES)[number];
+/** Connector types that are TOOLS an agent can call during a task (function calling), not just a service its code uses. */
+export const TOOL_TYPES = ["agent", "mcp", "app", "plugin"] as const;
+export type ToolType = (typeof TOOL_TYPES)[number];
+export const isToolType = (t: string): t is ToolType => (TOOL_TYPES as readonly string[]).includes(t);
+export const TOOL_TYPE_LABEL: Record<ToolType, string> = { agent: "Internal AI agent", mcp: "MCP server", app: "External app (API)", plugin: "Plugin" };
+/** One function a tool offers the model: its name, what it is for, and the JSON schema of its input. */
+export interface ToolSpec { name: string; description: string; inputSchema: Record<string, unknown>; /** True when the function only reads (an MCP tool that says readOnlyHint). */ readOnly: boolean }
+
 export interface Connector {
   id: string;
   type: ConnectorType;
@@ -111,9 +121,28 @@ export interface Connector {
   /** LM Studio: where its local server answers (for example http://localhost:1234/v1), and the model name to ask for. */
   baseUrl?: string;
   model?: string;
+  /** Kie AI: the video model (`model` is then the image model). */
+  videoModel?: string;
+  /** Tools: for an internal AI agent, the slug of the agent that answers. */
+  target?: string;
+  /** Tools: the header the key is sent in (default Authorization, sent as a Bearer token). */
+  authHeader?: string;
+  /** Tools: the functions an MCP server offers (found by "Discover tools"). */
+  tools?: ToolSpec[];
+  /** Tools: everything else that is set up for this kind of tool (see ./tool-config.ts). Never holds a secret. */
+  config?: ToolConfig;
 }
 export type ConnectorAccess = "read" | "write";
-export interface AgentConnector { connectorId: string; access: ConnectorAccess; scope: string }
+export type ToolApproval = "auto" | "human";
+export interface AgentConnector {
+  connectorId: string;
+  access: ConnectorAccess;
+  scope: string;
+  /** Tools: "human" queues every call that changes something for a person; reads always run. Default: auto for read access, human for write. */
+  approval?: ToolApproval;
+  /** Tools: which of the connector's functions this agent may call; empty or missing = all of them. */
+  functions?: string[];
+}
 
 export interface MemorySettings { pastChatSearch: boolean; memoryGeneration: boolean; maxKb: number; retentionDays: number }
 export const DEFAULT_MEMORY: MemorySettings = { pastChatSearch: false, memoryGeneration: false, maxKb: 32, retentionDays: 90 };
@@ -172,7 +201,7 @@ export interface TestRun {
   total: number;
   passed: number;
   /** "model" ran Claude; "fallback" had no key, so only the built-in path could be checked; "skipped" ran nothing. */
-  mode: "model" | "fallback" | "skipped";
+  mode: "model" | "fallback" | "prompt" | "skipped";
   results: TestResult[];
   costUsd: number;
 }

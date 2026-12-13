@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { DataTable, PageHead, StatusBadge, act, askNumber, askReason, fmtDate, fmtTime, td, tdStrong, useApi } from "./ui";
+import { confirmDialog, promptDialog } from "@/components/ui/dialogs";
 
 const Owner = ({ owner, held }: { owner: string; held: "paused" | "blocked" | null }) => (
   <span>{owner} {held ? <StatusBadge value={held} /> : null}</span>
@@ -89,7 +90,7 @@ function DnsProviderCard() {
     if (ok) { setToken(""); setAccountId(""); reload(); }
   };
   const clear = async () => {
-    if (!window.confirm("Remove the saved DNS provider? Main-domain connection turns off (domains already connected keep working until they are re-checked).")) return;
+    if (!(await confirmDialog("Remove the saved DNS provider? Main-domain connection turns off (domains already connected keep working until they are re-checked)."))) return;
     if (await act("/api/control/dns-provider", { action: "clear" }, "Removed.")) reload();
   };
   return (
@@ -125,7 +126,7 @@ export function DomainsScreen() {
     if (reason !== null && (await act("/api/control/domains", { ws: d.ws, pageId: d.pageId, action, reason }, "Done."))) reload();
   };
   const cap = async (d: DomainRow) => {
-    const v = window.prompt(`How many domains may ${d.owner} connect?`, String(d.cap || 3));
+    const v = (await promptDialog(`How many domains may ${d.owner} connect?`, String(d.cap || 3)));
     if (v !== null && (await act("/api/control/domains", { ws: d.ws, action: "cap", cap: Number(v) }, "Limit saved."))) reload();
   };
   return (

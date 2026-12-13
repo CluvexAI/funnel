@@ -5,6 +5,7 @@ import { buildTheme, safeHex, themeCss } from "@/lib/theme/engine";
 import { ACCENT_PRESETS, DEFAULT_ACCENT, SCHEMES, schemeById, type Scheme } from "@/lib/theme/schemes";
 import type { ThemeConfig, ThemeState, ThemeVersion } from "@/lib/theme/store";
 import { previewTheme } from "./theme-sync";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type Filter = "all" | "dark" | "light";
 const AURORA: { key: ThemeConfig["aurora"]; label: string }[] = [{ key: "off", label: "Off" }, { key: "subtle", label: "Subtle" }, { key: "normal", label: "Normal" }];
@@ -119,7 +120,7 @@ export function BrandingThemePanel() {
         <button type="button" className="btn btn-primary" disabled={busy || failing.length > 0 || !dirty} onClick={() => post({ action: "publish", config: cfg, note: "Published from Branding" }, "Published. Open dashboards pick it up within a minute.")}>Publish</button>
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => post({ action: "draft", config: cfg }, "Draft saved.")}>Save draft</button>
         <button type="button" className="btn btn-secondary" disabled={busy || !state.draft} onClick={() => post({ action: "discard" }, "Draft discarded.")}>Discard draft</button>
-        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => { if (window.confirm("Reset every dashboard to Midnight with the pink accent?")) void post({ action: "reset", note: "Reset" }, "Reset to Midnight + pink."); }}>Reset to default</button>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={async () => { if ((await confirmDialog("Reset every dashboard to Midnight with the pink accent?"))) void post({ action: "reset", note: "Reset" }, "Reset to Midnight + pink."); }}>Reset to default</button>
       </div>
       {msg ? <p role="status" style={{ fontSize: "0.75rem", margin: "0 0 0.5rem" }}>{msg}</p> : null}
 

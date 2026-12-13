@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { card, err, field, lab, muted, pill } from "./ui";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 export interface ConnectedAccount {
   id: string;
@@ -175,7 +176,7 @@ export function SocialConnectModal({
   };
 
   const handleDisconnect = async (accountId: string, name: string) => {
-    if (!window.confirm(`Disconnect "${name}"?`)) return;
+    if (!(await confirmDialog(`Disconnect "${name}"?`))) return;
     setBusy(`disc-${accountId}`);
     const r = await api.disconnect(selectedBrand, accountId);
     setBusy("");

@@ -92,6 +92,7 @@ export function Modal({
   onToggleMaximize,
   maxHeight = "90vh",
   avoidSidebar = false,
+  persistent = false,
 }: {
   title: string;
   subtitle?: string;
@@ -108,6 +109,8 @@ export function Modal({
   maxHeight?: string;
   /** Centre the dialog in the space beside the app sidebar instead of the whole window (the sidebar sits above dialogs). */
   avoidSidebar?: boolean;
+  /** Only the Close button closes it: a click outside the dialog or the Escape key does not (for forms a person is filling in). */
+  persistent?: boolean;
 }) {
   const [sidebarW, setSidebarW] = useState(0);
   useEffect(() => {
@@ -122,18 +125,18 @@ export function Modal({
   }, [avoidSidebar]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !persistent) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, persistent]);
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      onClick={onClose}
+      onClick={persistent ? undefined : onClose}
       style={{
         position: "fixed",
         inset: 0,

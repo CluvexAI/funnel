@@ -52,3 +52,25 @@ describe("Won feedback", () => {
     expect(dispatch.trackWonLeads({ leads: [] }, { leads: [{ id: "L2", wonAt: 1, sourceMeta: { eventId: "ev_unknownunknownunknown" } }] })).toBe(0);
   });
 });
+
+describe("browser pixel install", () => {
+  it("builds Meta base code only for numeric pixel ids, with one PageView", async () => {
+    const { metaPixelSnippet } = await import("../client");
+    const code = metaPixelSnippet(["2622955851476967", "evil');alert(1);//"])!;
+    expect(code).toContain("fbq('init','2622955851476967');");
+    expect(code).not.toContain("alert");
+    expect(code.match(/PageView/g)).toHaveLength(1);
+    expect(metaPixelSnippet(["abc"])).toBeNull();
+  });
+  it("only a Meta destination can ask for the browser pixel", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "trk-px-"));
+    process.env.TRACKING_DESTINATIONS_PATH = path.join(dir, "d.json");
+    process.env.TOKEN_ENC_KEY = "test-key-test-key-test-key-test-key";
+    vi.resetModules();
+    const store = await import("../store");
+    const meta = store.saveDestination({ platform: "meta", pixelId: "2622955851476967", token: "t", loadPixel: true });
+    const tt = store.saveDestination({ platform: "tiktok", pixelId: "X", token: "t", loadPixel: true });
+    expect(meta.ok && meta.destination.loadPixel).toBe(true);
+    expect(tt.ok && tt.destination.loadPixel).toBe(false);
+  });
+});

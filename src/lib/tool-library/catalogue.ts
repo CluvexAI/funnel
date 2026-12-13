@@ -32,6 +32,7 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
   { key: "short-video-reels", name: "Short Video Reels", tagline: "Cut long videos into captioned vertical clips for Instagram Reels and YouTube Shorts.", group: "media", accent: "#FBBF24", status: "active", href: "/short-video-reels" },
   { key: "thumbnail-generator", name: "Thumbnail Generator", tagline: "Create several click-worthy YouTube thumbnails at once and pick the winner.", group: "media", accent: "#34D399", status: "active", href: "/thumbnail-generator" },
   { key: "ai-voice-assistant", name: "AI Voice Assistant", tagline: "A voice agent that answers calls for your business around the clock.", group: "voice", accent: "#FB923C", status: "active", href: "/ai-voice-assistant" },
+  { key: "ai-meeting", name: "AI Meeting", tagline: "An AI persona that joins your video calls, answers questions and sends the notes.", group: "voice", accent: "#6366F1", status: "active", href: "/ai-meeting" },
   { key: "whatsapp-automation", name: "WhatsApp Automation", tagline: "Run your WhatsApp: shared inbox, broadcasts and automatic replies, with every account kept separate.", group: "messaging", accent: "#22C55E", status: "active", href: "/whatsapp-automation" },
 ];
 

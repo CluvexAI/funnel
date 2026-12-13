@@ -8,6 +8,7 @@ import { GOALS, GOAL_LABEL, PAGE_KEYS, PAGE_LABEL, TONES, type PageKey } from "@
 import { TEMPLATES } from "@/lib/websites/templates";
 import { Modal } from "./modal";
 import { TemplateGallery } from "./template-gallery";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type Choice = "blank" | "ai" | "template";
 type Step = "choose" | "ai" | "generating" | "ready" | "templates";
@@ -114,7 +115,7 @@ function AiBrief({ step, setStep, onClose, onDone, defaultName }: { step: Step; 
 
   /** Deletes the draft that was just built (after a question), then closes. */
   const discard = async () => {
-    if (!built || !window.confirm("Discard this website? The draft is deleted and the build credits are not given back.")) return;
+    if (!built || !(await confirmDialog("Discard this website? The draft is deleted and the build credits are not given back."))) return;
     setDiscarding(true); setErr("");
     try {
       const res = await fetch(`/api/websites/${encodeURIComponent(built.id)}`, { method: "DELETE" });

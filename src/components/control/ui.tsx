@@ -9,6 +9,11 @@ export type Json = { ok?: boolean; error?: string; [k: string]: unknown };
 export async function api(url: string, body?: object): Promise<Json> {
   try {
     const res = await fetch(url, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
+    // An expired admin session: say so and go to the admin sign-in (then come back), instead of a bare "Sign in required."
+    if (res.status === 401 && url.startsWith("/api/control") && typeof window !== "undefined") {
+      setTimeout(() => { window.location.href = `/admin/login?next=${encodeURIComponent(window.location.pathname)}`; }, 1500);
+      return { ok: false, error: "Your session has expired. Taking you to the sign-in page…" };
+    }
     try { return await res.json(); } catch { return { ok: false, error: `The server answered ${res.status} without data. Reload the page and try again.` }; }
   } catch {
     return { ok: false, error: "Could not reach the server." };

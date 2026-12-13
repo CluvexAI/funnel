@@ -39,7 +39,7 @@ describe("preparing starter products", () => {
   it("still prepares products when the research fails", async () => {
     const out = await prepareStoreCatalogue(
       { storeName: "Sharma Sweets", sells: "Sweets", city: "Pune" },
-      { research: async () => { throw new Error("Google is down"); }, generate: gen(["A Sweet", "B Sweet", "C Sweet"]) },
+      { research: async () => { throw new Error("Google is down"); }, generate: gen(["Kaju Katli Box", "Motichoor Ladoo", "Rasgulla Tin"]) },
     );
     expect(out.prepared?.products).toHaveLength(3);
   });

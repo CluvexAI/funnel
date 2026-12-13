@@ -70,3 +70,47 @@ describe("a reseller's view", () => {
     expect((store.networkOf({ version: 1 }, "zzz") as { resellers: unknown[] }).resellers).toEqual([]);
   });
 });
+
+describe("appointReseller (partner adding resellers)", () => {
+  const NOW = Date.UTC(2026, 11, 6, 8, 0, 0);
+  const seed = {
+    version: 1,
+    clients: [],
+    ledger: [],
+    resellers: [
+      { id: "rs-root", sponsorId: null, code: "root", name: "Main reseller", status: "active", trialEndsAt: null, expiresAt: null, terms: { resellerKeep: null, sponsorOverrides: [0, 0] } },
+      { id: "rs-tanu", sponsorId: null, code: "tanu", name: "Tanu Mondal", status: "trial", trialEndsAt: NOW + 86_400_000, expiresAt: null, terms: { resellerKeep: null, sponsorOverrides: [0, 0] } },
+      { id: "rs-other", sponsorId: null, code: "other", name: "Other Partner", status: "active", trialEndsAt: null, expiresAt: null, terms: { resellerKeep: null, sponsorOverrides: [0, 0] } },
+    ],
+  };
+
+  it("places a partner-appointed reseller under the partner on a 15-day trial and preserves other resellers", () => {
+    store.writeReselling(JSON.stringify(seed), 0, NOW);
+    const r = store.appointReseller({ name: "Sub Agent", contact: "sub@example.com" }, { kind: "reseller", resellerId: "rs-tanu" }, NOW);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.reseller).toMatchObject({
+      name: "Sub Agent",
+      contact: "sub@example.com",
+      sponsorId: "rs-tanu",
+      status: "trial",
+      trialEndsAt: NOW + 15 * 86_400_000,
+    });
+    const full = store.readReselling().doc as { resellers: { id: string; sponsorId: string | null }[] };
+    expect(full.resellers).toHaveLength(4);
+    expect(full.resellers.find((x) => x.id === "rs-other")).toBeTruthy();
+
+    // Partner can also place a second reseller under their existing appointee
+    const r2 = store.appointReseller({ name: "Level 2 Agent", sponsorId: String(r.reseller.id) }, { kind: "reseller", resellerId: "rs-tanu" }, NOW);
+    expect(r2.ok && r2.reseller.sponsorId).toBe(r.reseller.id);
+  });
+
+  it("refuses appointing under another partner outside the partner's network or when suspended/expired", () => {
+    store.writeReselling(JSON.stringify(seed), 0, NOW);
+    const badSponsor = store.appointReseller({ name: "Steal", sponsorId: "rs-other" }, { kind: "reseller", resellerId: "rs-tanu" }, NOW);
+    expect(badSponsor).toMatchObject({ ok: false, status: 403 });
+
+    const lapsed = store.appointReseller({ name: "Late" }, { kind: "reseller", resellerId: "rs-tanu" }, NOW + 2 * 86_400_000);
+    expect(lapsed).toMatchObject({ ok: false, status: 403 });
+  });
+});

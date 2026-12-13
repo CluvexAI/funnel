@@ -24,6 +24,8 @@ const rateLimits = new Map<string, { count: number; resetAt: number }>();
 
 const ACTIONS = new Set(["copy", "image", "video"]);
 
+export const maxDuration = 300;
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> },

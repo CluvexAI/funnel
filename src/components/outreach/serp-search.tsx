@@ -4,6 +4,7 @@
 // "Open on Google" opens that results page in the person's own browser, where the Cluvex extension reads each result's title and
 // description with its Capture buttons. The LM Studio agent can write the fields from a sentence. Nothing here calls Google.
 
+import { ExtensionDownload } from "@/components/outreach/extension-download";
 import { useCallback, useEffect, useState } from "react";
 import { SERP_MAX_PAGES, emptySerp, type SerpQuery } from "@/lib/outreach/serp";
 import { hint, lab, post, row, type Act } from "./api";
@@ -130,6 +131,10 @@ export function SerpSearch({ act, aiUsed, aiLimit }: { act: Act; aiUsed?: number
     <details className="card" style={{ maxWidth: 980, margin: "0 auto 18px" }} onToggle={(e) => setIsOpen(e.currentTarget.open)}>
       <summary style={{ cursor: "pointer", fontWeight: 700 }}>Google search for LinkedIn profiles (title and description)</summary>
       <p style={hint}>Build a Google search with operators and Boolean words, open it, then press <b>Capture page</b> (or <b>Capture &amp; next</b>) in the Cluvex extension on the Google results page. It reads each result&apos;s title and description and saves the profiles, with any email or phone number written in that public text.</p>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, margin: "4px 0 12px", padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 10, background: "var(--bg-panel)" }}>
+        <ExtensionDownload label="⬇ Download the Cluvex Chrome extension" />
+        <span style={{ ...hint, margin: 0, flex: "1 1 320px" }}>Collects the results for you: unzip it, open <b>chrome://extensions</b>, turn on <b>Developer mode</b>, press <b>Load unpacked</b> and choose the <b>cluvex-prospect-finder</b> folder. Then paste your Cluvex address and a capture token (LinkedIn accounts, <i>Set up the extension</i>) into its popup, open the Google search below and press <b>Capture page</b> or <b>Capture &amp; next</b>.</span>
+      </div>
 
       <div style={{ marginBottom: 10 }}>
         <label style={lab} htmlFor="serp-sentence">Describe who to find</label>

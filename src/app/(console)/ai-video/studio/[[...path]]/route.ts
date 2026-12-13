@@ -7,7 +7,7 @@ import type { NextRequest } from "next/server";
 import { guard } from "@/lib/auth/session";
 import { ownerRoute } from "@/lib/workspace-guard";
 import { studioOrigin } from "@/lib/ai-video/studio";
-import { adminOnly, answerHeaders, forwardHeaders, hideProviderLinks, isInternal, sameSiteChange, studioTarget } from "@/lib/ai-video/forward";
+import { adminOnly, answerHeaders, forwardHeaders, hideProviderLinks, isInternal, sameSiteChange, startingPage, studioTarget, wantsPage } from "@/lib/ai-video/forward";
 import { ensureStudio, studioToken } from "@/lib/ai-video/supervisor";
 
 
@@ -27,7 +27,11 @@ async function forward(request: NextRequest): Promise<Response> {
   if (adminOnly(method, t.rest) && !admin) return deny(403, "Only an admin can change the providers.");
 
   const token = studioToken();
-  const starting = () => ensureStudio().then(() => Response.json({ ok: false, error: "ERR_STUDIO_STARTING" }, { status: 503, headers: { ...NO_STORE, "Retry-After": "3" } }));
+  // A browser opening the studio gets a plain "getting ready" page that refreshes itself; scripts and API calls keep the JSON answer.
+  const page = wantsPage(method, request.headers.get("accept"));
+  const starting = () => ensureStudio().then(() => page
+    ? new Response(startingPage(), { status: 503, headers: { ...NO_STORE, "Retry-After": "3", "Content-Type": "text/html; charset=utf-8" } })
+    : Response.json({ ok: false, error: "ERR_STUDIO_STARTING" }, { status: 503, headers: { ...NO_STORE, "Retry-After": "3" } }));
   if (!token) return starting(); // never started: ensureStudio starts it (and makes the token)
 
   let upstream: Response;

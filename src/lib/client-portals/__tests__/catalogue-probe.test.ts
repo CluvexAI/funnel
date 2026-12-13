@@ -69,7 +69,7 @@ describe("AI catalogue in the magic flow", () => {
     expect(products.find((p) => p.name === "Brand Kit")?.type).toBe("digital");
     expect(products.every((p) => p.imageUrl)).toBe(true);
     expect(products.every((p) => p.price >= 1 && p.price <= 1_000_000)).toBe(true);
-    expect(r.job.stages.find((s) => s.id === "catalogue")?.detail).toBe("ai");
+    expect(r.job.stages.find((s) => s.id === "catalogue")?.detail).toMatch(/^ai · [0-9]+ products/);
     expect(r.job.parity?.passed).toBe(26);
   });
 
@@ -97,7 +97,7 @@ describe("AI catalogue in the magic flow", () => {
   it("falls back on invalid / too-few output", async () => {
     const r = await runMagicCreate(input("a4"), { generate: gen([product("Only One"), { nonsense: true }]) });
     if (!r.ok) throw new Error(r.error);
-    expect(r.job.stages.find((s) => s.id === "catalogue")?.detail).toMatch(/^template-fallback: AI returned only 1 valid product/);
+    expect(r.job.stages.find((s) => s.id === "catalogue")?.detail).toMatch(/^template-fallback: AI returned only 1 usable product/);
     expect(getPortalsDb().products.filter((p) => p.portalId === r.portalId).every((p) => p.source === "template")).toBe(true);
   });
 
@@ -110,7 +110,7 @@ describe("AI catalogue in the magic flow", () => {
   it("uses the built-in engine where it has a real catalogue (no key needed)", async () => {
     const r = await runMagicCreate({ ...base, prompt: "Iconic restaurant in Mumbai", idempotencyKey: "a6" });
     if (!r.ok) throw new Error(r.error);
-    expect(r.job.stages.find((s) => s.id === "catalogue")?.detail).toBe("ai");
+    expect(r.job.stages.find((s) => s.id === "catalogue")?.detail).toMatch(/^ai · [0-9]+ products/);
     const products = getPortalsDb().products.filter((p) => p.portalId === r.portalId);
     expect(products.length).toBeGreaterThanOrEqual(3);
     expect(products.every((p) => p.type === "menu_item")).toBe(true);
@@ -245,6 +245,34 @@ describe("live route probes", () => {
     expect(probeFailures(results)).toEqual([{ id: "F-12", reason: expect.stringContaining("/poster → 404") }]);
   });
 
+  it("a route that gives no answer in time is unverified, not failed; a refused connection and a 500 still fail", async () => {
+    const p = portal();
+    const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    const fetchImpl = (async (url: string) => {
+      if (url.endsWith("/poster")) throw timeout;
+      if (url.endsWith("/giveaway")) throw new Error("connect ECONNREFUSED 127.0.0.1:3000");
+      if (url.endsWith("/refer")) return new Response("", { status: 500 });
+      return new Response("", { status: 200 });
+    }) as typeof fetch;
+    const results = await probePortalRoutes("http://x", p, null, { fetchImpl });
+    const poster = results.find((r) => r.url.endsWith("/poster"))!;
+    expect(poster).toMatchObject({ ok: true, unverified: true, status: 0 });
+    const failed = probeFailures(results);
+    expect(failed.map((x) => x.reason).join(" ")).not.toContain("/poster");
+    expect(failed.map((x) => x.reason).join(" ")).toContain("/giveaway → no response (connect ECONNREFUSED");
+    expect(failed.map((x) => x.reason).join(" ")).toContain("/refer → 500");
+  });
+
+  it("asks only a few routes at a time", async () => {
+    const p = portal();
+    let inFlight = 0, peak = 0;
+    const fetchImpl = (async () => { inFlight++; peak = Math.max(peak, inFlight); await new Promise((r) => setTimeout(r, 5)); inFlight--; return new Response("", { status: 200 }); }) as typeof fetch;
+    const results = await probePortalRoutes("http://x", p, null, { fetchImpl, concurrency: 3 });
+    expect(results.length).toBeGreaterThan(3);
+    expect(peak).toBeLessThanOrEqual(3);
+    expect(probeFailures(results)).toEqual([]);
+  });
+
   it("the snapshot export (F-26) is an agency-side route: a sign-in refusal passes it, a missing route or a server error fails it", async () => {
     const p = portal();
     const target = PROBE_TARGETS.find((t) => t.featureId === "F-26")!;
@@ -326,5 +354,30 @@ describe("live route probes", () => {
     const again = await runMagicCreate({ ...base, prompt: "Glow salon in Pune", idempotencyKey: "live2" }, { origin: "http://x", fetchImpl: okFetch() });
     expect(again.ok).toBe(true);
     expect(getPortalsDb().notifications.filter((n) => n.portalId === r.portalId && n.template === "portal_ready_links")).toHaveLength(links.length);
+  });
+});
+
+// ─── A build that throws must say why ───────────────────────────────────────
+
+describe("a build that stops unexpectedly", () => {
+  it("records the real reason on the job and marks the unfinished steps failed (not a job that never ends)", async () => {
+    const r = await runMagicCreate(input("boom-1"), { research: async () => { throw new Error("Google refused the lookup (Permission denied)"); } });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe("create_failed");
+    expect(r.error).toBe("Google refused the lookup (Permission denied)");
+    const job = findJob(getPortalsDb(), r.job!.id)!;
+    expect(job.status).toBe("failed");
+    expect(job.error).toBe("Google refused the lookup (Permission denied)");
+    expect(job.stages.some((s) => s.status === "failed")).toBe(true);
+    expect(job.stages.some((s) => s.status === "running" || s.status === "pending")).toBe(false);
+    expect(getPortalsDb().portals).toHaveLength(0);
+  });
+  it("a picture generator that throws never fails the build", async () => {
+    const r = await runMagicCreate(input("boom-2"), {
+      generate: gen([product("SEO Audit"), product("Ads Setup"), product("Monthly Retainer")]),
+      image: async () => { throw new Error("image service down"); },
+    });
+    expect(r.ok).toBe(true);
   });
 });

@@ -69,7 +69,7 @@ describe("the admin control center", () => {
 describe("what a reseller can reach", () => {
   it("only opens tools whose data is separated per workspace; everything else is Coming soon", () => {
     // Every tool now has its own workspace store, so the whole menu is open; this list must grow only with a store behind it.
-    const separated = ["/", "/account", "/apps", "/ai-ads", "/ai-audit", "/analytics", "/automation", "/calendar", "/client-portals", "/coming-soon", "/contacts", "/courses", "/digital-products", "/online-store", "/social-media", "/short-video-reels", "/inbox", "/lead-finder", "/lead-magnets", "/link-in-bio", "/notifications", "/pipeline", "/record-sale", "/reselling", "/sales-pipeline", "/settings", "/support", "/tasks", "/tool-library", "/webinars", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/outreach", "/ai-video", "/ai-voice-assistant", "/whatsapp-automation"];
+    const separated = ["/", "/account", "/apps", "/ai-ads", "/ai-audit", "/analytics", "/automation", "/calendar", "/client-portals", "/coming-soon", "/contacts", "/courses", "/digital-products", "/online-store", "/social-media", "/short-video-reels", "/inbox", "/lead-finder", "/lead-magnets", "/link-in-bio", "/notifications", "/pipeline", "/record-sale", "/reselling", "/sales-pipeline", "/settings", "/support", "/tasks", "/tool-library", "/webinars", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/outreach", "/ai-video", "/ai-voice-assistant", "/ai-meeting", "/whatsapp-automation"];
     expect([...KIND_HOME.reseller.allow].sort()).toEqual(separated.sort());
   });
 
@@ -81,7 +81,7 @@ describe("what a reseller can reach", () => {
   });
 
   it("every owner route of those tools is wrapped so it runs in the caller's workspace", () => {
-    const OWNER = ["/api/courses", "/api/webinars", "/api/booking", "/api/voice-keys", "/api/twilio", "/api/settings/payments", "/api/link-in-bio", "/api/ai-audit", "/api/ai-ads", "/api/digital-products", "/api/online-store", "/api/lead-finder", "/api/white-label", "/api/websites", "/api/logos", "/api/thumbnails", "/api/seo-geo", "/api/outreach"];
+    const OWNER = ["/api/courses", "/api/webinars", "/api/booking", "/api/voice-keys", "/api/twilio", "/api/settings/payments", "/api/link-in-bio", "/api/ai-meeting", "/api/ai-audit", "/api/ai-ads", "/api/digital-products", "/api/online-store", "/api/lead-finder", "/api/white-label", "/api/websites", "/api/logos", "/api/thumbnails", "/api/seo-geo", "/api/outreach"];
     for (const f of api) {
       const u = urlOf(f);
       if (!OWNER.some((p) => u === p || u.startsWith(`${p}/`))) continue;
@@ -96,6 +96,16 @@ describe("what a reseller can reach", () => {
       const u = urlOf(f);
       if (!/^\/api\/(c|w|bio|book|pay|audit|s|site)\/\[slug\]/.test(u)) continue;
       expect(readFileSync(f, "utf8"), u).toContain("publicRoute(");
+    }
+  });
+
+  it("the AI Meeting webhook and consent routes are public but run inside the workspace that owns the meeting or persona", () => {
+    for (const u of ["/api/webhooks/recall/[id]/[sig]", "/api/ai-consent/[token]", "/api/ai-stage/[id]/[token]", "/api/ai-room/[id]/[token]/[action]"]) {
+      const f = api.find((x) => urlOf(x) === u);
+      expect(f, u).toBeTruthy();
+      const src = readFileSync(f!, "utf8");
+      expect(src, u).toContain("publicRoute(");
+      expect(/^export async function (GET|POST|PUT|PATCH|DELETE)\(/m.test(src), `${u} exports an unwrapped handler`).toBe(false);
     }
   });
 

@@ -12,9 +12,12 @@ export type Profile = NonNullable<ReturnType<typeof profilePayload>>;
 export const TABS = [
   { id: "skills", label: "Skill files" },
   { id: "role", label: "Role" },
+  { id: "duties", label: "Duties & SOPs" },
+  { id: "output", label: "Output" },
   { id: "instructions", label: "Instructions" },
   { id: "workspace", label: "Workspace files" },
   { id: "guardrails", label: "Guardrails" },
+  { id: "rules", label: "Rules" },
   { id: "tiers", label: "Approval tiers" },
   { id: "connectors", label: "Connectors" },
   { id: "memory", label: "Memory" },

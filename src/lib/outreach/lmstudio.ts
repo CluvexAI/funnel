@@ -17,6 +17,12 @@ export { lmBaseUrl };
 
 export interface LmAsked { json: Record<string, unknown> | null; engine: "lmstudio" | "omniroute" | "builtin"; why: string }
 
+// After LM Studio could not be reached, it is not asked again for a minute: a search reads many pages, and each would otherwise wait for the same failure.
+let down: { url: string; until: number } | null = null;
+const DOWN_MS = 60_000;
+/** Forgets that LM Studio was unreachable (the next question tries it again). */
+export const lmForgetDown = (): void => { down = null; };
+
 export async function askLmStudio(system: string, sentence: string, maxTokens = 500, payload?: unknown): Promise<LmAsked> {
   const lm = lmSettings();
   const call = openAgentCall(LMSTUDIO_SLUG, { model: lm.model, maxTokens }, { task: sentence, action: "parse_search" });
@@ -38,6 +44,8 @@ export async function askLmStudio(system: string, sentence: string, maxTokens = 
     const saved = await rescue(reason);
     if (saved) return saved;
     call.log({ input: sentence, output, ok: false, engine: "fallback", fallback: true, latencyMs: Date.now() - started, costUsd: 0 }); return { json: null, engine: "builtin" as const, why }; };
+  const notReached = (): string => `LM Studio could not be reached at ${lm.baseUrl}. Start LM Studio, load a model and turn on its local server (Developer tab > Start Server), or set the right address on the LM Studio connector in AI Agents.`;
+  if (down && down.url === url && Date.now() < down.until) return await fail(notReached(), "LM Studio was not reached a moment ago", "unreachable");
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -54,6 +62,7 @@ export async function askLmStudio(system: string, sentence: string, maxTokens = 
     call.log({ input: sentence, output: text.slice(0, 300), ok: true, engine: "local", fallback: false, outcome: "parse_search", tokensIn: Number(answer.usage?.prompt_tokens) || 0, tokensOut: Number(answer.usage?.completion_tokens) || 0, latencyMs: Date.now() - started, costUsd: 0 });
     return { json: parsed as Record<string, unknown>, engine: "lmstudio", why: "" };
   } catch {
-    return await fail("LM Studio could not be reached. Is its server running and is the address in the Shared connector library right?", "Request failed");
+    down = { url, until: Date.now() + DOWN_MS };
+    return await fail(notReached(), "Request failed");
   }
 }

@@ -5,6 +5,8 @@
 // Company details → submit runs the atomic create transaction.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AnalysisLive, type LiveAnalysis } from "./analysis-live";
+import { failedBuildMessage, incompleteBuildNote } from "./build-problem";
 import { Field, Modal, toast } from "@/components/pipeline/ui";
 import { fetchCategories, fetchSnapshot, listSnapshots, type CategoryOption, searchPlaces, lookupBusiness, analyzeBusiness, getAnalysisJob, launchPortal, getCreateJob, type AnalysisJobView, type CreatePortalPayload, type SnapshotPublic } from "./api";
 import type { PortalCard } from "@/lib/client-portals/types";
@@ -92,6 +94,38 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
   const [launch, setLaunch] = useState<LaunchState | null>(null);
   // Resolvers the launch sequence waits on (Screen A "continue", Screen B "every step shown").
   const continueRef = useRef<(() => void) | null>(null);
+  // The AI agent's analysis, started when Company Details opens so the client can watch it while filling in the form.
+  const [live, setLive] = useState<LiveAnalysis | null>(null);
+  const liveToken = useRef(0);
+  const liveSig = (): string => [details.businessName.trim().toLowerCase(), address.city.trim().toLowerCase(), category === OTHER || !category ? customType.trim().toLowerCase() : category].join("|");
+  async function startLive(): Promise<void> {
+    const business = details.businessName.trim();
+    if (business.length < 2) return;
+    const sig = liveSig();
+    const token = ++liveToken.current;
+    const niche = category === OTHER || !category ? customType.trim() : categories.find((c) => c.id === category)?.label ?? "";
+    setLive({ sig, business, state: "running", view: null });
+    try {
+      const { jobId } = await analyzeBusiness({ businessName: business, city: address.city, niche, ...(category && category !== OTHER ? { category } : {}), idempotencyKey: idempotencyKey.current });
+      const t0 = Date.now();
+      for (;;) {
+        const view = (await getAnalysisJob(jobId)).job;
+        if (token !== liveToken.current) return;
+        setLive({ sig, business, state: view.status === "done" ? "done" : "running", view });
+        if (view.status === "done" || Date.now() - t0 > 60_000) break;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    } catch (e) {
+      if (token === liveToken.current) setLive({ sig, business, state: "error", view: null, error: e instanceof Error ? e.message : undefined });
+    }
+  }
+  // Starts once when the details step opens with a business name (from the address lookup); later edits offer "analyse again" instead of re-running on every keystroke.
+  useEffect(() => {
+    if (step !== 2 || live || details.businessName.trim().length < 2) return;
+    const t = setTimeout(() => { void startLive(); }, 1500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, details.businessName, live]);
   const settledRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -260,9 +294,13 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
     if (linkName.trim()) payload.slug = slugPreview;
     try {
       // 1) 360° analysis as a job — each step appears as the server finishes it. Never blocks the launch.
-      setLaunch({ phase: "analyzing", analysis: null });
       let analysis: AnalysisJobView | null = null;
-      try {
+      if (live?.state === "done" && live.view && live.sig === liveSig()) {
+        // Already analysed while the details were filled in: show the finished findings, no second run.
+        analysis = live.view;
+        setLaunch({ phase: "analyzing", analysis });
+      } else try {
+        setLaunch({ phase: "analyzing", analysis: null });
         const { jobId } = await analyzeBusiness({ businessName: payload.businessName, city: address.city, niche, ...(category && category !== OTHER ? { category } : {}), idempotencyKey: payload.idempotencyKey });
         const t0 = Date.now();
         for (;;) {
@@ -288,13 +326,16 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
         if (build.job.status !== "running") break;
         await new Promise((r) => setTimeout(r, 600));
       }
-      if (build.job.status !== "done" || !build.portal) {
-        throw new Error(build.job.error ?? "The portal could not be built. Nothing was charged.");
+      // A portal that was created but did not pass every check yet still exists: show it, with the reasons. Only a build that produced nothing is an error.
+      const incomplete = build.job.status === "setup_incomplete" && !!build.portal;
+      if ((build.job.status !== "done" && !incomplete) || !build.portal) {
+        throw new Error(failedBuildMessage(build.job));
       }
       await new Promise<void>((resolve) => { settledRef.current = resolve; setTimeout(resolve, 8_000); }); // show every step ticked
       settledRef.current = null;
       const portal = build.portal;
-      toast(
+      if (incomplete) toast(incompleteBuildNote(build.job), "error");
+      else toast(
         build.job.dueCredits > 0 ? `${portal.businessName} created — ${build.job.dueCredits} credits (billing Due).` : `${portal.businessName} created.`,
         "success",
       );
@@ -323,6 +364,7 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
     ) : null}
     <Modal
       id="create-portal-wizard"
+      persistent
       title={step === 0 ? "Select Snapshot Template" : STEPS[step]}
       subtitle={step === 0 ? undefined : `Step ${step + 1} of 3 · New Client Portal`}
       onClose={onClose}
@@ -778,6 +820,7 @@ export function CreateWizard({ onClose, onCreated }: { onClose: () => void; onCr
           <Field label="Client email *">
             <input id="details-email" className="input" type="email" value={details.email} onChange={(e) => setDetails({ ...details, email: e.target.value })} />
           </Field>
+          {live ? <AnalysisLive live={live} stale={live.sig !== liveSig()} onRerun={() => void startLive()} /> : null}
           <Field label="Business name *">
             <input id="details-business-name" className="input" value={details.businessName} onChange={(e) => setDetails({ ...details, businessName: e.target.value })} />
           </Field>

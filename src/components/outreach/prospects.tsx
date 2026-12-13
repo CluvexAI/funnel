@@ -5,6 +5,7 @@ import { BASES, type Basis, type Prospect } from "@/lib/outreach/model";
 import { BASIS_LABEL, STATUS_DOT, hint, lab, row, type Act, type Snap } from "./api";
 import { Menu, MenuItem } from "./menu";
 import { ProspectPage } from "./prospect-page";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 interface Props { snap: Snap; list: string; setList: (l: string) => void; q: string; setQ: (q: string) => void; page: number; setPage: (p: number) => void; act: Act; goSearch?: () => void; goCampaigns?: () => void }
 
@@ -84,7 +85,7 @@ export function Prospects({ snap, list, setList, q, setQ, page, setPage, act, go
           <input className="input" aria-label="New list name" placeholder="New list" value={newList} onChange={(e) => setNewList(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
           <button className="btn btn-secondary" disabled={busy || !newList.trim()} onClick={async () => { const r = await run({ action: "createList", name: newList }, () => "List created."); if (r.ok) { setNewList(""); if (typeof r.data.id === "string") setList(r.data.id); } }}>Add</button>
         </div>
-        {list && !trash ? <button className="btn btn-ghost" style={{ marginTop: 8, color: "#EF4444" }} onClick={() => { if (confirm("Delete this list and its prospects?")) void run({ action: "deleteList", id: list }, () => "List deleted.").then(() => setList("")); }}>Delete this list</button> : null}
+        {list && !trash ? <button className="btn btn-ghost" style={{ marginTop: 8, color: "#EF4444" }} onClick={async () => { if ((await confirmDialog("Delete this list and its prospects?"))) void run({ action: "deleteList", id: list }, () => "List deleted.").then(() => setList("")); }}>Delete this list</button> : null}
       </aside>
 
       <section>
@@ -186,7 +187,7 @@ export function Prospects({ snap, list, setList, q, setQ, page, setPage, act, go
                   ) : (
                     <>
                       <button className="btn btn-secondary" disabled={busy || !ids.length} onClick={() => run({ action: "update", ids, restore: true }, () => "Restored.").then(() => setSel(new Set()))}>Restore</button>
-                      <button className="btn btn-ghost" style={{ color: "#EF4444" }} disabled={busy || !ids.length} onClick={() => confirm("Delete these for good?") && run({ action: "update", ids, purge: true }, () => "Deleted.").then(() => setSel(new Set()))}>Delete for good</button>
+                      <button className="btn btn-ghost" style={{ color: "#EF4444" }} disabled={busy || !ids.length} onClick={async () => (await confirmDialog("Delete these for good?")) && run({ action: "update", ids, purge: true }, () => "Deleted.").then(() => setSel(new Set()))}>Delete for good</button>
                     </>
                   )}
                 </div>

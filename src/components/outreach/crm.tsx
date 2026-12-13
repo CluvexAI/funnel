@@ -5,6 +5,7 @@ import { DEAL_STAGES, LOSS_REASONS, STAGE_LABEL, type DealStage } from "@/lib/ou
 import { periodRange, periodStats, type PeriodKind } from "@/lib/outreach/crm-stats";
 import { toCsv } from "@/lib/outreach/csv";
 import { hint, lab, row, type Act, type Snap } from "./api";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type Deal = Snap["deals"][number];
 export type CrmView = "deals" | "import" | "tasks" | "stats" | "team";
@@ -132,7 +133,7 @@ function DealDialog({ snap, act, deal, onClose }: { snap: Snap; act: Act; deal: 
           <div style={{ ...row, marginTop: "auto" }}>
             <button className="btn btn-primary" style={{ minWidth: 110 }} disabled={busy || !f.title.trim()} onClick={async () => { const made = await save(); if (made) onClose(`Deal "${f.title.trim()}" saved.`); }}>Save</button>
             <button className="btn btn-ghost" onClick={() => onClose()}>Cancel</button>
-            {id ? <button className="btn btn-ghost" style={{ color: "#EF4444", marginLeft: "auto" }} onClick={async () => { if (confirm("Delete this deal?")) { await act({ action: "deleteDeal", id }); onClose("Deal deleted."); } }}>Delete</button> : null}
+            {id ? <button className="btn btn-ghost" style={{ color: "#EF4444", marginLeft: "auto" }} onClick={async () => { if ((await confirmDialog("Delete this deal?"))) { await act({ action: "deleteDeal", id }); onClose("Deal deleted."); } }}>Delete</button> : null}
           </div>
         </div>
 
@@ -490,7 +491,7 @@ export function TasksView({ snap, act, goDeals }: { snap: Snap; act: Act; goDeal
         <div style={{ ...row, marginBottom: 8 }}>
           <strong style={{ fontSize: "0.84rem" }}>{picked.length} selected</strong>
           <button className="btn btn-secondary" onClick={async () => { for (const id of picked) await act({ action: "crmTask", id, task: { done: true } }); setSel(new Set()); }}>Mark done</button>
-          <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={async () => { if (!confirm(`Delete ${picked.length} task(s)?`)) return; for (const id of picked) await act({ action: "deleteCrmTask", id }); setSel(new Set()); }}>Delete</button>
+          <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={async () => { if (!(await confirmDialog(`Delete ${picked.length} task(s)?`))) return; for (const id of picked) await act({ action: "deleteCrmTask", id }); setSel(new Set()); }}>Delete</button>
         </div>
       ) : null}
 
@@ -693,7 +694,7 @@ export function TeamView({ snap, act }: { snap: Snap; act: Act }) {
               </span>
               <span style={row}>
                 <select className="input" aria-label={`Role of ${t.name}`} value={t.role} onChange={(e) => act({ action: "member", id: t.id, member: { role: e.target.value } })}><option value="member">Member</option><option value="manager">Manager</option><option value="owner">Owner</option></select>
-                <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={() => confirm(`Remove ${t.name}? Their deals and tasks stay, unassigned.`) && act({ action: "deleteMember", id: t.id })}>Remove</button>
+                <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={async () => (await confirmDialog(`Remove ${t.name}? Their deals and tasks stay, unassigned.`)) && act({ action: "deleteMember", id: t.id })}>Remove</button>
               </span>
             </div>
           );

@@ -8,6 +8,7 @@ import { getPresets, resolveAccess, TOOLS, updateRecord } from "@/lib/admin/acce
 import { listAudit, recordAudit } from "@/lib/admin/audit";
 import { adminRoute } from "@/lib/admin/route";
 import { extendTrial, getAccount, holdAccount, markPaid, releaseAccount, resendInvite, resetSignIn, userOfReseller, type Actor } from "@/lib/admin/workspaces";
+import { runResellerTransfers } from "@/lib/reselling/transfer";
 import { adjust, balanceOf, ledgerOf } from "@/lib/credits/store";
 import { usageSummary } from "@/lib/workspace-quota";
 
@@ -77,7 +78,10 @@ async function handlePost(request: NextRequest, actor: Actor, ctx: Ctx): Promise
 
 export const POST = adminRoute(async (request: NextRequest, actor: Actor, ctx: Ctx) => {
   try {
-    return await handlePost(request, actor, ctx);
+    const res = await handlePost(request, actor, ctx);
+    // A block / suspend (or an extend that did not happen) can leave an account stopped: hand its leads and clients to the host right away.
+    try { runResellerTransfers(); } catch (e) { console.error("[transfer] after account action failed:", e); }
+    return res;
   } catch (e) {
     // Always answer with JSON, so the admin sees the real reason instead of a blank 500.
     console.error("[control] account action failed:", e);

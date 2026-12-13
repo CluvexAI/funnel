@@ -10,6 +10,7 @@ import { LIMITS, POST_TYPES, captionFor, platformInfo, type PlatformKey, type Po
 import { api, type PublicAccount } from "./api";
 import { useSocial } from "./context";
 import { PlatformDot, card, input, label, muted } from "./ui";
+import { promptDialog } from "@/components/ui/dialogs";
 
 export interface Prefill { caption?: string; link?: string; type?: PostType }
 
@@ -136,7 +137,7 @@ export function Composer({ post, prefill, onClose, onSaved }: { post: SocialPost
 
   const saveTemplate = async () => {
     if (!brand) return;
-    const name = window.prompt("Name this template");
+    const name = (await promptDialog("Name this template"));
     if (!name) return;
     const r = await api.saveTemplate(brand.id, { name, caption, link, type });
     setError(r.ok ? "" : r.error); setSaved(r.ok ? `Saved as template "${name}".` : "");

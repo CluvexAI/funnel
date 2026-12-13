@@ -110,6 +110,12 @@ export function emptyPortalsDb(): PortalsDb {
 
 const io = docIO("client-portals", "PORTALS_STORE_PATH", "client-portals-store.json");
 
+/** The first record for each key; a repeat of the same id (a record saved twice) is dropped so lists and keys stay unique. */
+function uniqueBy<T>(list: T[], key: (x: T) => string): T[] {
+  const seen = new Set<string>();
+  return list.filter((x) => { const k = key(x); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
 function sanitize(raw: unknown): PortalsDb {
   const base = emptyPortalsDb();
   if (!raw || typeof raw !== "object") return base;
@@ -120,8 +126,8 @@ function sanitize(raw: unknown): PortalsDb {
     creditBalance: typeof src.creditBalance === "number" ? src.creditBalance : base.creditBalance,
     creditLedger: arr<CreditLedgerEntry>(src.creditLedger),
     pricing: arr<PortalPricing>(src.pricing).length > 0 ? arr<PortalPricing>(src.pricing) : base.pricing,
-    portals: arr<ClientPortal>(src.portals),
-    billing: arr<PortalBilling>(src.billing),
+    portals: uniqueBy(arr<ClientPortal>(src.portals), (p) => p.id),
+    billing: uniqueBy(arr<PortalBilling>(src.billing), (b) => b.portalId),
     sessions: arr<PortalSession>(src.sessions),
     audit: arr<PortalAuditEntry>(src.audit),
     domains: arr<PortalDomain>(src.domains),

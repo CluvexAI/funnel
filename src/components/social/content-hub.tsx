@@ -9,6 +9,7 @@ import { api } from "./api";
 import { useSocial } from "./context";
 import { CategoryTab, ReviewTab, RssTab } from "./content-more";
 import { PlatformDot, StatusPill, card, input, label, muted } from "./ui";
+import { confirmDialog, promptDialog } from "@/components/ui/dialogs";
 
 const SUBTABS = ["Bulk upload", "Recurring", "Templates", "Approval", "Review", "RSS", "Category queue"] as const;
 type Sub = (typeof SUBTABS)[number];
@@ -186,7 +187,7 @@ function Recurring() {
                 <td style={{ padding: "8px 10px", fontSize: "0.82rem", color: r.status === "active" ? "#22C55E" : "#EAB308" }}>{r.status === "active" ? "Active" : "Paused"}</td>
                 <td style={{ padding: "8px 10px", textAlign: "right", whiteSpace: "nowrap" }}>
                   <button type="button" className="btn-secondary" style={small} onClick={() => brand && void api.setRecurring(brand.id, r.id, r.status === "active" ? "paused" : "active").then(load)}>{r.status === "active" ? "Pause" : "Resume"}</button>{" "}
-                  <button type="button" className="btn-secondary" style={{ ...small, color: "#EF4444" }} onClick={() => { if (brand && window.confirm("Delete this rule? Posts it already made stay in the Planner.")) void api.deleteRecurring(brand.id, r.id, window.confirm("Also remove its posts that have not gone out yet?")).then(load); }}>Delete</button>
+                  <button type="button" className="btn-secondary" style={{ ...small, color: "#EF4444" }} onClick={async () => { if (brand && (await confirmDialog("Delete this rule? Posts it already made stay in the Planner."))) void api.deleteRecurring(brand.id, r.id, (await confirmDialog("Also remove its posts that have not gone out yet?"))).then(load); }}>Delete</button>
                 </td>
               </tr>
             ))}
@@ -265,7 +266,7 @@ function Approval() {
   const decide = async (p: SocialPost, ok: boolean) => {
     if (!brand) return;
     let note = "";
-    if (!ok) { const n = window.prompt("What should change? (shown to the author)"); if (n === null) return; note = n; }
+    if (!ok) { const n = (await promptDialog("What should change? (shown to the author)")); if (n === null) return; note = n; }
     const r = ok ? await api.approve(brand.id, p.id) : await api.reject(brand.id, p.id, note);
     if (!r.ok) setError(r.error); else setError("");
     await load();

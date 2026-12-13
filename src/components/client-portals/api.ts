@@ -616,6 +616,7 @@ export interface AnalysisJobView {
   notOffered: string[];
   summary: string;
   confidence: number;
+  verdict?: { level: "go" | "warn" | "needs_owner"; label: string; reasons: string[] } | null;
 }
 
 /** Starts the 360° analysis shown before a portal launches (Google listing + website + web + competitors). */
@@ -641,6 +642,7 @@ export interface CreateJobView {
   error: string | null;
   dueCredits: number;
   portalId: string | null;
+  parity?: { total: number; passed: number; failures: { id: string; reason: string }[] } | null;
 }
 
 /** Launches the wizard's real build job; returns at once with { jobId } — poll getCreateJob. */

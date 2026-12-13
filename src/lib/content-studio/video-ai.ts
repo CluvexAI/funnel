@@ -144,7 +144,7 @@ export async function planEdits(req: PlanRequest): Promise<PlanResult> {
   const key = agentApiKey("content-studio-video-ai");
   if (agentCanCall("content-studio-video-ai")) {
     // Prompt additions, model and limit come from the agent's published config (Admin > AI agents); until then, today's values.
-    const call = openAgentCall("content-studio-video-ai", { model: process.env.CS_ANTHROPIC_MODEL || "claude-sonnet-4-5", maxTokens: 3000 }, { task: req.businessName ?? "", action: "draft_video_script" });
+    const call = openAgentCall("content-studio-video-ai", { model: process.env.CS_ANTHROPIC_MODEL || "claude-sonnet-5-5", maxTokens: 3000 }, { task: req.businessName ?? "", action: "draft_video_script" });
     if (call.stopped) return { plans: builtinPlans(req), provider: "builtin", note: "The video planner is paused or has reached its spend cap, so a built-in plan was made instead." };
     const started = Date.now();
     const label = `${req.fileName ?? "upload"} · ${req.mode}`;

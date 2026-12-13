@@ -11,7 +11,9 @@ const nextConfig: NextConfig = {
   // Dev assets (/_next/*, HMR) are blocked for cross-origin hosts by default,
   // which froze /shop/:slug on its "Loading…" skeleton when opened via the LAN
   // IP from a phone. Hostname-only entries (no scheme/port) per Next.js docs.
-  allowedDevOrigins: ["192.168.31.94", "192.168.*.*"],
+  // *.trycloudflare.com: the tunnel that lets guests and Recall reach AI Meeting rooms (/room/...) while developing. Without it Next refuses the page's own
+  // scripts (403) from that address, so the join page shows but its buttons do nothing.
+  allowedDevOrigins: ["192.168.31.94", "192.168.*.*", "*.trycloudflare.com"],
   experimental: {
     agentFeedback: true,
     // No on-disk Turbopack cache for `next dev`. A cache left by a dev server that was stopped abruptly (or by one that ran while other tools wrote into

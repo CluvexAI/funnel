@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { formatPrice, slugify, type Course, type CourseStats } from "@/lib/courses/shared";
 import { uploadFile } from "./upload";
 import { StudentsTab } from "./students-tab";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 interface AcademyView {
   id: string; slug: string; name: string; tagline: string; logo: string; status: "draft" | "live";
@@ -186,7 +187,7 @@ export function AcademyDashboard({ id }: { id: string }) {
       {tab === "payment" && <PaymentTab a={a} onSave={patch} />}
 
       {tab === "academy" && <SettingsTab a={a} onSave={patch} onDelete={async () => {
-        if (!window.confirm(`Delete "${a.name}" and all its courses, enrollments and questions? This can't be undone.`)) return;
+        if (!(await confirmDialog(`Delete "${a.name}" and all its courses, enrollments and questions? This can't be undone.`))) return;
         const res = await fetch(`/api/courses/${id}`, { method: "DELETE" });
         if (res.ok) router.push("/courses"); else setError("Couldn't delete the academy.");
       }} />}

@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { applyParentContext, beaconOutbox, captureTouch, flushOutbox, inIframe } from "@/lib/tracking/client";
+import { installMetaPixels, applyParentContext, beaconOutbox, captureTouch, flushOutbox, inIframe } from "@/lib/tracking/client";
 
 /** Mounted once in the root layout. Records the visitor's ad click / UTMs on every page (so they survive page hops) and re-sends
  *  any lead a previous page could not deliver. Renders nothing; runs after hydration, so it can't affect the first render. */
@@ -10,6 +10,7 @@ export function TouchCapture() {
   const pathname = usePathname();
   useEffect(() => {
     captureTouch(/^\/(f|p|embed)(\/|$)/.test(pathname));
+    if (pathname.startsWith("/f/")) void installMetaPixels();
     void flushOutbox();
     const online = () => void flushOutbox();
     window.addEventListener("online", online);

@@ -6,10 +6,14 @@
 
 import { createHash } from "node:crypto";
 import { costUsd } from "./model";
+import { renderGlobalPolicy, renderPolicy } from "./policy";
+import { renderDuties } from "./duties";
+import { renderTools } from "./tool-defs";
 import {
-  draftVersion, getAgent, getAgentConnectors, getGuardrails, getMemory, getTiers, listConnectors, listFiles, liveVersion, masterPaused,
-  queueApproval, recordRun, capStatus,
+  draftVersion, getAgent, getAgentConnectors, getGuardrails, getDuties, getGlobalPolicy, getMemory, getPolicy, getTiers, listConnectors, listFiles, liveVersion, masterPaused,
+  queueApproval, recordRun, capStatus, getOutputSpec,
 } from "./store";
+import { saveRunOutput } from "./output-store";
 import { EMPTY_ROLE, type Agent, type AgentFile, type AgentRun, type AgentVersion, type Guardrails, type LoadedAgentConfig, type Tier, type TierOutcome } from "./types";
 
 /** In tests with no store path set, the runtime stays out of the way (agents keep their built-in prompts). */
@@ -32,11 +36,16 @@ function sopMatches(files: AgentFile[], task: string): AgentFile[] {
 /** How much supporting skill text one prompt may carry (the SKILL.md itself always loads in full). */
 export const SUPPORT_BUDGET_BYTES = 12 * 1024;
 
+/** The Company's global rules, then this agent's rules, then its tools guide, then its responsibilities and SOPs: the text added after its role and instructions. */
+export const guidanceFor = (slug: string): string => [renderGlobalPolicy(getGlobalPolicy()), renderPolicy(getPolicy(slug)), renderDuties(getDuties(slug)), renderTools(slug)].filter((x) => x.trim()).join("\n\n");
+
 export interface PromptParts {
   version: AgentVersion;
   guardrails: Guardrails;
   files: AgentFile[];
   maxMemoryKb: number;
+  /** This agent's own rules (renderPolicy output). Placed after the role and instructions, before guardrails and files. */
+  policy?: string;
 }
 
 /**
@@ -60,6 +69,9 @@ export function assemblePrompt(p: PromptParts, task = ""): string {
     ].filter(Boolean).join("\n"));
   }
   if (v.instructions.trim()) out.push(v.instructions.trim());
+  // The agent's rules come right after the agent's own role and instructions (so an untouched agent's original prompt still comes first, byte for
+  // byte) and before its guardrails, files, memory and skills. They state that they win over anything that conflicts.
+  if (p.policy?.trim()) out.push(p.policy.trim());
 
   const gr: string[] = [];
   if (g.brandVoice.trim()) gr.push(`Brand voice: ${g.brandVoice.trim()}`);
@@ -102,12 +114,12 @@ function filesFor(slug: string, version: AgentVersion): AgentFile[] {
 
 /** The prompt exactly as the agent would run it for a given version (live or draft) — used by the test runner and the preview. */
 export function promptForVersion(slug: string, version: AgentVersion, task = ""): string {
-  return assemblePrompt({ version, guardrails: getGuardrails(slug), files: filesFor(slug, version), maxMemoryKb: getMemory(slug).maxKb }, task);
+  return assemblePrompt({ version, guardrails: getGuardrails(slug), files: filesFor(slug, version), maxMemoryKb: getMemory(slug).maxKb, policy: guidanceFor(slug) }, task);
 }
 
 /** Identifies everything that shapes a loaded config, so a change to ANY of it (connectors, tiers, memory settings too) is picked up on the next run. */
 function configHash(agent: Agent, version: AgentVersion, files: AgentFile[], g: Guardrails, extra: unknown): string {
-  return createHash("sha256").update(JSON.stringify([agent.status, version.id, version.model, version.maxTokens, files.map((f) => `${f.path}:${f.hash}`), g, extra])).digest("hex").slice(0, 16);
+  return createHash("sha256").update(JSON.stringify([getGlobalPolicy(), getPolicy(agent.slug), getDuties(agent.slug), agent.status, version.id, version.model, version.maxTokens, files.map((f) => `${f.path}:${f.hash}`), g, extra])).digest("hex").slice(0, 16);
 }
 
 const cache = new Map<string, LoadedAgentConfig>();
@@ -131,11 +143,12 @@ export function resolveAgent(slug: string, opts: { task?: string; now?: number }
     const key = `${slug}:${hash}:${task}`;
     const hit = cache.get(key);
     if (hit) return { ok: true, config: hit };
+    const policy = guidanceFor(slug);
     const library = listConnectors();
     const config: LoadedAgentConfig = {
       agent, version,
-      systemPrompt: assemblePrompt({ version, guardrails, files, maxMemoryKb: memory.maxKb }, task),
-      supplement: assemblePrompt({ version: { ...version, role: { ...EMPTY_ROLE }, instructions: "" }, guardrails, files, maxMemoryKb: memory.maxKb }, task),
+      systemPrompt: assemblePrompt({ version, guardrails, files, maxMemoryKb: memory.maxKb, policy }, task),
+      supplement: assemblePrompt({ version: { ...version, role: { ...EMPTY_ROLE }, instructions: "" }, guardrails, files, maxMemoryKb: memory.maxKb, policy }, task),
       model: version.model, maxTokens: version.maxTokens, guardrails, tiers: getTiers(slug), memory,
       // Only the connectors this agent may use, at the access level set.
       connectors: getAgentConnectors(slug).flatMap((c) => { const l = library.find((x) => x.id === c.connectorId); return l ? [{ ...c, type: l.type, name: l.name }] : []; }),
@@ -226,12 +239,20 @@ export function recordAgentRun(slug: string, r: RunInfo): AgentRun | null {
     const model = r.backupModel || (r.model ?? cfg?.model ?? "");
     const tokensIn = r.tokensIn ?? 0;
     const tokensOut = r.tokensOut ?? 0;
-    return recordRun({
+    const run = recordRun({
       agent: slug, versionId: cfg?.version.id ?? null, versionN: cfg?.version.n ?? null, at: Date.now(), input: r.input, output: r.output, ok: r.ok, engine: r.engine, model,
       tokensIn, tokensOut, costUsd: r.costUsd ?? costUsd(model, tokensIn, tokensOut), latencyMs: r.latencyMs ?? 0, tierOutcome: r.tierOutcome ?? "n/a", fallback: r.fallback ?? false,
       outcome: r.outcome ?? "", source: r.source ?? "run",
       ...(r.backupModel ? { backupModel: r.backupModel, failoverReason: (r.failoverReason ?? "").slice(0, 40) } : {}),
     });
+    // The agent's Output option: also keep this run's answer as a file (the whole answer, not the clipped copy in the run log).
+    if (r.ok && (r.source ?? "run") === "run") {
+      try {
+        const spec = getOutputSpec(slug);
+        if (spec.enabled) saveRunOutput(spec, { slug, agentName: getAgent(slug)?.name ?? slug, runId: run.id, at: run.at, input: r.input, output: r.output });
+      } catch { /* a file that cannot be saved never breaks the agent */ }
+    }
+    return run;
   } catch {
     return null;
   }

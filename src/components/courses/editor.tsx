@@ -13,6 +13,7 @@ import {
 import { LOOSE, mapLesson, moveLesson, moveSection, removeLesson } from "@/lib/courses/curriculum";
 import { CourseView } from "./view";
 import { probeVideoDuration, uploadFile } from "./upload";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type SaveState = "saved" | "saving" | "error";
 type Drag = { kind: "lesson"; id: string } | { kind: "section"; id: string } | null;
@@ -211,7 +212,7 @@ export function CourseEditor({ academyId, courseId }: { academyId: string; cours
                   <button className="ce-ico" aria-label={collapsed.has(s.id) ? "Expand section" : "Collapse section"} onClick={() => setCollapsed((cur) => { const n = new Set(cur); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })}>{collapsed.has(s.id) ? "▸" : "▾"}</button>
                   <input className="ce-sec-title" value={s.title} maxLength={120} aria-label="Section title" onChange={(e) => update({ sections: c.sections.map((x) => (x.id === s.id ? { ...x, title: e.target.value } : x)) })} />
                   <span className="ce-count">{s.lessons.length} lesson{s.lessons.length === 1 ? "" : "s"}</span>
-                  <button className="ce-ico del" aria-label="Delete section" onClick={() => { if (s.lessons.length && !window.confirm(`Delete "${s.title}" and its ${s.lessons.length} lesson(s)?`)) return; update({ sections: c.sections.filter((x) => x.id !== s.id) }); }}>🗑</button>
+                  <button className="ce-ico del" aria-label="Delete section" onClick={async () => { if (s.lessons.length && !(await confirmDialog(`Delete "${s.title}" and its ${s.lessons.length} lesson(s)?`))) return; update({ sections: c.sections.filter((x) => x.id !== s.id) }); }}>🗑</button>
                 </div>
                 {!collapsed.has(s.id) && (
                   <div className="ce-lessons">
@@ -287,7 +288,7 @@ export function CourseEditor({ academyId, courseId }: { academyId: string; cours
           </section>
 
           <button className="ce-delete" onClick={async () => {
-            if (!window.confirm(`Delete "${c.title}"? Its enrollments and questions will be removed too.`)) return;
+            if (!(await confirmDialog(`Delete "${c.title}"? Its enrollments and questions will be removed too.`))) return;
             pending.current = {}; if (timer.current) window.clearTimeout(timer.current);
             const res = await fetch(`/api/courses/${academyId}/courses/${courseId}`, { method: "DELETE" });
             if (res.ok) window.location.assign(`/courses/${academyId}`); else setPubError("Couldn't delete the course.");

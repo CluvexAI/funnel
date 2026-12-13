@@ -1,11 +1,11 @@
 // AI Video Creation: where the Open-Higgsfield studio is, whether it is running, and the script that starts it. No network, nothing started.
 import { describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkStudio, STUDIO_BASE, studioLinks, studioOrigin } from "../studio";
 // scripts/higgsfield.mjs is a plain Node script
-import { STUDIO_BASE as SCRIPT_BASE, applySeedancePatch, patchHash, readOrMakeToken, seedanceApplied, studioEnv, studioPort, withEncryptionKey } from "../../../../scripts/higgsfield.mjs";
+import { STUDIO_BASE as SCRIPT_BASE, applySeedancePatch, patchHash, productionSettings, readOrMakeToken, seedanceApplied, studioEnv, studioPort, withEncryptionKey, kieKeyFromEnvText, applyIncomingImagePatch, incomingImageApplied, applyDurationDropdownPatch, durationDropdownApplied } from "../../../../scripts/higgsfield.mjs";
 
 const env = (o: Record<string, string>) => o as unknown as NodeJS.ProcessEnv;
 const json = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status });
@@ -143,5 +143,52 @@ describe("the Seedance provider patch", () => {
       put(root, "patches/open-higgsfield-embed.patch", "embed v2");
       expect(patchHash(root)).not.toBe(both);
     } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+});
+
+describe("the studio's own address", () => {
+  it("is never replaced by Cluvex's APP_ORIGIN (the studio compares it with the Origin Cluvex sends for every change)", () => {
+    const s = productionSettings({ APP_ORIGIN: "http://localhost:3000", GENERATION_ENABLED: "false" }, 3010, "/studio");
+    expect(s.APP_ORIGIN).toBe("http://localhost:3010");
+    expect(s.GENERATION_ENABLED).toBe("false"); // other settings can still be overridden
+  });
+});
+
+describe("the Kie AI key the studio is started with", () => {
+  it("reads only KIE_API_KEY from an env file", () => {
+    expect(kieKeyFromEnvText("A=1\nKIE_API_KEY=abc123\nB=2\n")).toBe("abc123");
+    expect(kieKeyFromEnvText('KIE_API_KEY="abc 123"  # note')).toBe("abc 123");
+    expect(kieKeyFromEnvText("export KIE_API_KEY='k'")).toBe("k");
+  });
+  it("gives nothing when it is missing, empty or only a similar name", () => {
+    expect(kieKeyFromEnvText("")).toBe("");
+    expect(kieKeyFromEnvText("KIE_API_KEY=\n")).toBe("");
+    expect(kieKeyFromEnvText("MY_KIE_API_KEY=x\nKIE_API_KEY_OLD=y")).toBe("");
+    expect(kieKeyFromEnvText(undefined as unknown as string)).toBe("");
+  });
+});
+
+describe("the picture-to-video fix", () => {
+  it("is a patch the studio's start script knows to apply, and notices when it is already in", () => {
+    const patch = readFileSync(path.join(process.cwd(), "patches", "open-higgsfield-incoming-image.patch"), "utf8");
+    expect(patch).toContain("cluvex:incoming-image");
+    expect(patch).toContain("CommandBar.tsx");
+    expect(incomingImageApplied(path.join(process.cwd(), "no-such-studio-folder"))).toBe(false);
+    expect(applyIncomingImagePatch(process.cwd(), path.join(process.cwd(), "no-such-studio-folder"))).toMatch(/git apply failed|already|skipped/);
+  });
+});
+
+describe("the duration dropdown", () => {
+  it("is a patch the start script applies, and notices when it is already in", () => {
+    const patch = readFileSync(path.join(process.cwd(), "patches", "open-higgsfield-duration-dropdown.patch"), "utf8");
+    expect(patch).toContain("cluvex:duration-dropdown");
+    expect(patch).toContain("DurationPill.tsx");
+    expect(patch).toContain('role="listbox"');
+    expect(patch).toContain("/ai-video?long=1");
+    expect(patch).toContain("cluvex-long-prefill");
+    expect(patch).toContain("LONG_LENGTHS");
+    expect(durationDropdownApplied(path.join(process.cwd(), "no-such-studio-folder"))).toBe(false);
+    expect(applyDurationDropdownPatch(process.cwd(), path.join(process.cwd(), "no-such-studio-folder"))).toMatch(/git apply failed|already|skipped/);
+    expect(durationDropdownApplied(path.join(process.cwd(), "open-higgsfield"))).toBe(true);
   });
 });

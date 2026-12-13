@@ -40,7 +40,7 @@ export interface ProbeResult {
 export const MAX_OUTPUT_SECONDS = 180;
 export const MIN_CLIP_SECONDS = 0.5;
 
-function capture(args: string[], cwd?: string): Promise<{ code: number; stderr: string }> {
+export function capture(args: string[], cwd?: string): Promise<{ code: number; stderr: string }> {
   return new Promise((resolve, reject) => {
     const p = spawn(ffmpegPath(), args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: true, cwd });
     let err = "";
@@ -55,7 +55,7 @@ function capture(args: string[], cwd?: string): Promise<{ code: number; stderr: 
   });
 }
 
-async function mustRun(args: string[], cwd?: string): Promise<void> {
+export async function mustRun(args: string[], cwd?: string): Promise<void> {
   const r = await capture(args, cwd);
   if (r.code !== 0) throw new Error(`ffmpeg exited ${r.code}: ${r.stderr.split("\n").slice(-4).join(" ").trim().slice(0, 300)}`);
 }

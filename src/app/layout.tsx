@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { Inter, Playfair_Display } from "next/font/google";
 import "./globals.css";
 import { TouchCapture } from "@/components/funnel/touch-capture";
+import { DialogHost } from "@/components/ui/dialogs";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -33,6 +34,7 @@ export default function RootLayout({
       {/* Browser extensions (e.g. ColorZilla's cz-shortcut-listen) add attributes to <body> before React loads. */}
       <body suppressHydrationWarning>
         {children}
+        <DialogHost />
         <Suspense fallback={null}>
           <TouchCapture />
         </Suspense>

@@ -3,6 +3,7 @@
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { kieConfigured, kieImage } from "@/lib/ai-images/kie";
 import { openAiImage } from "@/lib/ai-images/openai";
 import { recordUploadOwner } from "@/lib/uploads/owners";
 import { newStoredName } from "@/lib/uploads/rules";
@@ -68,7 +69,7 @@ export async function exportVariant(spec: ThumbnailSpec, format: ExportFormat, w
   return { url: `/api/uploads/${name}`, bytes: r.bytes.length, ext: r.ext };
 }
 
-/** A background picture from gpt-image-1, cropped to 16:9 and saved as an upload. Null on any failure: the caller uses designed art instead. */
+/** A background picture from Kie AI (when KIE_API_KEY is set) or gpt-image-1, cropped to the thumbnail size and saved as an upload. Null on any failure: the caller uses designed art instead. */
 export async function aiBackground(scene: string, ws: WorkspaceId, aspect: AspectKey = "16:9"): Promise<string | null> {
   const prompt = [
     `A YouTube thumbnail background: ${scene.slice(0, 400)}.`,
@@ -76,7 +77,12 @@ export async function aiBackground(scene: string, ws: WorkspaceId, aspect: Aspec
     "No text, no letters, no numbers, no logos, no watermarks, no recognisable real people.",
   ].join(" ");
   // The picture is asked for in the nearest shape the image service makes, then cropped to the exact size.
-  const png = await openAiImage({ prompt, size: aspect === "16:9" ? "1536x1024" : aspect === "1:1" ? "1024x1024" : "1024x1536" });
+  let png: Buffer | null = null;
+  if (kieConfigured()) {
+    const made = await kieImage({ prompt, key: process.env.KIE_API_KEY ?? "", aspect: aspect === "16:9" ? "16:9" : aspect === "1:1" ? "1:1" : "9:16" });
+    png = made?.bytes ?? null;
+  }
+  if (!png) png = await openAiImage({ prompt, size: aspect === "16:9" ? "1536x1024" : aspect === "1:1" ? "1024x1024" : "1024x1536" });
   if (!png) return null;
   try {
     const sharp = await sharpLib();

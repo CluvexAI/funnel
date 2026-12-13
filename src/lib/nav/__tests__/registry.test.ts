@@ -34,15 +34,25 @@ describe("registry", () => {
 });
 
 describe("unlock chain and sidebar", () => {
-  it("shows only unlocked tools; locked agency tools stay hidden", () => {
+  it("shows the core tools with no leads or audits", () => {
     const labels = flat(none);
     expect(labels).toEqual(expect.arrayContaining(["Lead Finder", "Link in Bio", "Digital Products", "Pipeline CRM", "Client Portals"]));
-    for (const hidden of ["AI Audit", "Sales Pipeline", "Record Sale"]) expect(labels).not.toContain(hidden);
   });
 
-  it("one lead unlocks AI Audit, Sales Pipeline and Record Sale", () => {
-    const labels = flat({ leads: 1, audits: 0 });
-    for (const shown of ["AI Audit", "Sales Pipeline", "Record Sale"]) expect(labels).toContain(shown);
+  it("Sales Pipeline and Record Sale are always unlocked, so they open with no leads or audits", () => {
+    for (const key of ["sales-pipeline", "record-sale"]) {
+      const app = appByKey(key)!;
+      expect(isUnlocked(app, none)).toBe(true);
+      expect(isOpenable(app, none)).toBe(true);
+    }
+    expect(flat(none)).toEqual(expect.arrayContaining(["Sales Pipeline", "Record Sale"]));
+  });
+
+  it("AI Audit is always unlocked: its page searches for businesses itself, so it needs no lead first", () => {
+    const audit = appByKey("ai-audit")!;
+    expect(isUnlocked(audit, none)).toBe(true);
+    expect(isOpenable(audit, none)).toBe(true);
+    expect(flat(none)).toContain("AI Audit");
   });
 
   it("Outreach is always unlocked: it opens its page and shows in the sidebar with no leads or audits", () => {

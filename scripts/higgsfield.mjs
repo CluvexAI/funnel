@@ -25,6 +25,14 @@ export function withEncryptionKey(text, makeKey = () => randomBytes(32).toString
   return { text: `${keep}${sep}${KEY}=${key}\n`, added: true };
 }
 
+/** The value of KIE_API_KEY in a .env file's text ("" when it is missing or empty). Only that one setting is ever read; nothing else from Cluvex's env files goes to the studio. */
+export function kieKeyFromEnvText(text) {
+  const m = /^\s*(?:export\s+)?KIE_API_KEY\s*=\s*(.*)$/m.exec(text ?? "");
+  if (!m) return "";
+  const v = m[1].replace(/\s+#.*$/, "").trim().replace(/^(["'])(.*)\1$/, "$2").trim();
+  return v;
+}
+
 /** A port number from HIGGSFIELD_PORT, or 3010. */
 export const studioPort = (env = process.env) => {
   const n = Number(env.HIGGSFIELD_PORT);
@@ -38,6 +46,8 @@ const BASE_MARK = ".cluvex-base-path";
 const BUILD_MARK = ".cluvex-build";
 const PATCH = "patches/open-higgsfield-embed.patch";
 const SEEDANCE_PATCH = "patches/open-higgsfield-seedance.patch";
+const INCOMING_IMAGE_PATCH = "patches/open-higgsfield-incoming-image.patch";
+const DURATION_PATCH = "patches/open-higgsfield-duration-dropdown.patch";
 
 /** The private token Cluvex sends with every request to the studio: made once, kept in the studio folder, never printed. */
 export function readOrMakeToken(dir, makeKey = () => randomBytes(32).toString("base64url")) {
@@ -69,11 +79,23 @@ export const productionEnv = (port, dir) => ({
   GENERATION_ENABLED: "true",
 });
 
+/** Settings of Cluvex's own environment that must never reach the studio: APP_ORIGIN there is Cluvex's address, but the studio's own address is what its same-origin check compares with (Cluvex sends that as the Origin of every change). */
+export const studioOwn = ["APP_ORIGIN"];
+
+/** Bumped when the studio's own source is changed here (for example its model catalogue), so a production build made before is built again. */
+export const STUDIO_REVISION = "kie-market-5";
+
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
 
-/** A fingerprint of the Cluvex patches (the embed patch, and the Seedance provider on top of it): the studio is built again when either changes. */
+/** The production settings for the studio: its own defaults, which Cluvex's environment may override except for the studio's own address. */
+export const productionSettings = (parent, port, dir) => {
+  const own = productionEnv(port, dir);
+  return { ...own, ...pick(parent, Object.keys(own).filter((k) => !studioOwn.includes(k))) };
+};
+
+/** A fingerprint of the Cluvex patches (the embed patch, the Seedance provider and the incoming-image fix): the studio is built again when any changes. */
 export function patchHash(root) {
-  const files = [PATCH, SEEDANCE_PATCH].map((name) => path.join(root, name)).filter((file) => existsSync(file));
+  const files = [PATCH, SEEDANCE_PATCH, INCOMING_IMAGE_PATCH, DURATION_PATCH].map((name) => path.join(root, name)).filter((file) => existsSync(file));
   if (!files.length) return "none";
   const hash = createHash("sha256");
   for (const file of files) hash.update(readFileSync(file));
@@ -105,6 +127,35 @@ export function applySeedancePatch(root, dir) {
   return r.status === 0 ? "applied" : `git apply failed: ${(r.stderr || r.stdout || "").trim()}`;
 }
 
+/** The fix for a picture sent to video while the chosen model takes none is in the studio once its marker comment is in the command bar. */
+export const incomingImageApplied = (dir) => {
+  const file = path.join(dir, "src", "features", "studio", "components", "command-bar", "CommandBar.tsx");
+  try { return readFileSync(file, "utf8").includes("cluvex:incoming-image"); } catch { return false; }
+};
+
+/** Applies patches/open-higgsfield-incoming-image.patch: a picture sent to video switches to a video model that takes pictures. Returns "applied", "already", "skipped" or an error text. */
+export function applyIncomingImagePatch(root, dir) {
+  if (incomingImageApplied(dir)) return "already";
+  const file = path.join(root, INCOMING_IMAGE_PATCH);
+  if (!existsSync(file)) return "skipped";
+  const r = spawnSync("git", ["apply", "--whitespace=nowarn", file], { cwd: dir, encoding: "utf8" });
+  return r.status === 0 ? "applied" : `git apply failed: ${(r.stderr || r.stdout || "").trim()}`;
+}
+
+/** The duration list is a dropdown in the studio once its marker comment is in DurationPill. */
+export const durationDropdownApplied = (dir) => {
+  try { return readFileSync(path.join(dir, "src", "features", "studio", "components", "command-bar", "DurationPill.tsx"), "utf8").includes("cluvex:duration-dropdown"); } catch { return false; }
+};
+
+/** Applies patches/open-higgsfield-duration-dropdown.patch. Returns "applied", "already", "skipped" or an error text. */
+export function applyDurationDropdownPatch(root, dir) {
+  if (durationDropdownApplied(dir)) return "already";
+  const file = path.join(root, DURATION_PATCH);
+  if (!existsSync(file)) return "skipped";
+  const r = spawnSync("git", ["apply", "--whitespace=nowarn", file], { cwd: dir, encoding: "utf8" });
+  return r.status === 0 ? "applied" : `git apply failed: ${(r.stderr || r.stdout || "").trim()}`;
+}
+
 export function main() {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
   const dir = path.join(root, "open-higgsfield");
@@ -119,6 +170,13 @@ export function main() {
   const seedance = applySeedancePatch(root, dir);
   if (seedance === "applied") console.log("Added the Seedance provider to the studio.");
   else if (seedance !== "already" && seedance !== "skipped") console.warn(`Seedance was not added: ${seedance}`);
+  // A small fix on top: if it cannot be applied the studio still starts, without it.
+  const incoming = applyIncomingImagePatch(root, dir);
+  if (incoming === "applied") console.log("Added the picture-to-video fix to the studio.");
+  else if (incoming !== "already" && incoming !== "skipped") console.warn(`The picture-to-video fix was not added: ${incoming}`);
+  const duration = applyDurationDropdownPatch(root, dir);
+  if (duration === "applied") console.log("Made the duration list a dropdown in the studio.");
+  else if (duration !== "already" && duration !== "skipped") console.warn(`The duration dropdown was not added: ${duration}`);
   if (!existsSync(path.join(dir, "node_modules"))) {
     console.log("Installing the studio's packages (first run only)...");
     const r = spawnSync("npm install", { cwd: dir, stdio: "inherit", shell: true });
@@ -133,11 +191,21 @@ export function main() {
   // every start and build exit at once), a non-standard NODE_ENV breaks its build, and a DATABASE_URL meant for Cluvex fails its local-storage startup check.
   const env = { ...process.env, ...studioEnv(token) };
   for (const k of ["TURBOPACK", "TURBOPACK_DEV", "NODE_ENV", "DATABASE_URL"]) delete env[k];
+  // Kie AI: the studio connects to it by itself when KIE_API_KEY is in its environment, which gives it every Kie image and video model. When the studio is started
+  // from a terminal (npm run higgsfield) Cluvex's .env.local was not loaded, so the key is read from there (only that one setting; the value is never printed).
+  if (!env.KIE_API_KEY?.trim()) {
+    for (const f of [".env.local", ".env"]) {
+      const file = path.join(root, f);
+      const key = existsSync(file) ? kieKeyFromEnvText(readFileSync(file, "utf8")) : "";
+      if (key) { env.KIE_API_KEY = key; break; }
+    }
+  }
+  console.log(env.KIE_API_KEY?.trim() ? "Kie AI key found: the studio will offer the Kie AI models." : "No KIE_API_KEY found in Cluvex's .env.local: add it there, or connect Kie AI on the studio's Providers page.");
   const dev = process.env.HIGGSFIELD_DEV === "1";
 
   if (!dev) {
     // A production build: no compiling on the first visit, no page reloads, a small download. It is built once, and again when the base path or the Cluvex patch changes.
-    const stamp = `${STUDIO_BASE}|${patchHash(root)}`;
+    const stamp = `${STUDIO_BASE}|${patchHash(root)}|${STUDIO_REVISION}`;
     const mark = path.join(dir, BUILD_MARK);
     if (!existsSync(path.join(dir, ".next", "BUILD_ID")) || !existsSync(mark) || readFileSync(mark, "utf8").trim() !== stamp) {
       console.log("Building the studio (first run, and after an update; takes a few minutes)...");
@@ -147,7 +215,7 @@ export function main() {
       writeFileSync(mark, `${stamp}
 `);
     }
-    Object.assign(env, productionEnv(port, dir), pick(process.env, Object.keys(productionEnv(port, dir))));
+    Object.assign(env, productionSettings(process.env, port, dir));
   } else {
     // Development mode (HIGGSFIELD_DEV=1): the base path is compiled in, so a changed one needs a fresh cache.
     const mark = path.join(dir, BASE_MARK);

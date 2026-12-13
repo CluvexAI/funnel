@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { parseDnc } from "@/lib/outreach/dnc";
 import { hint, post, row, type Act } from "./api";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 interface DncRow { kind: "email" | "domain" | "linkedin"; value: string; reason: string; at: number; removable: boolean }
 interface ListData { rows: DncRow[]; total: number; all: number; counts: { email: number; domain: number; linkedin: number }; page: number }
@@ -72,7 +73,7 @@ export function DoNotContact({ act }: { act: Act }) {
           <h2 style={{ margin: 0, fontSize: "1.35rem", fontWeight: 500 }}>Do not contact list</h2>
           <p style={{ ...hint, margin: "2px 0 0" }}>Nobody here is ever emailed or given a LinkedIn task, in any campaign. People who click Unsubscribe and addresses that bounce are added automatically, and can&apos;t be removed.</p>
         </div>
-        <button className="btn btn-secondary" style={{ color: "#EF4444" }} disabled={!data?.all} title="Removes what you added by hand or in bulk. Unsubscribes and bounces stay." onClick={async () => { if (!confirm("Remove everything you added by hand or in bulk? Unsubscribes and bounced addresses stay on the list.")) return; const r = await act({ action: "clearSuppressions" }); setReport(null); setErr(""); if (r.ok) { setPage(0); void load(); setErr(`Removed ${r.data.removed} entr${r.data.removed === 1 ? "y" : "ies"}.`); } else setErr(r.error); }}>🗑 Remove added entries</button>
+        <button className="btn btn-secondary" style={{ color: "#EF4444" }} disabled={!data?.all} title="Removes what you added by hand or in bulk. Unsubscribes and bounces stay." onClick={async () => { if (!(await confirmDialog("Remove everything you added by hand or in bulk? Unsubscribes and bounced addresses stay on the list."))) return; const r = await act({ action: "clearSuppressions" }); setReport(null); setErr(""); if (r.ok) { setPage(0); void load(); setErr(`Removed ${r.data.removed} entr${r.data.removed === 1 ? "y" : "ies"}.`); } else setErr(r.error); }}>🗑 Remove added entries</button>
       </div>
 
       <div style={{ background: "var(--bg-hover, rgba(127,127,127,.07))", borderRadius: 14, padding: 18, marginBottom: 16 }}>

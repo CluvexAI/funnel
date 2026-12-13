@@ -13,6 +13,7 @@ import { DesignTab } from "./design-tab";
 import { DomainModal } from "./domain-modal";
 import { TemplatePanel } from "./template-panel";
 import { flattenBlocks, liveHostOf, type BioBlock, type BioPage } from "@/lib/link-in-bio/shared";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type Draft = {
   name: string; bio: string; avatarUrl: string; template: string; accent: string; logoSize: number; showLogo: boolean; showName: boolean;
@@ -161,7 +162,7 @@ export function LinkInBioEditor() {
   };
 
   const remove = async (target: BioPage) => {
-    if (!window.confirm(`Delete "${target.name}"? Its address will stop working.`)) return;
+    if (!(await confirmDialog(`Delete "${target.name}"? Its address will stop working.`))) return;
     const r = await api(`/api/link-in-bio/${target.id}`, "DELETE");
     if (!r.ok) return toast(String(r.error ?? "Could not delete."), "error");
     await loadPages();

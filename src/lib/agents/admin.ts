@@ -1,16 +1,18 @@
 // What the admin screens load: the registry rows and one agent's whole profile, built from the store. Secrets never appear here:
 // a connector shows only whether its environment variable is set.
 
+import { pluginManifests } from "./plugins";
 import { listAudit } from "@/lib/admin/audit";
 import { promptForVersion } from "./runtime";
 import { checkAgent } from "./conformance";
 import { PARAM_SCHEMAS } from "./params";
 import { wiringFor } from "./wiring";
-import { keyStatus } from "./keys";
+import { keyStatus, PROVIDERS, providerFor } from "./keys";
+import { listOutputs } from "./output-store";
 import { isOverlayAgent } from "./use";
 import { lastPassRate, outcomeCounts, statsByVersion, versionStats } from "./stats";
 import {
-  allRuns, draftVersion, getAgent, getAgentConnectors, getGuardrails, getMemory, getTiers, listAgents, listApprovals, listConnectors, listFiles, listReviews, listRuns,
+  allRuns, draftVersion, getAgent, getAgentConnectors, getGuardrails, getDuties, getOutputSpec, getGlobalPolicy, getMemory, getPolicy, getTiers, listAgents, listApprovals, listConnectors, listFiles, listReviews, listRuns,
   listSchedules, listSuggestions, listTestRuns, listTests, listVersions, liveVersion, masterPaused, spendThisMonth, capStatus, getSettings, allSchedules, spendThisMonthAll,
 } from "./store";
 import { CLASS_LABEL, type Agent, type Connector } from "./types";
@@ -28,9 +30,18 @@ export interface RegistryRow {
   filesFound: number; filesTotal: number; filesConnected: number;
   /** The conformance check: skill, memory, instructions, connectors, tiers. */
   conformance: "pass" | "warn" | "fail"; confFail: number; confWarn: number;
+  /** Which provider and model the agent calls: Claude by default. A rules-based agent has no model. */
+  provider: string; providerLabel: string; model: string;
 }
 
-export const connectorView = (c: Connector) => ({ id: c.id, type: c.type, name: c.name, secretRef: c.secretRef, notes: c.notes, configured: !!c.enc || (c.secretRef ? !!process.env[c.secretRef]?.trim() : false), hasKey: !!c.enc, last4: c.last4 ?? "", baseUrl: c.baseUrl ?? "", model: c.model ?? "" });
+export const connectorView = (c: Connector) => ({ id: c.id, type: c.type, name: c.name, secretRef: c.secretRef, notes: c.notes, configured: !!c.enc || (c.secretRef ? !!process.env[c.secretRef]?.trim() : false), hasKey: !!c.enc, last4: c.last4 ?? "", baseUrl: c.baseUrl ?? "", model: c.model ?? "", videoModel: c.videoModel ?? "", target: c.target ?? "", authHeader: c.authHeader ?? "", tools: c.tools ?? [], config: c.config ?? {} });
+
+/** The model an agent calls: its live version, else its draft, else "" (no model). A rules-based agent and the ad drawer show no model. */
+function modelOf(a: Agent): string {
+  if (a.cls === "C") return "";
+  const m = (liveVersion(a.slug)?.model ?? draftVersion(a.slug)?.model ?? "").trim();
+  return m === "—" ? "" : m;
+}
 
 export function registrySummary(now = Date.now()) {
   const runs = allRuns();
@@ -49,12 +60,13 @@ export function registrySummary(now = Date.now()) {
       effectiveCapUsd: cap.capUsd, capWarn: cap.warn, capStoppedBy: cap.stoppedBy,
       filesFound: wiring.files.filter((f) => f.exists).length, filesTotal: wiring.files.length, filesConnected: wiring.connectedFiles,
       conformance: conf?.status ?? "fail", confFail: conf?.fail ?? 0, confWarn: conf?.warn ?? 0,
+      provider: providerFor(a.slug), providerLabel: PROVIDERS[providerFor(a.slug)].label, model: modelOf(a),
       needsOwner: !a.owner.trim(), schedulesDisabled: schedules.filter((s) => s.agent === a.slug && s.status === "disabled").length,
     };
   });
   // Agents with no owner come first: nobody can publish a change to them until someone is named.
   rows.sort((x, y) => Number(y.needsOwner) - Number(x.needsOwner));
-  return { masterPause: masterPaused(), settings: getSettings(), globalSpendUsd: spendThisMonthAll(now), agents: rows, connectors: listConnectors().map(connectorView), pendingApprovals: rows.reduce((n, r) => n + r.pendingApprovals, 0) };
+  return { masterPause: masterPaused(), settings: getSettings(), globalSpendUsd: spendThisMonthAll(now), globalPolicy: getGlobalPolicy(), agents: rows, connectors: listConnectors().map(connectorView), pendingApprovals: rows.reduce((n, r) => n + r.pendingApprovals, 0) };
 }
 
 export function profilePayload(slug: string, now = Date.now()) {
@@ -74,8 +86,14 @@ export function profilePayload(slug: string, now = Date.now()) {
     live, draft, versions: listVersions(slug),
     files: listFiles(slug),
     guardrails: getGuardrails(slug),
+    policy: getPolicy(slug),
+    duties: getDuties(slug),
+    output: getOutputSpec(slug),
+    outputs: listOutputs(slug),
     tiers: getTiers(slug),
     connectorLibrary: library.map(connectorView),
+    plugins: pluginManifests(),
+    otherAgents: listAgents().filter((x) => x.slug !== slug).map((x) => ({ slug: x.slug, name: x.name, cls: x.cls })),
     agentConnectors: getAgentConnectors(slug),
     memory: getMemory(slug),
     schedules: listSchedules(slug),

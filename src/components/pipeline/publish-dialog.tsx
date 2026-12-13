@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { FIELD_MODES, FORM_LIMITS, slugify, type FieldMode, type PipelineForm } from "@/lib/pipeline-forms/shared";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 const card: React.CSSProperties = { background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: 16 };
 const muted: React.CSSProperties = { color: "var(--text-muted)", fontSize: "0.84rem", lineHeight: 1.6 };
@@ -76,7 +77,7 @@ export function PublishDialog({ pipelineId, pipelineName, firstStage, onClose, o
   };
 
   const remove = async () => {
-    if (!window.confirm("Delete this page? Its address stops working. Leads that already came in stay in the pipeline.")) return;
+    if (!(await confirmDialog("Delete this page? Its address stops working. Leads that already came in stay in the pipeline."))) return;
     setBusy(true); setError("");
     const r = await call<object>(`/api/crm/forms/${encodeURIComponent(pipelineId)}`, { method: "DELETE" });
     setBusy(false);

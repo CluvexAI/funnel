@@ -12,6 +12,7 @@ import { ProductForm } from "./product-form";
 import { ProductGrid, type ProductRow } from "./my-products";
 import { StoreFront } from "./storefront";
 import { STORE_ACCENTS, STORE_FONTS, STORE_LAYOUTS, STORE_TEMPLATES, safeStoreFont, safeStoreLayout, templateOf, type PublicProduct, type SellerProduct, type StoreFont, type StoreLayout, type StoreProfile } from "@/lib/digital-products/shared";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type Tab = "products" | "orders" | "storefront" | "payment";
 type Look = Pick<StoreProfile, "name" | "headline" | "tagline" | "logoUrl" | "accent" | "template"> & { font: StoreFont; layout: StoreLayout };
@@ -145,7 +146,7 @@ export function StoreConsole({ initial, onBack, onChange }: { initial: StoreProf
     await loadProducts();
   };
   const removeProduct = async (p: ProductRow) => {
-    if (!window.confirm(`Delete "${p.title}" and its files? Past orders are kept, but buyers lose access to the files.`)) return;
+    if (!(await confirmDialog(`Delete "${p.title}" and its files? Past orders are kept, but buyers lose access to the files.`))) return;
     await api(`/api/digital-products/products/${p.id}`, "DELETE");
     await loadProducts();
   };

@@ -5,10 +5,13 @@ import { useState } from "react";
 import { PageHead, StatusBadge } from "@/components/control/ui";
 import { TABS, useProfile, usd, type TabId } from "./shared";
 import { GuardrailsTab, InstructionsTab, RoleTab, SkillsTab, TiersTab, WorkspaceTab } from "./tabs-config";
+import { RulesTab } from "./policy-panel";
+import { DutiesTab } from "./duties-panel";
+import { OutputTab } from "./output-panel";
 import { ConnectorsTab, MemoryTab, PerformanceTab, SchedulingTab, TestingTab } from "./tabs-ops";
 import { ImproveTab, LearnTab, ReviewTab } from "./tabs-review";
 
-/** One agent's profile: 14 tabs. Edits go to a draft; Review publishes. */
+/** One agent's profile: 17 tabs. Edits go to a draft; Review publishes. */
 export function AgentProfileScreen({ slug }: { slug: string }) {
   const a = useProfile(slug);
   const [tab, setTab] = useState<TabId>("skills");
@@ -100,6 +103,9 @@ export function AgentProfileScreen({ slug }: { slug: string }) {
         {tab === "instructions" ? <InstructionsTab {...props} /> : null}
         {tab === "workspace" ? <WorkspaceTab {...props} /> : null}
         {tab === "guardrails" ? <GuardrailsTab {...props} /> : null}
+        {tab === "rules" ? <RulesTab {...props} /> : null}
+      {tab === "duties" ? <DutiesTab {...props} /> : null}
+        {tab === "output" ? <OutputTab {...props} /> : null}
         {tab === "tiers" ? <TiersTab {...props} /> : null}
         {tab === "connectors" ? <ConnectorsTab {...props} /> : null}
         {tab === "memory" ? <MemoryTab {...props} /> : null}

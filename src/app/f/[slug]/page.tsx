@@ -96,13 +96,15 @@ function PublicFunnelContent() {
   const tracking = builderDoc?.tracking;
   useEffect(() => {
     if (!tracking || isPreview) return;
-    return injectTrackingCode(tracking);
+    // The server already put the header code into the HTML (layout.tsx): injecting it again would count every page view twice.
+    const serverHasHeader = !!document.getElementById("cx-server-pixel");
+    return injectTrackingCode(serverHasHeader ? { ...tracking, header: "" } : tracking);
   }, [tracking, isPreview]);
 
   // Guided-editor funnels: base pixel on the opt-in page (live views only, like builder funnels).
   const guidedBase = builderDoc ? "" : state.trackingBase ?? "";
   useEffect(() => {
-    if (!guidedBase.trim() || isPreview) return;
+    if (!guidedBase.trim() || isPreview || document.getElementById("cx-server-pixel")) return;
     return injectTrackingCode({ header: guidedBase, footer: "" });
   }, [guidedBase, isPreview]);
 

@@ -68,7 +68,7 @@ export function saveDestination(input: Record<string, unknown>): { ok: true; des
     tokenEnc: token ? cipher.encrypt(token) : cur?.tokenEnc ?? "", tokenEnc2: token2 ? cipher.encrypt(token2) : cur?.tokenEnc2,
     extra, testCode: clip(input.testCode, 60),
     eventName: clip(input.eventName, 60) || DEFAULT_EVENT[platform].lead, wonEventName: clip(input.wonEventName, 60) || DEFAULT_EVENT[platform].won,
-    consentRule: input.consentRule === "consent" ? "consent" : "always", createdAt: cur?.createdAt ?? Date.now(),
+    consentRule: input.consentRule === "consent" ? "consent" : "always", loadPixel: platform === "meta" && input.loadPixel === true, createdAt: cur?.createdAt ?? Date.now(),
   };
   saveDest(cur ? list.map((x) => (x.id === d.id ? d : x)) : [...list, d]);
   return { ok: true, destination: d };

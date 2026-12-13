@@ -8,6 +8,7 @@ import { confirmDialog } from "@/components/pipeline/ui";
 import {
   CURRENCIES, PAYMENT_KINDS, formatMoney, type Currency, type GatewayId, type GatewayView, type PayLink, type PaymentKind, type Transaction,
 } from "@/lib/payments/shared";
+import { alertDialog } from "@/components/ui/dialogs";
 
 const fetchJson = async (url: string, init?: RequestInit) => {
   const res = await fetch(url, { cache: "no-store", ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
@@ -258,7 +259,7 @@ export function PaymentsHub({ onGoIntegrations }: { onGoIntegrations?: () => voi
     const r = action === "paid"
       ? await fetchJson(`/api/settings/payments/transactions/${t.id}`, { method: "PATCH", body: JSON.stringify({ action: "paid" }) })
       : await fetchJson(`/api/settings/payments/transactions/${t.id}`, { method: "DELETE" });
-    if (!r.ok) window.alert(r.d.error ?? "Couldn't update the order.");
+    if (!r.ok) (await alertDialog(r.d.error ?? "Couldn't update the order."));
     void load();
   };
   const copy = async (l: PayLink) => { try { await navigator.clipboard.writeText(`${origin}/pay/${l.slug}`); setCopied(l.id); window.setTimeout(() => setCopied(""), 1500); } catch { /* blocked */ } };

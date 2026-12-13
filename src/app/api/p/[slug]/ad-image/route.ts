@@ -1,7 +1,7 @@
 // POST /api/p/:slug/ad-image — the picture for the Instant Ad Builder's ad preview.
 //   { niche, offer } → { ok: true, url, engine: "openai" | "art" }
 // Grounded on the same business analysis as the copy (never shows what the business doesn't offer).
-// gpt-image-1 when OPENAI_API_KEY is set, designed in-app art otherwise. Behind the owner session; rate limited.
+// Kie AI when KIE_API_KEY is set (then ElevenLabs, Gemini, gpt-image-1), designed in-app art otherwise. Behind the owner session; rate limited.
 
 import { NextResponse, connection } from "next/server";
 import type { NextRequest } from "next/server";

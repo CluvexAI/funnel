@@ -78,7 +78,7 @@ describe("what the AI Employee searched", () => {
     expect(s).toMatchObject({ today: 2, week: 2, total: 2, people: 5 });
     expect(s.history[0]).toMatchObject({ kind: "google", page: 1, found: 2, added: 2, q: expect.stringContaining("digital-marketer") });
     // a search that was skipped (Google not set up) is not counted
-    await G.googleFind(f, 0, true, meter, { configured: () => false, now: NOW });
+    await G.googleFind(f, 0, true, meter, { configured: () => false, browserOn: () => false, now: NOW });
     expect(H.searchStats(NOW).total).toBe(2);
     expect(H.searchStats(NOW + 3 * 86_400_000).today).toBe(0);
   }));
@@ -107,7 +107,7 @@ describe("a goal given to the AI Employee", () => {
     const some = { configured: () => true, ask: ask as never, now: NOW, fetchSerp: async (_q: string, p: number) => ({ ok: true as const, provider: "brightdata", items: p === 0 ? items(4, "z") : [] }) };
     const out = await G.runGoal({ goal: "Digital marketers in India", target: 50, listId: "mine" }, meter, some);
     expect(out).toMatchObject({ ok: true, stopped: "no-more", added: 4, listId: "mine", listName: "My list", pages: 2 });
-    expect(await G.runGoal({ goal: "Plumbers", target: 10 }, meter, { configured: () => false })).toMatchObject({ ok: true, stopped: "skipped", added: 0, why: expect.stringMatching(/isn't set up/) });
+    expect(await G.runGoal({ goal: "Plumbers", target: 10 }, meter, { configured: () => false, browserOn: () => false })).toMatchObject({ ok: true, stopped: "skipped", added: 0, why: expect.stringMatching(/isn't set up/) });
     expect(await G.runGoal({ goal: "  " }, meter)).toMatchObject({ ok: false, status: 400 });
   }));
 });

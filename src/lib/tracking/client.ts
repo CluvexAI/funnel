@@ -95,6 +95,30 @@ export function beaconOutbox(): void {
 
 export const lastEventId = (): string | null => { try { return sessionStorage.getItem(LAST_EVENT); } catch { return null; } };
 
+/** Meta's standard base code for the given pixel ids: load fbevents.js once, init each pixel, one PageView. Only numeric ids are accepted. */
+export function metaPixelSnippet(ids: string[]): string | null {
+  const ok = ids.filter((id) => /^\d{5,20}$/.test(id));
+  if (!ok.length) return null;
+  const base = "!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');";
+  return base + ok.map((id) => "fbq('init','" + id + "');").join("") + "fbq('track','PageView');";
+}
+
+/** Load the Meta pixel(s) the admin enabled, unless the page already has one (the owner pasted base code in the Tracking tab). */
+export async function installMetaPixels(): Promise<void> {
+  const has = () => typeof (window as unknown as { fbq?: unknown }).fbq === "function";
+  if (typeof window === "undefined" || has()) return;
+  try {
+    const r = await fetch("/api/t/pixels", { cache: "no-store" });
+    const ids: string[] = r.ok ? ((await r.json()) as { meta?: string[] }).meta ?? [] : [];
+    if (has()) return; // the page installed its own while we asked
+    const code = metaPixelSnippet(ids);
+    if (!code) return;
+    const s = document.createElement("script");
+    s.textContent = code;
+    document.head.appendChild(s);
+  } catch { /* no pixel: server-side events still go out */ }
+}
+
 type Fn = (...a: unknown[]) => void;
 /** Fire whichever browser pixels are on the page with the lead's event id (server-side CAPI uses the same id, so each platform dedupes). */
 export function firePixels(eventId: string): string[] {

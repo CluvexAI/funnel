@@ -131,7 +131,9 @@ describe("scheduler", () => {
     const failing = store.saveSchedule("ai-ads-promote", { cron: daily, task: "run_tests", label: "tests" }, admin, isValidCron);
     if (!failing.ok) throw new Error(failing.error);
     store.updateSettings({ maxScheduleFailures: 2 }, admin);
-    await runDueAgentSchedules(t9(15)); // no test cases yet: fails
+    // A case the built-in path can never satisfy, so every scheduled run fails (with no saved cases the four starter cases run and pass).
+    store.saveTest("ai-ads-promote", { type: "golden", name: "impossible", input: "x", expectContains: ["zzz-never-appears"] }, admin);
+    await runDueAgentSchedules(t9(15));
     expect(store.getSchedule(failing.schedule.id)!.status).toBe("failed");
     const report = await runDueAgentSchedules(t9(16));
     const s = store.getSchedule(failing.schedule.id)!;

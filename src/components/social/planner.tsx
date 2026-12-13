@@ -8,6 +8,7 @@ import { api, type PostPage } from "./api";
 import { CalendarView } from "./calendar";
 import { useSocial } from "./context";
 import { PlatformDot, STATUS_LABEL, StatusPill, card, input, muted } from "./ui";
+import { confirmDialog, promptDialog } from "@/components/ui/dialogs";
 
 const fmt = (t: number | null) => (t === null ? "—" : new Date(t).toLocaleString(undefined, { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }));
 const dayInput = (t: number) => new Date(t - new Date(t).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
@@ -50,9 +51,9 @@ export function Planner() {
 
   const act = async (p: SocialPost, action: "cancel" | "publish-now" | "duplicate" | "delete" | "approve" | "reject") => {
     if (!brand) return;
-    if (action === "delete" && !window.confirm("Delete this post?")) return;
+    if (action === "delete" && !(await confirmDialog("Delete this post?"))) return;
     let note = "";
-    if (action === "reject") { const n = window.prompt("What should change? (shown to the author)"); if (n === null) return; note = n; }
+    if (action === "reject") { const n = (await promptDialog("What should change? (shown to the author)")); if (n === null) return; note = n; }
     setBusy(p.id);
     const r = action === "delete" ? await api.deletePost(brand.id, p.id) : action === "approve" ? await api.approve(brand.id, p.id) : action === "reject" ? await api.reject(brand.id, p.id, note) : await api.act(brand.id, p.id, action);
     setBusy("");

@@ -5,6 +5,7 @@ import { DataTable, fmtTime, td, tdStrong, useApi } from "@/components/control/u
 import type { registrySummary } from "@/lib/agents/admin";
 import { FILE_KIND_LABEL, TIERS, TIER_HELP, TIER_LABEL, type AgentFile, type FileKind, type RoleSpec, type Tier } from "@/lib/agents/types";
 import { Field, Panel, SideBySide, ta, type ProfileApi } from "./shared";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type P = { p: NonNullable<ProfileApi["profile"]>; a: ProfileApi };
 
@@ -46,7 +47,7 @@ function FileEditor({ p, a, kinds, title, subtitle, defaultPath }: P & { kinds: 
               <td style={td}>{fmtTime(f.updatedAt)}<div style={{ fontSize: "0.66rem", color: "var(--text-muted)" }}>{f.author}</div></td>
               <td style={{ ...td, whiteSpace: "nowrap" }}>
                 <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.55rem", marginRight: 6 }} onClick={() => edit(f)}>Open</button>
-                <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.55rem", color: "var(--red-400)" }} onClick={() => { if (window.confirm(`Delete ${f.path}?`)) void a.act({ action: "delete-file", id: f.id }, "File deleted."); }}>Delete</button>
+                <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.55rem", color: "var(--red-400)" }} onClick={async () => { if ((await confirmDialog(`Delete ${f.path}?`))) void a.act({ action: "delete-file", id: f.id }, "File deleted."); }}>Delete</button>
               </td>
             </tr>
           ))}
@@ -167,7 +168,7 @@ export function InstructionsTab({ p, a }: P) {
         {rules ? null : <Field label="Instructions"><textarea className="input" style={ta(18)} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} /></Field>}
         {rules ? null : (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0 1rem" }}>
-            <Field label="Model" hint="For example claude-sonnet-5-5."><input className="input" value={model} onChange={(e) => setModel(e.target.value)} /></Field>
+            <Field label="Model" hint={p.apiKey.provider === "openai" ? "An OpenAI model, for example gpt-4o-mini. A Claude name here is ignored: the connector's default model is used." : p.apiKey.provider === "lmstudio" ? "The model name in LM Studio. A Claude name here is ignored." : "For example claude-sonnet-5-5."}><input className="input" value={model} onChange={(e) => setModel(e.target.value)} /></Field>
             <Field label="Token limit" hint="The most the model may write per run."><input className="input" inputMode="numeric" value={maxTokens} onChange={(e) => setMaxTokens(e.target.value.replace(/\D/g, ""))} /></Field>
           </div>
         )}
@@ -208,7 +209,7 @@ export function InstructionsTab({ p, a }: P) {
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
           <button className="btn-primary" onClick={() => void a.act({ action: "save-draft", instructions: rules ? undefined : text, model: rules ? undefined : model, maxTokens: rules ? undefined : Number(maxTokens) || 0, params: keys.length || schema.length ? params : undefined }, "Saved to the draft.")}>Save to draft</button>
           <button className="btn-secondary" onClick={() => setShowPrompt((s) => !s)}>{showPrompt ? "Hide" : "Preview"} the assembled prompt</button>
-          {p.draft ? <button className="btn-secondary" style={{ color: "var(--red-400)" }} onClick={() => { if (window.confirm("Throw away the draft?")) void a.act({ action: "discard-draft" }, "Draft discarded."); }}>Discard draft</button> : null}
+          {p.draft ? <button className="btn-secondary" style={{ color: "var(--red-400)" }} onClick={async () => { if ((await confirmDialog("Throw away the draft?"))) void a.act({ action: "discard-draft" }, "Draft discarded."); }}>Discard draft</button> : null}
         </div>
       </Panel>
       {showPrompt ? (

@@ -12,7 +12,7 @@ import { builtinCopies, builtinOffers, cleanCopies, cleanOffers, COPY_COUNT, MAX
 export * from "./ad-text";
 
 const CLAUDE_API_URL = "https://api.anthropic.com/v1/messages";
-const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-4-5";
+const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-5-5";
 const AGENT = "ad-offers-agent";
 
 export async function generateAdOffers(input: OfferInput): Promise<{ offers: string[]; source: "ai" | "builtin" }> {

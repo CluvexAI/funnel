@@ -11,7 +11,7 @@
 //
 // Server only.
 
-import { agentApiKey, backupFor, lmSettings, LM_DEFAULT_MODEL, LM_NO_KEY, providerFor } from "./keys";
+import { agentApiKey, backupFor, lmSettings, LM_DEFAULT_MODEL, LM_NO_KEY, openaiModel, openaiSettings, providerFor } from "./keys";
 import { getBackup } from "./store";
 import type { AgentRun } from "./types";
 
@@ -33,11 +33,13 @@ function content(v: unknown): string | Part[] {
   return parts.every((p) => p.type === "text") ? parts.map((p) => p.text).join("\n") : parts;
 }
 
-export function toChatRequest(anthropicBody: Record<string, unknown>, model: string) {
+export function toChatRequest(anthropicBody: Record<string, unknown>, model: string, openai = false) {
   const messages: { role: string; content: unknown }[] = [];
   const system = textOf(anthropicBody.system);
   if (system) messages.push({ role: "system", content: system });
   for (const m of (anthropicBody.messages as { role?: string; content?: unknown }[] | undefined) ?? []) messages.push({ role: m.role === "assistant" ? "assistant" : "user", content: content(m.content) });
+  // OpenAI's reasoning and GPT-5 models take max_completion_tokens and refuse a temperature; the others take the classic fields.
+  if (openai && /^(o\d|gpt-5)/i.test(model)) return { model, messages, max_completion_tokens: anthropicBody.max_tokens, stream: false };
   return { model, messages, max_tokens: anthropicBody.max_tokens, temperature: typeof anthropicBody.temperature === "number" ? anthropicBody.temperature : 0.2, stream: false };
 }
 
@@ -48,11 +50,11 @@ export function lmModel(requested: unknown, connectorModel: string): string {
 }
 
 /** One OpenAI-compatible chat call (LM Studio, OmniRoute), answered in the shape the agents read: content[].text, usage and stop_reason. A refusal keeps its status. */
-export async function chatCompletions(c: { baseUrl: string; key: string; body: Record<string, unknown>; model: string; signal?: AbortSignal }): Promise<Response> {
+export async function chatCompletions(c: { baseUrl: string; key: string; body: Record<string, unknown>; model: string; signal?: AbortSignal; openai?: boolean }): Promise<Response> {
   const res = await fetch(`${c.baseUrl}/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json", ...(c.key && c.key !== LM_NO_KEY ? { authorization: `Bearer ${c.key}` } : {}) },
-    body: JSON.stringify(toChatRequest(c.body, c.model)),
+    body: JSON.stringify(toChatRequest(c.body, c.model, c.openai === true)),
     signal: c.signal,
   });
   if (!res.ok) return new Response(await res.text().catch(() => ""), { status: res.status });
@@ -125,10 +127,13 @@ export function runTags(res: Response | undefined | null, base: "claude" | "loca
   return { engine: base };
 }
 
-export function modelFetch(slug: string, opts: { budgetMs?: number } = {}): typeof fetch {
+/** `noTools`: never add the agent's tools to this call (an agent that is being asked a question by another agent). */
+export function modelFetch(slug: string, opts: { budgetMs?: number; noTools?: boolean; depth?: number; trail?: string[] } = {}): typeof fetch {
   const budget = Math.max(2 * MIN_BACKUP_MS, opts.budgetMs ?? DEFAULT_BUDGET_MS);
   return (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    const lm = providerFor(slug) === "lmstudio";
+    const prov = providerFor(slug);
+    const lm = prov === "lmstudio";
+    const oa = prov === "openai";
     const key = agentApiKey(slug);
     const backup = backupFor(slug);
     let body: Record<string, unknown> = {};
@@ -143,8 +148,21 @@ export function modelFetch(slug: string, opts: { budgetMs?: number } = {}): type
     const started = Date.now();
     // With a backup ready the main call gets a share of the time; without one it runs exactly as today, on the caller's own signal.
     const signal = backup ? AbortSignal.any([...(init?.signal ? [init.signal] : []), AbortSignal.timeout(Math.round(budget * PRIMARY_SHARE))]) : init?.signal ?? undefined;
-    const main = (): Promise<Response> => {
-      if (!lm) return fetch(input, backup ? { ...init, signal } : init);
+    const main = async (): Promise<Response> => {
+      if (oa) {
+        // OpenAI: the agent's own request (system, messages, limits) is sent as a chat request. Tools (function calling) are Claude-only for now.
+        const s = openaiSettings();
+        return chatCompletions({ baseUrl: s.baseUrl, key, body, model: openaiModel(body.model, s.model), signal, openai: true });
+      }
+      if (!lm) {
+        const sent = backup ? { ...init, signal } : init;
+        // An agent with tools (Connectors tab) gets them attached and the calls run for it; an agent with none sends exactly this request, untouched.
+        if (!opts.noTools) {
+          const withTools = await (await import("./tools")).claudeToolLoop(slug, input, sent, body, { depth: opts.depth, trail: opts.trail });
+          if (withTools) return withTools;
+        }
+        return fetch(input, sent);
+      }
       const s = lmSettings();
       return chatCompletions({ baseUrl: s.baseUrl, key, body, model: lmModel(body.model, s.model), signal });
     };

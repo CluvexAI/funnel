@@ -3,12 +3,14 @@
 import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const dir = mkdtempSync(path.join(os.tmpdir(), "outreach-gf-"));
 process.env.OUTREACH_STORE_PATH = path.join(dir, "o.json");
 process.env.OUTREACH_STORE_PATH_RS_1 = path.join(dir, "o1.json");
 process.env.OUTREACH_STORE_PATH_RS_2 = path.join(dir, "o2.json");
+process.env.OUTREACH_STORE_PATH_RS_3 = path.join(dir, "o3.json");
+process.env.OUTREACH_STORE_PATH_RS_4 = path.join(dir, "o4.json");
 process.env.OUTREACH_GOOGLE_SEARCHES_PER_DAY = "3";
 
 const L = await import("../linkedin-db");
@@ -90,6 +92,7 @@ describe("finding people on Google for the form", () => {
   ];
   const deps = (over: Partial<import("../google-find").Deps> = {}): import("../google-find").Deps => ({
     configured: () => true,
+    browserOn: () => false, // these tests never open a real browser
     fetchSerp: async () => ({ ok: true, provider: "google-cse", items }),
     ask: async (_s: string, _t: string, _m?: number, payload?: unknown) => ({ json: payload ? { results: (payload as { results: { i: number }[] }).results.map((r) => ({ i: r.i, email: r.i === 0 ? "asha@gmail.com" : "" })) } : { intitle: "digital-marketer", location: "India" }, engine: "lmstudio" as const, why: "" }),
     ...over,
@@ -190,5 +193,67 @@ describe("writing the people found to the LinkedIn database", () => {
       expect(twice).toMatchObject({ ok: true, dbError: fails.error });
     });
     process.env.OUTREACH_GOOGLE_SEARCHES_PER_DAY = "3";
+  });
+});
+
+describe("the daily number counts queries, the agent's other wordings, and why the agent did not answer", () => {
+  const items = [{ title: "Asha Rao - Developer | LinkedIn", snippet: "Kolkata, West Bengal, India · Developer", url: "https://www.linkedin.com/in/asha-rao-x" }];
+  const base = (over: Partial<import("../google-find").Deps> = {}): import("../google-find").Deps => ({ configured: () => true, fetchSerp: async () => ({ ok: true, provider: "brightdata", items }), browserOn: () => false, ...over });
+
+  it("counts a query once however many pages it reads, and a later page is not stopped by the number that query just reached", async () => {
+    await runInWorkspace("rs_3", async () => {
+      const limit = P.GOOGLE_SEARCH_LIMIT();
+      const used = P.googleUsage().used;
+      for (let i = used; i < limit - 1; i++) await G.googleFind(f({ jobTitles: ["Count" + i] }), 0, false, meter, base());
+      expect(P.googleUsage().used).toBe(limit - 1);
+      const first = await G.googleFind(f({ jobTitles: ["Last"] }), 0, false, meter, base());
+      expect(first).toMatchObject({ ok: true, skipped: false });
+      expect(P.googleUsage().used).toBe(limit); // the number is reached by this query
+      const more = await G.googleFind(f({ jobTitles: ["Last"] }), 1, false, meter, base());
+      expect(more).toMatchObject({ ok: true, skipped: false }); // its second page still reads
+      expect(P.googleUsage().used).toBe(limit); // and is not counted again
+      expect(await G.googleFind(f({ jobTitles: ["Another"] }), 0, false, meter, base())).toMatchObject({ ok: true, skipped: true, why: expect.stringMatching(/Google searches for today/) }); // a new query is
+    });
+  });
+
+  it("makes the agent's alternatives variants, keeps one plan for every page, and says why the agent did not answer", async () => {
+    await runInWorkspace("rs_4", async () => {
+      let asked = 0;
+      const ask = async (_s: string, _t: string, _m?: number, payload?: unknown) => {
+        if (payload) return { json: null, engine: "builtin" as const, why: "LM Studio could not be reached." };
+        asked++;
+        return { json: { intitle: "developer", location: "Kolkata", alternatives: [{ intitle: "software engineer", location: "Kolkata" }] }, engine: "lmstudio" as const, why: "" };
+      };
+      const filters = f({ jobTitles: ["Developer"], locations: ["Kolkata"] });
+      const a = await G.googleFind(filters, 0, true, meter, base({ ask, fetchSerp: async () => ({ ok: true, provider: "brightdata", items: [] }) }), "agent plan");
+      const b = await G.googleFind(filters, 0, true, meter, base({ ask, fetchSerp: async () => ({ ok: true, provider: "brightdata", items }) }), "agent plan", { variant: 1 });
+      expect(a).toMatchObject({ ok: true, variant: 0 });
+      expect(b).toMatchObject({ ok: true, variant: 1, variantLabel: "the AI agent's other wording" });
+      if (b.ok) { expect(b.q).toContain("intitle:software"); expect(b.diag.agentWhy).toBe("LM Studio could not be reached."); expect(b.found).toBe(1); }
+      expect(asked).toBe(2); // asked for the query on each call; only the reading of results failed
+    });
+  });
+});
+
+describe("wide search by default, strict on request", () => {
+  beforeAll(() => { process.env.OUTREACH_GOOGLE_SEARCHES_PER_DAY = "50"; });
+  afterAll(() => { process.env.OUTREACH_GOOGLE_SEARCHES_PER_DAY = "3"; });
+  const items = [{ title: "Ravi Das - Sales Manager | LinkedIn", snippet: "Kolkata, West Bengal, India · Sales", url: "https://www.linkedin.com/in/ravi-das-w" }];
+  const run = (variant: number, strict: boolean, user = "rs_4") => runInWorkspace(user, () => {
+    const asked: string[] = [];
+    return G.googleFind(f({ jobTitles: ["Sales"], locations: ["Kolkata"], email: "@gmail.com", phoneCode: "+91" }), 0, false, meter, { configured: () => true, browserOn: () => false, fetchSerp: async (q: string) => { asked.push(q); return { ok: true, provider: "brightdata", items }; } }, "", { variant, strict }).then((r) => ({ r, asked }));
+  });
+  it("wide: variant 0 asks for the email and phone, variant 1 asks for title and place only, and the person is saved without an email", async () => {
+    const v0 = await run(0, false);
+    expect(v0.asked[0]).toContain("@gmail.com");
+    const v1 = await run(1, false);
+    expect(v1.asked[0]).not.toContain("@gmail.com");
+    expect(v1.asked[0]).not.toContain("+91");
+    expect(v1.r).toMatchObject({ ok: true, skipped: false, variantLabel: "job title and place only", found: 1 });
+  });
+  it("strict: every variant keeps the email and phone", async () => {
+    const v1 = await run(1, true);
+    expect(v1.asked[0]).toContain("@gmail.com");
+    expect(v1.asked[0]).toContain("+91");
   });
 });

@@ -1,0 +1,383 @@
+"use client";
+
+// AI Meeting > persona wizard > Voice and Face: record or upload a voice sample (with a live waveform), upload a face video or photo, preview them,
+// and turn the voice sample into a cloned voice. Files are saved on the server for this persona only (/api/ai-meeting/personas/[id]/media).
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Persona } from "@/lib/ai-meeting/types";
+import { BlockedAlert } from "@/components/ai-meeting/blocked-alert";
+import type { BlockedKind } from "@/lib/ai-meeting/browser";
+
+type Tone = "neutral" | "good" | "warn" | "bad" | "info";
+export interface MediaUi { Chip: React.ComponentType<{ tone?: Tone; children: React.ReactNode; title?: string }>; Row: React.ComponentType<{ children: React.ReactNode }>; muted: React.CSSProperties; dash: React.CSSProperties }
+interface Common { persona: Persona | null; ensureId: () => Promise<string | null>; onChange: (p: Persona) => void; ui: MediaUi }
+
+const MIN_VOICE = 60;
+const MAX_VOICE = 180;
+export const mmss = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const mediaUrl = (id: string, kind: string, at?: number) => `/api/ai-meeting/personas/${id}/media?kind=${kind}${at ? `&v=${at}` : ""}`;
+
+/** Sends a file with progress (fetch cannot report upload progress). Resolves the parsed answer. */
+function put(url: string, blob: Blob, mime: string, onProgress: (pct: number) => void): Promise<{ ok: boolean; error?: string; persona?: Persona }> {
+  return new Promise((resolve) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", url);
+    x.setRequestHeader("Content-Type", mime);
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
+    x.onload = () => { try { resolve(JSON.parse(x.responseText)); } catch { resolve({ ok: false, error: x.status === 413 ? "That file is too large." : "The server could not save the file." }); } };
+    x.onerror = () => resolve({ ok: false, error: "Could not reach the server. Try again." });
+    x.send(blob);
+  });
+}
+
+/** Length of an audio or video file in seconds (0 when the browser cannot tell). MediaRecorder files report Infinity until seeked to the end. */
+function lengthOf(blob: Blob, tag: "audio" | "video"): Promise<number> {
+  return new Promise((resolve) => {
+    const el = document.createElement(tag);
+    const url = URL.createObjectURL(blob);
+    const done = (n: number) => { URL.revokeObjectURL(url); resolve(Number.isFinite(n) && n > 0 ? n : 0); };
+    el.preload = "metadata";
+    el.onloadedmetadata = () => {
+      if (el.duration === Infinity) { el.onseeked = () => done(el.duration); el.currentTime = 1e101; } else done(el.duration);
+    };
+    el.onerror = () => done(0);
+    el.src = url;
+    setTimeout(() => done(0), 8000);
+  });
+}
+
+async function del(url: string): Promise<{ ok: boolean; error?: string; persona?: Persona }> {
+  const r = await fetch(url, { method: "DELETE", cache: "no-store" }).catch(() => null);
+  return (await r?.json().catch(() => null)) ?? { ok: false, error: "Could not reach the server. Try again." };
+}
+
+interface ReadyVoice { id: string; name: string; description: string; previewUrl: string }
+
+/** "Which voice should it use?": its own cloned voice (from the uploaded sample), a ready-made voice, or one of the browser's voices. Saves on every change. */
+function VoicePicker({ persona, ensureId, onChange, ui, voiceCloning, language }: Common & { voiceCloning: boolean; language: string }) {
+  const { Chip, muted } = ui;
+  const [ready, setReady] = useState<ReadyVoice[] | null>(null);
+  const [browserVoices, setBrowserVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const choice = persona?.voiceChoice;
+  const mode = choice?.mode ?? (persona?.voiceId ? "clone" : "browser");
+
+  useEffect(() => {
+    if (!voiceCloning) return;
+    let live = true;
+    void fetch("/api/ai-meeting/voices", { cache: "no-store" }).then((r) => r.json()).then((j: { ok?: boolean; voices?: ReadyVoice[] }) => { if (live) setReady(j?.ok ? j.voices ?? [] : []); }).catch(() => { if (live) setReady([]); });
+    return () => { live = false; };
+  }, [voiceCloning]);
+  useEffect(() => {
+    const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
+    if (!synth) return;
+    const load = () => setBrowserVoices(synth.getVoices());
+    load();
+    synth.addEventListener?.("voiceschanged", load);
+    return () => synth.removeEventListener?.("voiceschanged", load);
+  }, []);
+
+  const save = async (next: { mode: "clone" | "library" | "browser"; id?: string; name?: string }) => {
+    const id = await ensureId();
+    if (!id) return;
+    setBusy(true); setMsg("");
+    const r = await fetch(`/api/ai-meeting/personas/${id}/voice`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) }).then((x) => x.json()).catch(() => null) as { ok?: boolean; error?: string; persona?: Persona } | null;
+    setBusy(false);
+    if (r?.ok && r.persona) onChange(r.persona); else setMsg(r?.error ?? "Could not save the voice choice.");
+  };
+  const sample = persona?.media?.voice;
+  /** Picking "My uploaded voice" with no clone yet makes the clone from the saved sample first, then selects it. */
+  const chooseClone = async () => {
+    if (persona?.voiceId) { await save({ mode: "clone" }); return; }
+    if (!voiceCloning) { setMsg("Turning your sample into a voice needs an ElevenLabs key in the Shared connector library."); return; }
+    if ((sample?.seconds ?? 0) < MIN_VOICE) { setMsg(`Your sample is ${mmss(sample?.seconds ?? 0)}. It needs ${mmss(MIN_VOICE)} or more. Record or upload a longer one above.`); return; }
+    const id = await ensureId();
+    if (!id) return;
+    setBusy(true); setMsg("Creating your voice from the sample. This takes a moment…");
+    const r = await fetch(`/api/ai-meeting/personas/${id}/voice`, { method: "POST", cache: "no-store" }).then((x) => x.json()).catch(() => null) as { ok?: boolean; error?: string; persona?: Persona } | null;
+    setBusy(false);
+    if (!r?.ok || !r.persona) { setMsg(r?.error ?? "Could not create the voice from your sample."); return; }
+    onChange(r.persona);
+    setMsg("");
+    await save({ mode: "clone" });
+  };
+  const preview = (url: string) => { void new Audio(url).play().catch(() => setMsg("The preview could not play. Check the sound is not muted.")); };
+  const previewBrowser = (uri: string) => {
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    const u = new SpeechSynthesisUtterance(language === "English" ? "Hello, this is how I will sound in your meeting." : "Hello, this is how I will sound.");
+    const v = synth.getVoices().find((x) => x.voiceURI === uri);
+    if (v) { u.voice = v; u.lang = v.lang; }
+    synth.cancel(); setTimeout(() => synth.speak(u), 80);
+  };
+  const lang2 = ({ Hindi: "hi", Hinglish: "en", Bengali: "bn", Marathi: "mr", Gujarati: "gu", Tamil: "ta", Telugu: "te", Kannada: "kn", Malayalam: "ml", Punjabi: "pa", Odia: "or", Urdu: "ur", English: "en" } as Record<string, string>)[language] ?? "en";
+  const sorted = [...browserVoices].sort((a, b) => Number(b.lang.toLowerCase().startsWith(lang2)) - Number(a.lang.toLowerCase().startsWith(lang2)));
+
+  const row = (on: boolean): React.CSSProperties => ({ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px", borderRadius: 10, border: `1px solid ${on ? "#2B55D9" : "var(--border)"}`, background: on ? "rgba(43,85,217,.08)" : "transparent" });
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }} role="radiogroup" aria-label="Which voice should it use?">
+      <div style={{ fontSize: "0.9rem", fontWeight: 700 }}>Which voice should it use?</div>
+      <label style={row(mode === "clone")}>
+        <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input type="radio" name="voice-mode" checked={mode === "clone"} disabled={busy || !sample} onChange={() => void chooseClone()} />
+          <b style={{ fontSize: "0.85rem" }}>My uploaded voice</b>{mode === "clone" && persona?.voiceId ? <Chip tone="good">In use</Chip> : null}
+        </span>
+        <span style={muted}>{persona?.voiceId ? "The persona speaks in the voice cloned from your uploaded or recorded sample." : sample ? "Select this to turn your saved sample into the persona's voice. It is created for you the first time." : "Add a sample above (a minute or more) to use it."}</span>
+      </label>
+      <div style={row(mode === "library")}>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input type="radio" name="voice-mode" checked={mode === "library"} disabled={busy || !voiceCloning || !ready?.length} onChange={() => ready?.[0] && void save({ mode: "library", id: choice?.mode === "library" && choice.id ? choice.id : ready[0].id })} />
+          <b style={{ fontSize: "0.85rem" }}>A ready-made voice</b>{mode === "library" ? <Chip tone="good">In use</Chip> : null}
+        </label>
+        {!voiceCloning ? <span style={muted}>Needs an ElevenLabs key in the Shared connector library.</span>
+          : ready === null ? <span style={muted}>Loading voices…</span>
+          : !ready.length ? <span style={muted}>No ready-made voices were found for this ElevenLabs account.</span>
+          : (
+            <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <select className="input" aria-label="Ready-made voice" value={mode === "library" ? choice?.id ?? "" : ""} disabled={busy} onChange={(e) => e.target.value && void save({ mode: "library", id: e.target.value })} style={{ flex: 1, fontSize: "0.8rem" }}>
+                {mode !== "library" ? <option value="">Choose a voice…</option> : null}
+                {ready.map((v) => <option key={v.id} value={v.id}>{v.name}{v.description ? ` · ${v.description}` : ""}</option>)}
+              </select>
+              <button type="button" className="btn-secondary" disabled={!ready.find((v) => v.id === (mode === "library" ? choice?.id : ""))?.previewUrl} onClick={() => { const v = ready.find((x) => x.id === choice?.id); if (v?.previewUrl) preview(v.previewUrl); }}>Preview</button>
+            </span>
+          )}
+      </div>
+      <div style={row(mode === "browser")}>
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input type="radio" name="voice-mode" checked={mode === "browser"} disabled={busy} onChange={() => void save({ mode: "browser", id: choice?.mode === "browser" ? choice.id : undefined, name: choice?.mode === "browser" ? choice.name : undefined })} />
+          <b style={{ fontSize: "0.85rem" }}>A voice from this browser</b>{mode === "browser" ? <Chip tone="good">In use</Chip> : null}
+        </label>
+        {sorted.length ? (
+          <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <select className="input" aria-label="Browser voice" value={mode === "browser" ? choice?.id ?? "" : ""} disabled={busy} onChange={(e) => { const v = sorted.find((x) => x.voiceURI === e.target.value); void save({ mode: "browser", id: v?.voiceURI, name: v?.name }); }} style={{ flex: 1, fontSize: "0.8rem" }}>
+              <option value="">Default for {language}</option>
+              {sorted.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name} ({v.lang})</option>)}
+            </select>
+            <button type="button" className="btn-secondary" onClick={() => previewBrowser(mode === "browser" ? choice?.id ?? "" : "")}>Preview</button>
+          </span>
+        ) : <span style={muted}>This browser has no voices to list. It will use its default voice.</span>}
+        <span style={muted}>Free, but the voices differ from browser to browser and from one computer to another.</span>
+      </div>
+      {msg ? <div role="alert" style={{ color: "#F87171", fontSize: "0.8rem" }}>{msg}</div> : null}
+    </div>
+  );
+}
+
+export function VoiceCard({ persona, ensureId, onChange, ui, voiceCloning, subject, language }: Common & { voiceCloning: boolean; subject: string; language: string }) {
+  const { Chip, Row, muted, dash } = ui;
+  const [recording, setRecording] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [busy, setBusy] = useState("");
+  const [pct, setPct] = useState(0);
+  const [err, setErr] = useState("");
+  const [blocked, setBlocked] = useState<BlockedKind | null>(null);
+  const canvas = useRef<HTMLCanvasElement | null>(null);
+  const live = useRef<{ rec: MediaRecorder; stream: MediaStream; ctx: AudioContext; raf: number; tick: ReturnType<typeof setInterval>; t0: number } | null>(null);
+  const fileIn = useRef<HTMLInputElement | null>(null);
+
+  const sample = persona?.media?.voice;
+  const seconds = recording ? elapsed : sample?.seconds ?? 0;
+
+  const upload = useCallback(async (blob: Blob, secs: number) => {
+    setErr(""); setBusy("Saving…"); setPct(0);
+    const id = await ensureId();
+    if (!id) { setBusy(""); setErr("Give the persona a name first (step 1)."); return; }
+    const mime = (blob.type || "audio/webm").split(";")[0];
+    const r = await put(`${mediaUrl(id, "voice")}&seconds=${Math.round(secs)}`, blob, mime, setPct);
+    setBusy("");
+    if (!r.ok || !r.persona) { setErr(r.error ?? "Could not save the sample."); return; }
+    onChange(r.persona);
+  }, [ensureId, onChange]);
+
+  const stopLive = useCallback(() => {
+    const l = live.current;
+    if (!l) return;
+    cancelAnimationFrame(l.raf); clearInterval(l.tick);
+    if (l.rec.state !== "inactive") l.rec.stop();
+    l.stream.getTracks().forEach((t) => t.stop());
+    void l.ctx.close().catch(() => {});
+  }, []);
+  useEffect(() => () => { stopLive(); }, [stopLive]);
+
+  const draw = (analyser: AnalyserNode) => {
+    const c = canvas.current;
+    const g = c?.getContext("2d");
+    if (!c || !g || !live.current) return;
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    const loop = () => {
+      if (!live.current) return;
+      analyser.getByteFrequencyData(data);
+      g.clearRect(0, 0, c.width, c.height);
+      g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#ec4899";
+      const bars = 48, w = c.width / bars;
+      for (let i = 0; i < bars; i++) {
+        const v = data[Math.floor((i / bars) * data.length * 0.6)] / 255;
+        const h = Math.max(3, v * c.height);
+        g.fillRect(i * w + 1, (c.height - h) / 2, w - 2, h);
+      }
+      live.current.raf = requestAnimationFrame(loop);
+    };
+    live.current.raf = requestAnimationFrame(loop);
+  };
+
+  const start = async () => {
+    setErr(""); setBlocked(null);
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { setErr("This browser cannot record. Use Upload instead."); return; }
+    let stream: MediaStream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch (e) { const n = e instanceof DOMException ? e.name : ""; if (n === "NotFoundError" || n === "OverconstrainedError") setErr("No microphone was found. Connect one, or use Upload instead."); else setBlocked("mic"); return; }
+    const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find((m) => MediaRecorder.isTypeSupported(m));
+    const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    const chunks: Blob[] = [];
+    const ctx = new AudioContext();
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 256;
+    ctx.createMediaStreamSource(stream).connect(analyser);
+    const t0 = performance.now();
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      const secs = (performance.now() - t0) / 1000;
+      live.current = null; setRecording(false);
+      if (chunks.length) void upload(new Blob(chunks, { type: rec.mimeType || mimeType || "audio/webm" }), secs);
+    };
+    const tick = setInterval(() => {
+      const s = (performance.now() - t0) / 1000;
+      setElapsed(s);
+      if (s >= MAX_VOICE) stopLive();
+    }, 250);
+    live.current = { rec, stream, ctx, raf: 0, tick, t0 };
+    rec.start(1000);
+    setElapsed(0); setRecording(true);
+    draw(analyser);
+  };
+
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setErr("");
+    if (!file.type.startsWith("audio/")) { setErr("Use an audio file (mp3, wav, m4a, webm or ogg)."); return; }
+    if (file.size > 25 * 1024 * 1024) { setErr("That file is too large. The limit is 25 MB."); return; }
+    await upload(file, await lengthOf(file, "audio"));
+  };
+
+  const remove = async () => {
+    if (!persona) return;
+    setBusy("Removing…");
+    const r = await del(mediaUrl(persona.id, "voice"));
+    setBusy("");
+    if (r.ok && r.persona) onChange(r.persona); else setErr(r.error ?? "Could not remove the sample.");
+  };
+
+  const clone = async () => {
+    if (!persona) return;
+    setErr(""); setBusy("Creating the voice…");
+    const r = await fetch(`/api/ai-meeting/personas/${persona.id}/voice`, { method: "POST", cache: "no-store" }).then((x) => x.json()).catch(() => null) as { ok?: boolean; error?: string; persona?: Persona } | null;
+    setBusy("");
+    if (r?.ok && r.persona) onChange(r.persona); else setErr(r?.error ?? "Could not create the voice.");
+  };
+
+  const enough = seconds >= MIN_VOICE;
+  const active = persona?.status === "active";
+  const why = !voiceCloning ? "" : !sample ? "" : !enough ? `Needs ${mmss(MIN_VOICE)} or more.` : persona?.voiceId ? "" : !active ? "Save the persona first (step 6)." : "";
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ ...dash, minHeight: 64, padding: "0.5rem" }}>Script to read aloud: “I, {subject || "[full name]"}, authorize this workspace to create and use an AI version of my voice.” Then keep talking naturally for a minute or more.</div>
+      <div style={{ ...dash, height: 56, padding: 0, overflow: "hidden" }}>
+        {recording ? <canvas ref={canvas} width={600} height={56} style={{ width: "100%", height: "100%" }} aria-label="Live waveform" /> : sample && persona ? <audio key={sample.at} controls preload="metadata" src={mediaUrl(persona.id, "voice", sample.at)} style={{ width: "100%" }} aria-label="Voice sample" /> : <span>Waveform appears while you record</span>}
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button type="button" className="btn-secondary" style={{ flex: 1 }} disabled={Boolean(busy)} onClick={() => (recording ? stopLive() : void start())}>{recording ? "Stop" : sample ? "Record again" : "Record"}</button>
+        <button type="button" className="btn-secondary" style={{ flex: 1 }} disabled={Boolean(busy) || recording} onClick={() => fileIn.current?.click()}>Upload</button>
+        <input ref={fileIn} type="file" accept="audio/*" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ display: "flex", gap: 12 }}><span style={{ ...muted, flex: 1 }}>{recording ? "Recording… stops by itself at 3:00" : "Sample length"}</span><span style={{ fontSize: "0.75rem", fontWeight: 600 }}>{mmss(seconds)} of {mmss(MIN_VOICE)} minimum</span></div>
+        <div style={{ height: 8, borderRadius: 4, background: "var(--bg-hover, rgba(127,127,127,.2))", overflow: "hidden" }}><div style={{ height: "100%", width: `${Math.min(100, (seconds / MIN_VOICE) * 100)}%`, background: enough ? "#34D399" : "var(--accent)", transition: "width .25s" }} /></div>
+        {busy && pct > 0 && pct < 100 ? <div style={muted}>{busy} {pct}%</div> : busy ? <div style={muted}>{busy}</div> : null}
+      </div>
+      {err ? <div role="alert" style={{ color: "#F87171", fontSize: "0.8rem" }}>{err}</div> : null}
+      {blocked ? <BlockedAlert kind={blocked} onRetry={blocked === "mic" ? () => { setBlocked(null); void start(); } : undefined} onClose={() => setBlocked(null)} /> : null}
+      <Row>
+        {sample ? <Chip tone={enough ? "good" : "warn"}>{enough ? `Sample saved · ${mmss(sample.seconds ?? 0)}` : `Sample saved · needs ${mmss(MIN_VOICE)}`}</Chip> : <Chip>No sample yet</Chip>}
+        {persona?.voiceId ? <Chip tone="good">Voice cloned</Chip> : !voiceCloning ? <Chip tone="warn" title="Add an ElevenLabs key in the Shared connector library to turn the sample into a cloned voice.">Voice cloning: ElevenLabs key not set</Chip> : null}
+        <Chip>{language}</Chip>
+      </Row>
+      {sample && voiceCloning ? (
+        <Row>
+          {!persona?.voiceId ? <button type="button" className="btn-primary" disabled={Boolean(busy) || !enough || !active} title={why || undefined} onClick={() => void clone()}>Create my voice</button> : <button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => void clone()}>Re-create voice</button>}
+          <button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => void remove()}>Remove sample</button>
+          {why ? <span style={muted}>{why}</span> : null}
+        </Row>
+      ) : sample ? <Row><button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => void remove()}>Remove sample</button></Row> : null}
+      <VoicePicker persona={persona} ensureId={ensureId} onChange={onChange} ui={ui} voiceCloning={voiceCloning} language={language} />
+    </div>
+  );
+}
+
+export function FaceCard({ persona, ensureId, onChange, ui, tips, onTips }: Common & { tips: boolean[]; onTips: (t: boolean[]) => void }) {
+  const { Chip, Row, muted, dash } = ui;
+  const [busy, setBusy] = useState("");
+  const [pct, setPct] = useState(0);
+  const [err, setErr] = useState("");
+  const [blocked, setBlocked] = useState<BlockedKind | null>(null);
+  const videoIn = useRef<HTMLInputElement | null>(null);
+  const photoIn = useRef<HTMLInputElement | null>(null);
+  const video = persona?.media?.video;
+  const photo = persona?.media?.photo;
+
+  const send = async (kind: "video" | "photo", file: File | undefined) => {
+    if (!file) return;
+    setErr("");
+    if (kind === "video" && !file.type.startsWith("video/")) { setErr("Use a video file (mp4, mov or webm)."); return; }
+    if (kind === "photo" && !["image/jpeg", "image/png", "image/webp"].includes(file.type)) { setErr("Use a JPG, PNG or WebP photo."); return; }
+    if (file.size > (kind === "video" ? 150 : 10) * 1024 * 1024) { setErr(`That file is too large. The limit is ${kind === "video" ? 150 : 10} MB.`); return; }
+    setBusy(kind === "video" ? "Uploading the video…" : "Saving the photo…"); setPct(0);
+    const id = await ensureId();
+    if (!id) { setBusy(""); setErr("Give the persona a name first (step 1)."); return; }
+    const secs = kind === "video" ? await lengthOf(file, "video") : 0;
+    const r = await put(`${mediaUrl(id, kind)}${secs ? `&seconds=${Math.round(secs)}` : ""}`, file, file.type, setPct);
+    setBusy("");
+    if (!r.ok || !r.persona) { setErr(r.error ?? "Could not save the file."); return; }
+    onChange(r.persona);
+  };
+
+  const remove = async (kind: "video" | "photo") => {
+    if (!persona) return;
+    setBusy("Removing…");
+    const r = await del(mediaUrl(persona.id, kind));
+    setBusy("");
+    if (r.ok && r.persona) onChange(r.persona); else setErr(r.error ?? "Could not remove it.");
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ ...dash, height: 170, padding: 0, overflow: "hidden", background: "#000" }}>
+        {video && persona ? <video key={video.at} controls playsInline preload="metadata" onError={() => setBlocked("video")} src={mediaUrl(persona.id, "video", video.at)} style={{ width: "100%", height: "100%", objectFit: "contain" }} aria-label="Face video preview" />
+          : photo && persona ? <img key={photo.at} alt="Face photo preview" src={mediaUrl(persona.id, "photo", photo.at)} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+          : <span style={{ color: "var(--text-muted)" }}>Video or photo preview</span>}
+      </div>
+      <div style={{ display: "flex", flexDirection: "column" }}>
+        {(["One person only, no cuts", "Face clearly visible, no filters", "Neutral background"] as const).map((t, i) => (
+          <label key={t} style={{ display: "flex", gap: 8, alignItems: "center", minHeight: 28, fontSize: "0.88rem" }}><input type="checkbox" checked={tips[i]} onChange={(e) => onTips(tips.map((x, j) => (j === i ? e.target.checked : x)))} />{t}</label>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button type="button" className="btn-secondary" style={{ flex: 1 }} disabled={Boolean(busy)} onClick={() => videoIn.current?.click()}>{video ? "Replace video" : "Upload video"}</button>
+        <button type="button" className="btn-secondary" style={{ flex: 1 }} disabled={Boolean(busy)} onClick={() => photoIn.current?.click()}>{photo ? "Replace photo" : "Use photo"}</button>
+        <input ref={videoIn} type="file" accept="video/*" hidden onChange={(e) => { void send("video", e.target.files?.[0]); e.target.value = ""; }} />
+        <input ref={photoIn} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { void send("photo", e.target.files?.[0]); e.target.value = ""; }} />
+      </div>
+      {busy ? <div style={muted}>{busy}{pct > 0 && pct < 100 ? ` ${pct}%` : ""}</div> : null}
+      {err ? <div role="alert" style={{ color: "#F87171", fontSize: "0.8rem" }}>{err}</div> : null}
+      {blocked ? <BlockedAlert kind={blocked} onClose={() => setBlocked(null)} /> : null}
+      <Row>
+        {video ? <Chip tone="good">Video saved{video.seconds ? ` · ${mmss(video.seconds)}` : ""}</Chip> : null}
+        {photo ? <Chip tone="good">Photo saved</Chip> : null}
+        {!video && !photo ? <Chip>Nothing uploaded yet</Chip> : null}
+        <Chip tone="warn" title="Making a live talking face from the video or photo needs a realtime avatar service, which is not connected in this version. Your files are saved with this persona.">Live avatar: service not connected</Chip>
+      </Row>
+      {video || photo ? <Row>{video ? <button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => void remove("video")}>Remove video</button> : null}{photo ? <button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => void remove("photo")}>Remove photo</button> : null}</Row> : null}
+    </div>
+  );
+}

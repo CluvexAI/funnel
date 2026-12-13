@@ -249,6 +249,16 @@ function persist(next: ResellingDb): void {
   window.dispatchEvent(new Event(UPDATE_EVENT));
 }
 
+/** Adopt a reselling snapshot returned by a dedicated server mutation (never triggers a full-doc PUT). */
+export function adoptResellingSnapshot(raw: string, rev?: number): void {
+  cacheReady = true;
+  cacheRaw = raw;
+  cacheDb = sanitize(raw);
+  if (typeof window === "undefined") return;
+  resellingKey.adopt?.(raw, rev);
+  window.dispatchEvent(new Event(UPDATE_EVENT));
+}
+
 /** Server reachable but empty (and nothing to migrate): save the default database now. */
 function seedIfEmpty(): void {
   if (resellingKey.status() !== "ready" || resellingKey.get() !== null) return;
@@ -381,17 +391,22 @@ export function downlineOf(db: ResellingDb, id: string): Reseller[] {
   return out;
 }
 
-/** Depth-first rows for rendering the tree (roots first, children indented by `depth`). */
-export function resellerTree(db: ResellingDb): { reseller: Reseller; depth: number }[] {
+/** Depth-first rows for rendering the tree (roots first, children indented by `depth`).
+ *  When `underId` is given (partner view), returns only the resellers appointed under `underId`, never `underId` itself. */
+export function resellerTree(db: ResellingDb, underId?: string | null): { reseller: Reseller; depth: number }[] {
   const ids = new Set(db.resellers.map((r) => r.id));
   const rows: { reseller: Reseller; depth: number }[] = [];
-  const seen = new Set<string>();
+  const seen = new Set<string>(underId ? [underId] : []);
   const visit = (r: Reseller, depth: number) => {
     if (seen.has(r.id)) return;
     seen.add(r.id);
     rows.push({ reseller: r, depth });
     for (const c of db.resellers.filter((x) => x.sponsorId === r.id)) visit(c, depth + 1);
   };
+  if (underId) {
+    for (const r of db.resellers.filter((x) => x.sponsorId === underId)) visit(r, 0);
+    return rows;
+  }
   for (const r of db.resellers.filter((x) => x.sponsorId === null || !ids.has(x.sponsorId))) visit(r, 0);
   for (const r of db.resellers) visit(r, 0); // anything left (cycle) still shows
   return rows;

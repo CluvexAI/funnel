@@ -12,7 +12,7 @@
 // analysis-cache (same idempotency key). Jobs live in memory for 10 minutes.
 
 import { rememberAnalysis } from "./analysis-cache";
-import { assembleProfile, fetchGmbDetailed, fetchWebEvidence, fetchWebsiteText, synthesize, type BusinessProfile, type GmbEvidence, type GmbResult, type ResearchInput, type WebEvidence } from "./business-profile";
+import { analystVerdict, assembleProfile, fetchGmbDetailed, fetchWebEvidence, fetchWebsiteText, synthesize, type AnalystVerdict, type BusinessProfile, type GmbEvidence, type GmbResult, type ResearchInput, type WebEvidence } from "./business-profile";
 import { computeGaps, fetchCompetitors, type CompetitorResult, type CompetitorSummary } from "./competitors";
 import { categoryById, classifyCategory } from "./categories";
 
@@ -48,6 +48,8 @@ export interface AnalysisJob {
   notOffered: string[];
   summary: string;
   confidence: number;
+  /** Business Analyst 360's call on whether the portal can launch on this evidence. */
+  verdict: AnalystVerdict | null;
   createdAt: number;
   finishedAt: number | null;
 }
@@ -102,6 +104,7 @@ export function startAnalysis(input: AnalysisInput, now = Date.now()): AnalysisJ
     notOffered: [],
     summary: "",
     confidence: 0,
+    verdict: null,
     createdAt: now,
     finishedAt: null,
   };
@@ -189,6 +192,7 @@ export async function runAnalysis(jobId: string, input: AnalysisInput & { niche:
     job.notOffered = p.notOffered.slice(0, 6);
     job.summary = p.summary;
     job.confidence = p.confidence;
+    job.verdict = analystVerdict(p, categoryById(input.category)?.id ?? null);
     return { ok: true, detail: p.notOffered.length ? `Excluding ${p.notOffered.length} things it doesn't offer` : p.offerings.length ? `${p.offerings.length} offerings` : "Built from your description" };
   });
 

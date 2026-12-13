@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Modal, toast } from "@/components/pipeline/ui";
 import { StoreConsole } from "./store-console";
 import { templateOf, type StoreProfile } from "@/lib/digital-products/shared";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type StoreRow = StoreProfile & { productCount: number };
 type View = "mine" | "client";
@@ -61,7 +62,7 @@ export function StoresHome({ clientTab }: { clientTab?: ReactNode }) {
   };
 
   const remove = async (s: StoreRow) => {
-    if (!window.confirm(`Delete "${s.name}"${s.productCount ? ` and its ${s.productCount} product${s.productCount === 1 ? "" : "s"}` : ""}? Its address will stop working. Past orders are kept.`)) return;
+    if (!(await confirmDialog(`Delete "${s.name}"${s.productCount ? ` and its ${s.productCount} product${s.productCount === 1 ? "" : "s"}` : ""}? Its address will stop working. Past orders are kept.`))) return;
     const r = await api("/api/digital-products/store/" + s.id, "DELETE");
     if (!r.ok) return toast(String(r.error ?? "Could not delete the store."), "error");
     await load();

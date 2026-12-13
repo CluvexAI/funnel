@@ -11,12 +11,12 @@
 //
 // Server only (the loader reads the store). Browser components must not import this file.
 
-import { gateAction, recordAgentRun, resolveAgent, type Resolved } from "./runtime";
+import { gateAction, guidanceFor, recordAgentRun, resolveAgent, runtimeEnabled, type Resolved } from "./runtime";
 import type { AgentRun, TierOutcome } from "./types";
 
 /** Agents whose built-in prompt is built from live data: an admin's text is added to it, never replaces it. */
 export const OVERLAY_AGENTS: ReadonlySet<string> = new Set([
-  "ai-audit-agent", "ai-audit-narrative", "ai-product-agent", "ad-offers-agent", "ai-content-agent", "business-profile-inference", "content-studio-video-ai", "social-viral-strategist", "website-builder-agent", "viral-reel-agent", "seo-geo-content-judge", "seo-geo-fix-writer", "outreach-writer", "outreach-search-lmstudio",
+  "ai-audit-agent", "ai-audit-narrative", "ai-product-agent", "ad-offers-agent", "ai-content-agent", "business-profile-inference", "content-studio-video-ai", "ai-video-director", "social-viral-strategist", "website-builder-agent", "viral-reel-agent", "seo-geo-content-judge", "seo-geo-fix-writer", "outreach-writer", "outreach-search-lmstudio",
 ]);
 export const isOverlayAgent = (slug: string): boolean => OVERLAY_AGENTS.has(slug);
 
@@ -49,7 +49,15 @@ export function openAgentCall(slug: string, builtin: { model: string; maxTokens:
   const live = resolved.ok && !pristine(resolved);
 
   const system = (base: string): string => {
-    if (!resolved.ok) return base;
+    if (!resolved.ok) {
+      // An agent with no published version still follows the Company rules; a paused or capped one does not call the model at all.
+      let rules = "";
+      // A store that cannot be read must never stop an agent: it keeps its built-in prompt, as before.
+      if (resolved.reason === "no-config" && runtimeEnabled()) { try { rules = guidanceFor(slug).trim(); } catch { rules = ""; } }
+      return rules ? `${base}
+
+${rules}` : base;
+    }
     // Untouched agent: its own prompt stays exactly as it was, plus the starting skill, memory and guardrails (not the role or instructions).
     if (!live) {
       const extra = resolved.config.supplement.trim();

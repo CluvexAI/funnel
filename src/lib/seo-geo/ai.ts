@@ -11,7 +11,7 @@ import { agentApiKey, agentCanCall } from "@/lib/agents/keys";
 import { extractJson } from "@/lib/content-studio/llm";
 
 const API = "https://api.anthropic.com/v1/messages";
-const MODEL = process.env.SEO_GEO_MODEL || "claude-sonnet-4-5";
+const MODEL = process.env.SEO_GEO_MODEL || "claude-sonnet-5-5";
 
 export const JUDGE_SYSTEM = [
   "You judge how trustworthy and expert a small business website looks to a search engine or an AI assistant, from its own text only.",

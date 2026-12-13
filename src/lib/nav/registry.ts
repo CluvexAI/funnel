@@ -44,10 +44,10 @@ export const APPS: AppEntry[] = [
 
   // — Agency track (sequential unlock) —
   { id: "a1", key: "lead-finder", name: "Lead Finder", category: "agency", stepOrder: 1, emoji: "🔍", unlock: "always", href: "/lead-finder", description: "Discover and import high-quality local business leads from verified sources." },
-  { id: "a2", key: "ai-audit", name: "AI Audit", category: "agency", stepOrder: 2, emoji: "🛡️", unlock: "leads", unlockReason: "Add at least 1 lead (Lead Finder or a form)", href: "/ai-audit", description: "Generate a branded AI-powered audit report for any prospect's digital presence." },
+  { id: "a2", key: "ai-audit", name: "AI Audit", category: "agency", stepOrder: 2, emoji: "🛡️", unlock: "always", href: "/ai-audit", description: "Generate a branded AI-powered audit report for any prospect's digital presence." },
   { id: "a3", key: "outreach", name: "Outreach", category: "agency", stepOrder: 3, emoji: "📣", unlock: "always", href: "/outreach", description: "Prospect lists, email finder and verifier, email and LinkedIn sequences, replies and do-not-contact, like Snov.io." },
-  { id: "a4", key: "record-sale", name: "Record Sale", category: "agency", stepOrder: 4, emoji: "🎯", unlock: "leads", unlockReason: "Add at least 1 lead (Lead Finder or a form)", href: "/record-sale", description: "Log client conversions, generate commission ledger entries, and trigger onboarding." },
-  { id: "a6", key: "sales-pipeline", name: "Sales Pipeline", category: "agency", stepOrder: 5, emoji: "💼", unlock: "leads_or_audits", unlockReason: "Generate your first audit report or add a lead", href: "/sales-pipeline", description: "Where every lead stands: stage counts, win rate and one-click sale recording." },
+  { id: "a4", key: "record-sale", name: "Record Sale", category: "agency", stepOrder: 4, emoji: "🎯", unlock: "always", href: "/record-sale", description: "Log client conversions, generate commission ledger entries, and trigger onboarding." },
+  { id: "a6", key: "sales-pipeline", name: "Sales Pipeline", category: "agency", stepOrder: 5, emoji: "💼", unlock: "always", href: "/sales-pipeline", description: "Where every lead stands: stage counts, win rate and one-click sale recording." },
   { id: "a5", key: "client-portal", name: "Client Portals", category: "agency", stepOrder: 6, emoji: "🏛️", unlock: "always", href: "/client-portals", description: "Branded client dashboards with their own analytics, funnels, and communication tools." },
 ];
 

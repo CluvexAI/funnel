@@ -16,6 +16,8 @@ export type RemoteStatus = "loading" | "ready" | "blocked";
 export interface RemoteKey {
   get(): string | null;
   set(raw: string | null): void;
+  /** Adopt a server-returned snapshot without scheduling a PUT write. */
+  adopt?(raw: string | null, rev?: number): void;
   subscribe(cb: () => void): () => void;
   start(): void;
   status(): RemoteStatus;
@@ -158,6 +160,23 @@ export function remoteKey(name: string, legacyKey: string | null, opts: { pollMs
       lastErr = null;
       notify();
       schedule();
+    },
+    adopt(raw, nextRev) {
+      if (typeof window === "undefined") return;
+      if (!enabled()) {
+        try {
+          if (raw == null) window.localStorage.removeItem(legacyKey ?? "");
+          else window.localStorage.setItem(legacyKey ?? "", raw);
+        } catch { /* storage unavailable */ }
+        return;
+      }
+      value = raw;
+      if (typeof nextRev === "number") rev = nextRev;
+      dirty = false;
+      rejected = false;
+      lastErr = null;
+      loaded = true;
+      notify();
     },
     subscribe(cb) {
       listeners.add(cb);

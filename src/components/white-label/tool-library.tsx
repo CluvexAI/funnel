@@ -6,6 +6,7 @@ import { CREDITS_CHANGED_EVENT, useCredits } from "@/components/credits/use-cred
 import { DASHBOARD_COLOURS } from "@/lib/dashboard-colour";
 import { DEFAULT_ACCENT } from "@/lib/theme/schemes";
 import { CLIENT_SCHEMES, clientSchemeById } from "@/lib/theme/client-picker";
+import { confirmDialog, promptDialog } from "@/components/ui/dialogs";
 
 // ─── Types (the public shapes the API returns) ──────────────────────────────
 
@@ -196,8 +197,8 @@ function ClientCard({ c, cat, ov, portal, onEdit, act, copy }: { c: Client; cat:
           <div style={{ position: "absolute", right: 0, zIndex: 5, background: "var(--bg-elevated)", border: "1px solid var(--border)", borderRadius: 8, padding: 4, display: "grid", minWidth: 170 }}>
             <button type="button" className="btn btn-ghost" onClick={() => copy(portal)}>Copy login link</button>
             <button type="button" className="btn btn-ghost" onClick={() => act(c, "resend-welcome", {}, "Welcome message sent.")}>Resend welcome</button>
-            <button type="button" className="btn btn-ghost" onClick={() => { if (window.confirm("Archive this client? They can no longer sign in. Their data is kept.")) void act(c, "archive", {}, "Client archived."); }}>Archive</button>
-            <button type="button" className="btn btn-ghost" onClick={() => { if (window.prompt(`Type the business name to delete it:\n${c.businessName}`) === c.businessName) void act(c, "delete", {}, "Client deleted."); }}>Delete</button>
+            <button type="button" className="btn btn-ghost" onClick={async () => { if ((await confirmDialog("Archive this client? They can no longer sign in. Their data is kept."))) void act(c, "archive", {}, "Client archived."); }}>Archive</button>
+            <button type="button" className="btn btn-ghost" onClick={async () => { if ((await promptDialog(`Type the business name to delete it:\n${c.businessName}`)) === c.businessName) void act(c, "delete", {}, "Client deleted."); }}>Delete</button>
           </div>
         </details>
       </div>
@@ -209,7 +210,7 @@ function ClientCard({ c, cat, ov, portal, onEdit, act, copy }: { c: Client; cat:
           {mail === null ? <>{c.loginEmail} <button type="button" aria-label="Change login email" className="btn btn-ghost" style={{ padding: "0 4px" }} onClick={() => setMail(c.loginEmail)}>✎</button></> : (
             <span style={{ display: "flex", gap: 4 }}>
               <input className="input" value={mail} onChange={(e) => setMail(e.target.value)} aria-label="New login email" style={{ flex: 1 }} />
-              <button type="button" className="btn btn-primary" onClick={async () => { if (window.confirm("This moves their login to the new email. Their work is kept.") && await act(c, "email", { email: mail }, "Login email changed.")) setMail(null); }}>Save</button>
+              <button type="button" className="btn btn-primary" onClick={async () => { if ((await confirmDialog("This moves their login to the new email. Their work is kept.")) && await act(c, "email", { email: mail }, "Login email changed.")) setMail(null); }}>Save</button>
               <button type="button" className="btn btn-secondary" onClick={() => setMail(null)}>Cancel</button>
             </span>
           )}
@@ -306,7 +307,7 @@ function ClientModal({ client, cat, ov, brandName, brandInfo, origin, brandSlug,
   const [pb, setPb] = useState(brandNow);
   const setP = (k: keyof typeof brandNow, v: string) => setPb((x) => ({ ...x, [k]: v }));
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
-  const copyLink = async () => { const url = `${loginBase}/${shownLink}`; try { await navigator.clipboard.writeText(url); setErr(""); } catch { window.prompt("Copy this link", url); } };
+  const copyLink = async () => { const url = `${loginBase}/${shownLink}`; try { await navigator.clipboard.writeText(url); setErr(""); } catch { (await promptDialog("Copy this link", url)); } };
   const toggle = (k: string) => set("tools", f.tools.includes(k) ? f.tools.filter((x) => x !== k) : [...f.tools, k]);
   const group = (key: string) => cat.tools.filter((t) => t.category === key && t.status === "active" && !t.locked);
 
@@ -335,7 +336,7 @@ function ClientModal({ client, cat, ov, brandName, brandInfo, origin, brandSlug,
     else {
       r = await api(`/api/white-label/clients/${client.id}`, "PATCH", body);
       if (r.ok && f.loginEmail.trim().toLowerCase() !== client.loginEmail) {
-        if (window.confirm("Changing the login email moves their login to the new email. Their work is kept.")) r = await api(`/api/white-label/clients/${client.id}/email`, "POST", { email: f.loginEmail });
+        if ((await confirmDialog("Changing the login email moves their login to the new email. Their work is kept."))) r = await api(`/api/white-label/clients/${client.id}/email`, "POST", { email: f.loginEmail });
       }
     }
     setBusy(false);

@@ -6,6 +6,8 @@ import { emptyFilters, isEmpty, type CompanyRow, type Filters } from "@/lib/outr
 import { dialCodeFor } from "@/lib/outreach/dial-codes";
 import { BASIS_LABEL, STATUS_DOT, hint, post, row, type Act, type Snap } from "./api";
 import { SerpSearch } from "./serp-search";
+import type { LeftOut } from "@/lib/outreach/extras";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type Kind = "people" | "companies";
 interface Person { id: string; firstName: string; lastName: string; title: string; company: string; domain: string; email: string; emailStatus: keyof typeof STATUS_DOT; location?: string; industry?: string; linkedin: string; list: string; level: string; dept: string; basis: keyof typeof BASIS_LABEL }
@@ -89,10 +91,37 @@ function Section({ title, placeholder, summary, count, open, onToggle, children 
   );
 }
 
+/** A LinkedIn address safe to open: https on linkedin.com only (a captured row can hold anything). */
+const liHref = (url: string | undefined): string => {
+  try { const u = new URL(String(url ?? "")); return u.protocol === "https:" && /(^|\.)linkedin\.com$/i.test(u.hostname) ? u.href : ""; } catch { return ""; }
+};
+
 function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, info, filters, refresh }: { res: LiResult; searching: boolean; searched: string; page: number; snap: Snap; act: Act; go: (pg: number) => void; back: () => void; setMsg: (m: string) => void; info: LiStatus | null; filters: Filters; refresh: () => void }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [target, setTarget] = useState("");
+  const [newName, setNewName] = useState("");
+  const [adding, setAdding] = useState(false);
   const ids = [...sel];
+  const NEW = "__new";
+  const canAdd = ids.length > 0 && !adding && Boolean(target) && (target !== NEW || newName.trim().length > 0);
+  const whyNot = !ids.length ? "Tick the people you want to add first." : !target ? "Choose a list, or create a new one, first." : target === NEW && !newName.trim() ? "Type a name for the new list." : "";
+  /** Adds the ticked rows to the chosen list; a new list is created first when "Create new list" is chosen. */
+  async function addToList() {
+    if (!canAdd) return;
+    setAdding(true);
+    let listId = target;
+    if (target === NEW) {
+      const made = await act({ action: "createList", name: newName.trim() });
+      if (!made.ok || typeof made.data.id !== "string") { setAdding(false); setMsg(made.ok ? "Could not create the list." : made.error); return; }
+      listId = made.data.id;
+    }
+    const r = await act({ action: "liToList", ids, listId });
+    setAdding(false);
+    if (!r.ok) { setMsg(r.error); return; }
+    setMsg(`Added ${r.data.added} to ${target === NEW ? `the new list "${newName.trim()}"` : "the list"}${Number(r.data.duplicates) ? `, ${r.data.duplicates} already there` : ""}.`);
+    if (target === NEW) { setNewName(""); setTarget(listId); }
+    refresh();
+  }
   const people = res.kind === "person";
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const [working, setWorking] = useState("");
@@ -116,21 +145,22 @@ function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, i
       <div style={{ marginBottom: 6 }}><button className="btn btn-ghost" onClick={back}>← Back to search</button></div>
       {res.empty ? <p style={hint}>No filters are set, so this is everything, newest first.</p> : null}
       <div style={{ ...row, marginBottom: 8 }}>
-        <select className="input" aria-label="Add selected to list" value={target} onChange={(e) => setTarget(e.target.value)}><option value="">Add to list…</option>{snap.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
-        <button className="btn btn-secondary" disabled={!ids.length || !target} onClick={async () => { const r = await act({ action: "liToList", ids, listId: target }); setMsg(r.ok ? `Added ${r.data.added} to the list, ${r.data.duplicates} already there.` : r.error); }}>Add</button>
-        {people ? <button className="btn btn-ghost" disabled={!ids.length} title="Records the opt-out, erases them from your database and lists, and blocks them from being captured again" onClick={async () => { if (!confirm(`Opt out and erase ${ids.length}? They are removed everywhere and can't be captured again.`)) return; let n = 0; for (const r of res.rows.filter((x) => sel.has(x.id))) { const o = await act({ action: "suppress", kind: "linkedin", value: r.url, reason: "opted out" }); if (o.ok) n++; } setMsg(`Opted out and erased ${n}.`); setSel(new Set()); go(page); refresh(); }}>Opt out & erase</button> : null}
-        <button className="btn btn-ghost" style={{ color: "#EF4444" }} disabled={!ids.length} onClick={async () => { if (!confirm(`Delete ${ids.length} from your LinkedIn database? This can't be undone.`)) return; const r = await act({ action: "liDelete", ids }); setMsg(r.ok ? `Deleted ${r.data.removed}.` : r.error); if (r.ok) { setSel(new Set()); go(page); } }}>Delete selected</button>
+        <select className="input" aria-label="Add selected to list" value={target} onChange={(e) => setTarget(e.target.value)}><option value="">Add to list…</option>{snap.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}<option value={NEW}>＋ Create new list…</option></select>
+        {target === NEW ? <input className="input" aria-label="New list name" placeholder="New list name" value={newName} maxLength={80} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void addToList(); }} style={{ maxWidth: 220 }} /> : null}
+        <button className="btn btn-secondary" disabled={!canAdd} title={whyNot || undefined} onClick={() => void addToList()}>{adding ? "Adding…" : "Add"}</button>
+        {people ? <button className="btn btn-ghost" disabled={!ids.length} title="Records the opt-out, erases them from your database and lists, and blocks them from being captured again" onClick={async () => { if (!(await confirmDialog(`Opt out and erase ${ids.length}? They are removed everywhere and can't be captured again.`))) return; let n = 0; for (const r of res.rows.filter((x) => sel.has(x.id))) { const o = await act({ action: "suppress", kind: "linkedin", value: r.url, reason: "opted out" }); if (o.ok) n++; } setMsg(`Opted out and erased ${n}.`); setSel(new Set()); go(page); refresh(); }}>Opt out & erase</button> : null}
+        <button className="btn btn-ghost" style={{ color: "#EF4444" }} disabled={!ids.length} onClick={async () => { if (!(await confirmDialog(`Delete ${ids.length} from your LinkedIn database? This can't be undone.`))) return; const r = await act({ action: "liDelete", ids }); setMsg(r.ok ? `Deleted ${r.data.removed}.` : r.error); if (r.ok) { setSel(new Set()); go(page); } }}>Delete selected</button>
       </div>
       <div className="card" style={{ padding: 0, overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
-          <thead><tr style={{ textAlign: "left", borderBottom: "1px solid var(--border)" }}><th style={{ padding: 8 }}><input type="checkbox" aria-label="Select all" checked={res.rows.length > 0 && res.rows.every((r) => sel.has(r.id))} onChange={(e) => setSel(e.target.checked ? new Set(res.rows.map((r) => r.id)) : new Set())} /></th>{people ? <><th>Name</th><th>Job title</th><th>Company</th><th>Location</th><th>Email</th><th>Phone</th><th>Saved</th></> : <><th>Company</th><th>Industry</th><th>Location</th><th>Size</th><th>Founded</th></>}</tr></thead>
+          <thead><tr style={{ textAlign: "left", borderBottom: "1px solid var(--border)" }}><th style={{ padding: 8 }}><input type="checkbox" aria-label="Select all" checked={res.rows.length > 0 && res.rows.every((r) => sel.has(r.id))} onChange={(e) => setSel(e.target.checked ? new Set(res.rows.map((r) => r.id)) : new Set())} /></th>{people ? <><th>Name</th><th>Job title</th><th>Company</th><th>Location</th><th>Email</th><th>Phone</th><th>LinkedIn</th><th>Saved</th></> : <><th>Company</th><th>Industry</th><th>Location</th><th>Size</th><th>Founded</th></>}</tr></thead>
           <tbody>
             {res.rows.map((r) => (
               <tr key={r.id} style={{ borderBottom: "1px solid var(--border)" }}>
                 <td style={{ padding: 8 }}><input type="checkbox" aria-label={`Select ${r.firstName || r.company}`} checked={sel.has(r.id)} onChange={() => toggle(r.id)} /></td>
                 {people ? (
                   <>
-                    <td style={{ fontWeight: 600 }}><a href={r.url} target="_blank" rel="noopener noreferrer">{`${r.firstName} ${r.lastName}`.trim() || "Profile"}</a></td>
+                    <td style={{ fontWeight: 600 }}>{liHref(r.url) ? <a href={liHref(r.url)} target="_blank" rel="noopener noreferrer">{`${r.firstName} ${r.lastName}`.trim() || "Profile"}</a> : `${r.firstName} ${r.lastName}`.trim() || "–"}</td>
                     <td>{r.title || r.headline || "–"}</td>
                     <td>{r.company || "–"}</td>
                     <td>{r.location || "–"}</td>
@@ -148,12 +178,13 @@ function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, i
                   <>
                     <td>{r.email ? <span title={STATUS_DOT[r.emailStatus]?.[1]}><span aria-hidden style={{ display: "inline-block", width: 8, height: 8, borderRadius: 8, background: (STATUS_DOT[r.emailStatus] ?? STATUS_DOT.unknown)[0], marginRight: 5 }} />{r.email}<span style={hint}> {(STATUS_DOT[r.emailStatus] ?? STATUS_DOT.unknown)[1]}</span></span> : <span style={hint}>—</span>}</td>
                     <td>{r.phone ? r.phone : info?.phoneProvider ? <button className="btn btn-secondary" disabled={working === `${r.id}:phone`} onClick={() => reveal(r, "phone")}>{working === `${r.id}:phone` ? "Looking…" : `Reveal phone (${info.phonePrice})`}</button> : <span style={hint} title="Needs a phone data provider on the server">—</span>}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>{liHref(r.url) ? <a href={liHref(r.url)} target="_blank" rel="noopener noreferrer" title={liHref(r.url)}>View on LinkedIn ↗</a> : <span style={hint} title="No LinkedIn address was saved for this person">—</span>}</td>
                     <td style={{ whiteSpace: "nowrap", color: "var(--text-muted)" }}>{r.capturedAt ? new Date(r.capturedAt).toLocaleString() : "–"}</td>
                   </>
                 ) : null}
               </tr>
             ))}
-            {searching ? <tr><td colSpan={8} style={{ padding: 16, color: "var(--text-muted)" }} role="status">{searched || "Searching…"}</td></tr> : !res.rows.length ? <tr><td colSpan={8} style={{ padding: 16, color: "var(--text-muted)" }}>{searched && searched !== "Searching…" ? <><strong>{searched}</strong><br /></> : null}Nothing matches. The database holds what you captured from LinkedIn with the extension and what the AI Employee read from Google; search again with other words, capture more pages, or loosen the filters.</td></tr> : null}
+            {searching ? <tr><td colSpan={9} style={{ padding: 16, color: "var(--text-muted)" }} role="status">{searched || "Searching…"}</td></tr> : !res.rows.length ? <tr><td colSpan={9} style={{ padding: 16, color: "var(--text-muted)" }}>{searched && searched !== "Searching…" ? <><strong>{searched}</strong><br /></> : null}Nothing matches. The database holds what you captured from LinkedIn with the extension and what the AI Employee read from Google; search again with other words, capture more pages, or loosen the filters.</td></tr> : null}
           </tbody>
         </table>
       </div>
@@ -171,9 +202,14 @@ export function Finder({ snap, act }: { snap: Snap; act: Act }) {
   const [f, setF] = useState<Filters>(blank());
   const [open, setOpen] = useState<string>("title");
   const [ai, setAi] = useState("");
-  const [useAi, setUseAi] = useState(false);
+  const [useAi, setUseAi] = useState(true); // the LM Studio agent writes the searches and reads the results; the built-in rules take over when it is off
+  const [strict, setStrict] = useState(false); // keep the email and phone terms in every Google query (few people) instead of widening to title and place
   const [google, setGoogle] = useState(true); // also find new people on Google when the form is searched
   const [gpage, setGpage] = useState(0); // the next Google results page for the current form
+  const [gmore, setGmore] = useState(false); // "Find more on Google" has something left to read
+  const [gjob, setGjob] = useState(""); // the running deep search, so Stop can reach it
+  const [gleft, setGleft] = useState<LeftOut[]>([]); // who the last search left out, and what their text did not show
+  const [gvar, setGvar] = useState(0); // and the search variant it belongs to (strict to loose)
   const [gmsg, setGmsg] = useState("");
   const [res, setRes] = useState<Result | null>(null);
   const [source, setSource] = useState<"linkedin" | "lists">("linkedin");
@@ -244,22 +280,40 @@ export function Finder({ snap, act }: { snap: Snap; act: Act }) {
   async function searchForm(more = false, over?: { filters: Filters; text: string }) {
     const flt = over?.filters ?? f;
     const k: Kind = over ? "people" : kind; // the sentence box always searches people
-    const pg = more ? gpage : 0;
     if (source === "linkedin") showSearching();
     let found: LiRow[] = []; // the people this Google search found, shown first in the table whatever the database filters match
     if (source === "linkedin" && k === "people" && google && (!isEmpty(flt) || over?.text)) {
       setBusy(true); setGmsg("Searching…");
-      const g = await act({ action: "googleFind", filters: flt, text: over?.text ?? "", useAi, page: pg });
+      // One query shows at most about 100 results, and a narrow one (title + email + place + phone) leaves a handful. So the server runs the search as
+      // one job: every page of the query, then its variants (similar titles, other names of the place, ...), merging people by profile link until about
+      // a hundred are found, the variants run out, or Google's daily searches do. This page polls its progress; Stop keeps what was found.
+      type Job = { id: string; status: "running" | "done" | "stopped" | "failed"; variant: number; variants: number; label: string; page: number; people: number; pages: number; results: number; hits: number; added: number; left: number; readBy: number; odd: number; q: string; provider: string; country: string; dbError: string; used: number; limit: number; stop: string; agentWhy: string; withEmail: number; withPhone: number; nextVariant: number; nextPage: number; exhausted: boolean; leftOut: LeftOut[]; rows: LiRow[] };
+      setGleft([]);
+      const started = await act({ action: "googleDeepStart", filters: flt, text: over?.text ?? "", useAi, strict, variant: more ? gvar : 0, page: more ? gpage : 0 });
+      let job = started.ok ? (started.data.job as Job) : null;
+      let failed = started.ok ? "" : started.error;
+      if (job) {
+        setGjob(job.id);
+        while (job.status === "running") {
+          setGmsg(`Searching${job.label ? ` (${job.label})` : ""}: variant ${job.variant}${job.variants > 1 ? ` of ${job.variants}` : ""}, Google page ${job.page}… ${job.people} people found so far`);
+          await new Promise((r) => setTimeout(r, 1500));
+          const st = await act({ action: "googleDeepStatus", id: job.id });
+          if (!st.ok) { failed = st.error; job = null; break; }
+          job = st.data.job as Job;
+        }
+        setGjob("");
+      }
       setBusy(false);
-      if (!g.ok) setGmsg(g.error);
+      if (!job) setGmsg(failed || "Google returned nothing for this search.");
       else {
-        const d = g.data as unknown as { rows?: LiRow[]; skipped: boolean; why: string; q: string; provider?: string; country?: string; results?: number; dbError?: string; found: number; added: number; filtered: number; readBy: number; page: number; used: number; limit: number };
-        setGmsg(d.skipped ? d.why : `Google page ${d.page + 1}: ${d.found} LinkedIn result${d.found === 1 ? "" : "s"}${d.results !== undefined && d.results > d.found ? ` (of ${d.results} returned)` : ""}, ${d.added} new saved${d.filtered ? `, ${d.filtered} left out (place not shown)` : ""}${d.readBy ? `, read by the AI Employee` : ""}${d.provider ? ` (${d.provider}${d.country ? `, searched from ${d.country}` : ""})` : ""}. Search used: ${d.q}${d.dbError ? ` ${d.dbError}` : ""}`);
-        if (!d.skipped) setGpage(pg + 1);
-        found = d.rows ?? [];
+        found = job.rows;
+        setGvar(job.nextVariant); setGpage(job.nextPage); setGmore(!job.exhausted && job.status !== "failed" && job.pages > 0 && !/^Google search isn|used your/.test(job.stop));
+        setGleft(job.leftOut);
+        if (job.pages === 0) setGmsg(job.stop || "Google returned nothing for this search.");
+        else setGmsg(`${found.length} people shown from ${job.pages} page${job.pages === 1 ? "" : "s"} (${job.variants > 1 ? `${job.variants} search variants available` : "1 search variant"}): ${job.results} results returned, ${job.hits} LinkedIn profiles/companies${job.odd ? `, ${job.odd} other links skipped` : ""}, ${job.added} new saved${job.withEmail || job.withPhone ? `, ${job.withEmail} show an email and ${job.withPhone} a phone number in their Google text (shown first)` : ""}${job.left ? `, ${job.left} left out (they do not show the email, phone or place asked for; listed below)` : ""}${job.readBy ? ", read by the AI agent" : useAi ? `. The AI agent did not answer${job.agentWhy ? ` (${job.agentWhy})` : ""}, so the results were read by fixed rules` : ""}${job.provider ? ` (${job.provider}${job.country ? `, searched from ${job.country}` : ""})` : ""}.${found.length < 100 && !job.stop && job.exhausted ? ` All ${job.variants} variants of this search are used up; remove the email or phone term or widen the place to find more.` : ""}${job.stop ? ` Stopped: ${job.stop}` : ""}${job.used && job.limit ? ` ${job.used}/${job.limit} paid Google searches used today.` : ""} Last search used: ${job.q}${job.dbError ? ` ${job.dbError}` : ""}`);
       }
       void refreshLi();
-    } else setGmsg("");
+    } else { setGmsg(""); setGmore(false); setGleft([]); }
     if (!more) setGpage((p) => (source === "linkedin" && google ? p : 0));
     await run(k, flt);
     if (found.length) setLires((cur) => {
@@ -334,18 +388,22 @@ export function Finder({ snap, act }: { snap: Snap; act: Act }) {
         </div>
         <div style={{ ...row, padding: 12, borderTop: "1px solid var(--border)" }}>
           <button className="btn btn-primary" disabled={busy || isEmpty(f)} onClick={() => void searchForm()}>Search</button>
-          <button className="btn btn-secondary" onClick={() => { setF(blank()); setRes(null); setMsg(""); setGmsg(""); setGpage(0); }}>Reset filters</button>
+          <button className="btn btn-secondary" onClick={() => { setF(blank()); setRes(null); setMsg(""); setGmsg(""); setGpage(0); setGvar(0); setGmore(false); setGleft([]); }}>Reset filters</button>
         </div>
         {source === "linkedin" && kind === "people" ? (
+          <>
           <label style={{ display: "block", fontSize: "0.78rem", padding: "0 12px 12px" }} title="Searches Google for the same people, has the AI Employee read each result's title and description, and saves them to the LinkedIn database before searching it.">
             <input type="checkbox" checked={google} onChange={(e) => setGoogle(e.target.checked)} /> Also find new people on Google (the AI Employee reads each result)
             {li && li.googleSet === false ? <span style={{ ...hint, display: "block" }}>Google search isn&apos;t set up on this server yet, so only the saved database is searched.</span> : li?.googleLimit ? <span style={{ ...hint, display: "block" }}>{li.googleUsed ?? 0}/{li.googleLimit} Google searches used today.</span> : null}
           </label>
+          <label style={{ fontSize: "0.78rem", display: "block", padding: "0 12px 12px" }} title="Off: after one search with them, the email and phone terms are left out of the Google queries, so people are found by job title and place (about a hundred per query) and those who show an email or phone come first. On: every query must show them, which finds only a handful."><input type="checkbox" checked={strict} onChange={(e) => setStrict(e.target.checked)} /> Only people whose Google text shows the email and phone</label>
+          </>
         ) : null}
       </aside>
 
       <section>
-        {gmsg ? <p role="status" style={{ ...hint, color: "var(--text-primary)" }}>{gmsg}{gpage > 0 && !busy && !gmsg.startsWith("Google search isn") ? <> <button className="btn btn-ghost" onClick={() => void searchForm(true)}>Find more on Google</button></> : null}</p> : null}
+        {gmsg ? <p role="status" style={{ ...hint, color: "var(--text-primary)" }}>{gmsg}{gmore && !busy && !gmsg.startsWith("Google search isn") ? <> <button className="btn btn-ghost" onClick={() => void searchForm(true)}>Find more on Google</button></> : null}{busy && gjob ? <> <button className="btn btn-ghost" onClick={() => void act({ action: "googleDeepStop", id: gjob })}>Stop</button></> : null}</p> : null}
+        {gleft.length ? <details style={{ ...hint, margin: "0 0 8px" }}><summary>{gleft.length} left out: who, and what their Google text did not show</summary><ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{gleft.map((x) => <li key={x.url}>{liHref(x.url) ? <a href={liHref(x.url)} target="_blank" rel="noopener noreferrer">{x.name || x.url}</a> : x.name || "–"}: no {x.missing.join(", no ")} shown</li>)}</ul></details> : null}
         {msg ? <p role="status" style={{ ...hint, color: "var(--text-primary)" }}>{msg}</p> : null}
         {lires ? (
           <LiView res={lires} searching={searching} searched={gmsg} page={page} snap={snap} act={act} go={(pg) => run(kind, f, pg)} back={() => { setLires(null); setSearching(false); }} setMsg={setMsg} info={li} filters={f} refresh={() => void refreshLi()} />

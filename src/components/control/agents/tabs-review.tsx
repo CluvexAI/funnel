@@ -4,6 +4,7 @@ import { useState } from "react";
 import { DataTable, fmtTime, td, tdStrong } from "@/components/control/ui";
 import { FILE_KIND_LABEL, type Suggestion } from "@/lib/agents/types";
 import { Panel, SideBySide, pct, type ProfileApi } from "./shared";
+import { alertDialog, confirmDialog } from "@/components/ui/dialogs";
 
 type P = { p: NonNullable<ProfileApi["profile"]>; a: ProfileApi };
 
@@ -53,7 +54,7 @@ function SuggestionCard({ s, a }: { s: Suggestion; a: ProfileApi }) {
     setBusy(false);
     if (r.ok && action === "approve-suggestion") {
       const t = r.tests as { passed: number; total: number } | null | undefined;
-      if (t) window.alert(`Draft created. Tests on the draft: ${t.passed}/${t.total} passed. Publish it from the Review tab.`);
+      if (t) (await alertDialog(`Draft created. Tests on the draft: ${t.passed}/${t.total} passed. Publish it from the Review tab.`));
     }
   };
   return (
@@ -120,7 +121,7 @@ export function ReviewTab({ p, a }: P) {
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
               <input className="input" style={{ flex: "1 1 260px" }} placeholder="What changed? (shown in the history)" value={note} onChange={(e) => setNote(e.target.value)} />
               <button className="btn-primary" disabled={!p.agent.owner.trim()} title={p.agent.owner.trim() ? undefined : "Name an owner first"} onClick={() => void publish()}>Publish v{p.draft.n}</button>
-              <button className="btn-secondary" onClick={() => { if (window.confirm("Throw away the draft?")) void a.act({ action: "discard-draft" }, "Draft discarded."); }}>Discard</button>
+              <button className="btn-secondary" onClick={async () => { if ((await confirmDialog("Throw away the draft?"))) void a.act({ action: "discard-draft" }, "Draft discarded."); }}>Discard</button>
             </div>
           </>
         ) : <p style={{ fontSize: "0.82rem", color: "var(--text-muted)", margin: 0 }}>No draft. Edit the role, instructions or a file to start one.</p>}
@@ -154,7 +155,7 @@ export function ReviewTab({ p, a }: P) {
               <td style={td}>{v.author}</td>
               <td style={td}>{v.publishedAt ? fmtTime(v.publishedAt) : "—"}</td>
               <td style={{ ...td, fontSize: "0.76rem" }}>{v.note}</td>
-              <td style={td}>{v.status === "archived" ? <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.6rem" }} onClick={() => { if (window.confirm(`Make v${v.n} live again?`)) void a.act({ action: "rollback", n: v.n }, `Rolled back to v${v.n}.`); }}>Roll back</button> : null}</td>
+              <td style={td}>{v.status === "archived" ? <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.6rem" }} onClick={async () => { if ((await confirmDialog(`Make v${v.n} live again?`))) void a.act({ action: "rollback", n: v.n }, `Rolled back to v${v.n}.`); }}>Roll back</button> : null}</td>
             </tr>
           ))}
         </DataTable>

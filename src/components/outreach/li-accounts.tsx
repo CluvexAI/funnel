@@ -1,9 +1,11 @@
 "use client";
 
+import { ExtensionDownload } from "@/components/outreach/extension-download";
 import { useEffect, useState } from "react";
 import { IcpWizard } from "./icp-wizard";
 import { hint, lab, post, row, type Act, type Snap } from "./api";
 import { LiAccountDialog } from "./li-account-dialog";
+import { confirmDialog, promptDialog } from "@/components/ui/dialogs";
 
 type Account = Snap["liAccounts"][number];
 const dialog: React.CSSProperties = { position: "fixed", inset: 0, zIndex: 90, background: "rgba(15,23,42,.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 };
@@ -13,7 +15,7 @@ const DEFAULT_NOTE = "Hi {{first_name|there}}, I work with {{title|people in you
 function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
   return (
-    <button className="btn btn-secondary" onClick={async () => { try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); } catch { window.prompt("Copy this:", text); } }}>{done ? "Copied ✓" : label}</button>
+    <button className="btn btn-secondary" onClick={async () => { try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); } catch { (await promptDialog("Copy this:", text)); } }}>{done ? "Copied ✓" : label}</button>
   );
 }
 
@@ -31,7 +33,7 @@ export function ExtensionSetup({ snap, act }: { snap: Snap; act: Act }) {
     <ol style={{ paddingLeft: 20, margin: "6px 0", fontSize: "0.88rem", lineHeight: 1.55 }}>
       <li>
         <strong>Get the extension.</strong>
-        <div style={box}><a className="btn btn-secondary" href="/api/outreach/extension" download style={{ textDecoration: "none" }}>⬇ Download extension</a></div>
+        <div style={box}><ExtensionDownload /></div>
         <div style={hint}>Unzip it. In Chrome open <code>chrome://extensions</code>, turn on <strong>Developer mode</strong>, press <strong>Load unpacked</strong> and choose the unzipped <code>cluvex-prospect-finder</code> folder. Then click the extension's icon (the puzzle piece, then pin it) to open its popup.</div>
       </li>
       <li>
@@ -199,7 +201,7 @@ export function LiAccounts({ snap, act }: { snap: Snap; act: Act }) {
       <div style={{ ...row, margin: "12px 0" }}>
         <button className="btn btn-primary" style={btn} onClick={() => setAdd(true)}>+ Add LinkedIn account</button>
         <button className="btn btn-secondary" style={btn} disabled={!snap.liAccounts.length} onClick={() => setConnecting((unconnected[0] ?? snap.liAccounts[0]).id)}>Connect account</button>
-        <a className="btn btn-secondary" style={{ ...btn, textDecoration: "none" }} href="/api/outreach/extension" download>⬇ Download extension</a>
+        <ExtensionDownload style={btn} />
         <button className="btn btn-secondary" style={btn} disabled={!snap.liAccounts.some((a) => a.connected)} onClick={() => setAuto(true)}>Automate connection requests</button>
       </div>
       {msg ? <p role="status" style={{ ...hint, color: "var(--text-primary)" }}>{msg}</p> : null}
@@ -228,7 +230,7 @@ export function LiAccounts({ snap, act }: { snap: Snap; act: Act }) {
                 <td>{a.open}</td>
                 <td style={{ whiteSpace: "nowrap", paddingRight: 8 }}>
                   <button className="btn btn-ghost" onClick={() => act({ action: "saveLiAccount", id: a.id, account: { paused: !a.paused } })}>{a.paused ? "Resume" : "Pause"}</button>
-                  <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={() => confirm(`Remove ${a.name}?`) && act({ action: "deleteLiAccount", id: a.id }).then((r) => !r.ok && setMsg(r.error))}>Remove</button>
+                  <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={async () => (await confirmDialog(`Remove ${a.name}?`)) && act({ action: "deleteLiAccount", id: a.id }).then((r) => !r.ok && setMsg(r.error))}>Remove</button>
                 </td>
               </tr>
             ))}

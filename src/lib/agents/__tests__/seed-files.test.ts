@@ -138,7 +138,7 @@ describe("the skill and memory reach the model, after the built-in prompt", () =
     const names = (slug: string) => store.getAgentConnectors(slug).map((l) => store.listConnectors().find((c) => c.id === l.connectorId)!.type).sort();
     expect(names("ai-audit-agent")).toEqual(["anthropic", "llm", "maps", "seo"]);
     expect(names("business-profile-inference")).toEqual(["anthropic", "maps", "search"]);
-    expect(names("ai-content-agent")).toEqual(["anthropic", "fal", "openai"]);
+    expect(names("ai-content-agent")).toEqual(["anthropic", "elevenlabs", "fal", "gemini", "kie", "openai"]);
     expect(names("ai-sales-agent")).toEqual([]);
   });
 

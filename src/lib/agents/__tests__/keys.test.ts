@@ -105,7 +105,7 @@ describe("keys in the Shared connector library, and the model provider of any ag
   });
 
   it("refuses a bad provider and a bad server address", () => {
-    expect(K.setAgentProvider("ai-ads-promote", "openai", admin)).toMatchObject({ ok: false, status: 400 });
+    expect(K.setAgentProvider("ai-ads-promote", "gemini", admin)).toMatchObject({ ok: false, status: 400 });
     expect(save({ baseUrl: "localhost:1234" })).toMatchObject({ ok: false });
   });
 

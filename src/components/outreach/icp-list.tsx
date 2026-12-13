@@ -7,6 +7,7 @@ import { useState } from "react";
 import type { Icp } from "@/lib/outreach/model";
 import { hint, row, type Act, type Snap } from "./api";
 import { IcpWizard } from "./icp-wizard";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 export function IcpList({ snap, act }: { snap: Snap; act: Act }) {
   const [editing, setEditing] = useState<Icp | null | undefined>(undefined); // undefined: closed, null: a new one
@@ -42,7 +43,7 @@ export function IcpList({ snap, act }: { snap: Snap; act: Act }) {
               </div>
               <div style={{ ...row, marginTop: 10 }}>
                 <button className="btn btn-secondary" onClick={() => setEditing(i)}>Edit</button>
-                <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={async () => { if (!confirm(`Delete “${i.name}”?`)) return; const r = await act({ action: "deleteIcp", id: i.id }); setMsg(r.ok ? "Deleted." : r.error); }}>Delete</button>
+                <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={async () => { if (!(await confirmDialog(`Delete “${i.name}”?`))) return; const r = await act({ action: "deleteIcp", id: i.id }); setMsg(r.ok ? "Deleted." : r.error); }}>Delete</button>
               </div>
             </div>
           ))}

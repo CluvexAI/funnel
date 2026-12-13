@@ -188,3 +188,22 @@ export function queuePortalWon(portal: { id: string; agencyId: string; businessN
     business: { name: portal.businessName, phone: portal.phone ?? "", email: portal.email ?? "", website: portal.website ?? "", city: portal.city ?? "", placeId: portal.googlePlaceId ?? "" },
   }, now);
 }
+
+/** Move waiting form submissions from one workspace's inbox to another's (a lapsed reseller's leads go to their host). `remap` turns the old
+ *  pipeline id into the one the receiving CRM uses, or undefined to leave that item where it is. Returns how many moved. */
+export function moveInbox(fromWs: string | null, toWs: string | null, remap: (pipelineId: string) => string | undefined): number {
+  const from = readInbox(fromWs);
+  if (!from.length) return 0;
+  const keep: CaptureItem[] = [];
+  const move: CaptureItem[] = [];
+  for (const item of from) {
+    const to = typeof item.input.pipelineId === "string" ? remap(item.input.pipelineId) : undefined;
+    if (to) move.push({ ...item, input: { ...item.input, pipelineId: to } }); else keep.push(item);
+  }
+  if (!move.length) return 0;
+  const target = readInbox(toWs);
+  if (target.length + move.length > MAX_INBOX) return 0;
+  writeInbox([...target, ...move], toWs); // receiver first: a crash in between duplicates (the console dedupes) instead of losing leads
+  writeInbox(keep, fromWs);
+  return move.length;
+}

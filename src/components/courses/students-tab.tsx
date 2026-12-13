@@ -3,6 +3,7 @@
 // Owner → Students: LMS switch, add learners, hand out courses, reset passwords.
 
 import { useCallback, useEffect, useState } from "react";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 interface StudentRow { status: "active" | "pending" | "suspended"; id: string; name: string; email: string; createdAt: number; lastLoginAt: number; courses: { courseId: string; title: string; done: number }[] }
 interface CourseOpt { id: string; title: string }
@@ -158,13 +159,13 @@ export function StudentsTab({ id, slug, live, lms, openSignup, requireApproval, 
                       <div style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>Joined {when(r.createdAt)} · Last sign-in {when(r.lastLoginAt)}</div>
                     </div>
                     <button className="btn-secondary" style={{ fontSize: "0.75rem", padding: "0.3rem 0.7rem" }} onClick={async () => {
-                      if (!window.confirm(`Reset the password for ${r.name}? They'll be signed out everywhere.`)) return;
+                      if (!(await confirmDialog(`Reset the password for ${r.name}? They'll be signed out everywhere.`))) return;
                       const d = await call("PATCH", { studentId: r.id, action: "reset-password" });
                       if (d) setSecret({ who: `${r.name} <${r.email}>`, password: String(d.password) });
                     }}>Reset password</button>
                     <button className="btn-secondary" style={{ fontSize: "0.75rem", padding: "0.3rem 0.7rem" }} onClick={async () => { if (await call("PATCH", { studentId: r.id, action: r.status === "suspended" ? "reactivate" : "suspend" })) void load(); }}>{r.status === "suspended" ? "Reactivate" : "Suspend"}</button>
                     <button className="btn-danger" style={{ fontSize: "0.75rem", padding: "0.3rem 0.7rem" }} onClick={async () => {
-                      if (!window.confirm(`Remove ${r.name}'s account? Their purchase records stay, but they can no longer sign in.`)) return;
+                      if (!(await confirmDialog(`Remove ${r.name}'s account? Their purchase records stay, but they can no longer sign in.`))) return;
                       if (await call("DELETE", undefined, `?studentId=${encodeURIComponent(r.id)}`)) void load();
                     }}>Remove</button>
                   </div>

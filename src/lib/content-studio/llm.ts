@@ -69,7 +69,7 @@ async function callAnthropic(req: StructuredRequest, apiKey: string): Promise<st
       "anthropic-version": "2023-06-01",
     },
     body: JSON.stringify({
-      model: process.env.CS_ANTHROPIC_MODEL || "claude-sonnet-4-5",
+      model: process.env.CS_ANTHROPIC_MODEL || "claude-sonnet-5-5",
       max_tokens: req.maxTokens ?? 2048,
       temperature: req.temperature ?? 0.6,
       system: req.system,

@@ -13,6 +13,7 @@ import { FlowCanvas, KINDS, KindIcon, summary } from "./flow";
 import { StepEditor } from "./step-editor";
 import { LiAccountDialog } from "./li-account-dialog";
 import { ImportFileDialog } from "./import-file-dialog";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 export type Draft = { id?: string; name: string; steps: Step[]; listIds: string[]; senderIds: string[]; liAccountIds?: string[]; icpId?: string; scheduleId?: string; folderId?: string; trigger?: { kind: "search"; searchId: string; listId?: string } | null; rules: Rules };
 const STEPS = ["Sequence", "Recipients", "Sending options", "Review"] as const;
@@ -52,7 +53,7 @@ export function CampaignWizard({ snap, act, initial, onClose }: { snap: Snap; ac
   const clean = useRef(JSON.stringify({ n: initial.name, s: normalize(initial.steps), l: initial.listIds.filter((x) => x !== initial.trigger?.listId), m: initial.senderIds, a: initial.liAccountIds ?? [], p: initial.icpId ?? "", z: initial.scheduleId ?? "", t: initial.trigger?.searchId ?? null, r: initial.rules }));
   const sig = (d: Draft) => JSON.stringify({ n: d.name, s: d.steps, l: d.listIds.filter((x) => x !== d.trigger?.listId), m: d.senderIds, a: d.liAccountIds ?? [], p: d.icpId ?? "", z: d.scheduleId ?? "", t: d.trigger?.searchId ?? null, r: d.rules });
   const dirty = sig(draft) !== clean.current;
-  const leave = () => { if (!dirty || confirm("Go back to your campaigns? Changes you haven't saved will be lost.")) onClose(); };
+  const leave = async () => { if (!dirty || (await confirmDialog("Go back to your campaigns? Changes you haven't saved will be lost."))) onClose(); };
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
   useEffect(() => {

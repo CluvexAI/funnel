@@ -12,6 +12,7 @@ import { ResultsView } from "./results-view";
 import { SetupPanel } from "./setup-panel";
 import { SocialConnectModal } from "./social-connect-modal";
 import { card, err, muted, pill } from "./ui";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 const KEY = "cluvex.short-reels.project";
 const STATUS_TEXT: Record<string, { label: string; color: string }> = { draft: { label: "Not run", color: "#94A3B8" }, running: { label: "Running", color: "#38BDF8" }, review: { label: "Ready", color: "#22C55E" }, failed: { label: "Stopped", color: "#EF4444" } };
@@ -121,7 +122,7 @@ export function ReelStudio() {
   const refresh = useCallback(async () => { if (project) await loadProject(project.id); }, [project, loadProject]);
   const approveAll = async () => { if (!project) return; setBusy(true); await api.approveAll(project.id); setBusy(false); await refresh(); };
   const remove = async () => {
-    if (!project || !window.confirm(`Delete "${project.name}" with all its reels and covers? This cannot be undone.`)) return;
+    if (!project || !(await confirmDialog(`Delete "${project.name}" with all its reels and covers? This cannot be undone.`))) return;
     const r = await api.deleteProject(project.id);
     if (!r.ok) { setError(r.error); return; }
     onNew(); await loadAll(); await loadMedia();

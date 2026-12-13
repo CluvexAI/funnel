@@ -9,6 +9,7 @@ import { toCsv } from "@/lib/outreach/csv";
 import { hint, row, type Act, type Snap } from "./api";
 import { CampaignWizard, type Draft } from "./campaign-wizard";
 import { LiAccountDialog } from "./li-account-dialog";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type Camp = Snap["campaigns"][number];
 const COLS = [["sent", "Sent emails"], ["opens", "Email opens"], ["clicks", "Link clicks"], ["replies", "Email replies"], ["linkedin", "LinkedIn to-dos done"], ["connected", "Connections"]] as const;
@@ -123,7 +124,7 @@ export function Campaigns({ snap, act, goMailboxes }: { snap: Snap; act: Act; go
             {([["all", "All campaigns", snap.campaigns.length], ...snap.folders.map((f) => [f.id, f.name, snap.campaigns.filter((c) => c.folderId === f.id).length] as const)] as readonly (readonly [string, string, number])[]).map(([id, name, n]) => (
               <div key={id} style={{ display: "flex", alignItems: "center", gap: 4 }}>
                 <button onClick={() => setFolder(id)} aria-current={folder === id} style={{ flex: 1, display: "flex", justifyContent: "space-between", border: 0, borderRadius: 8, padding: "9px 10px", cursor: "pointer", background: folder === id ? "var(--bg-hover, rgba(127,127,127,.14))" : "none", fontWeight: 600, fontSize: "0.86rem", color: "inherit" }}><span>{name}</span><span>{n}</span></button>
-                {id !== "all" ? <button className="btn btn-ghost" aria-label={`Delete folder ${name}`} title="Delete folder (its campaigns are kept)" onClick={async () => { if (confirm(`Delete the folder "${name}"? Its campaigns stay in All campaigns.`)) { await run({ action: "deleteFolder", id }, "Folder deleted."); setFolder("all"); } }}>×</button> : null}
+                {id !== "all" ? <button className="btn btn-ghost" aria-label={`Delete folder ${name}`} title="Delete folder (its campaigns are kept)" onClick={async () => { if ((await confirmDialog(`Delete the folder "${name}"? Its campaigns stay in All campaigns.`))) { await run({ action: "deleteFolder", id }, "Folder deleted."); setFolder("all"); } }}>×</button> : null}
               </div>
             ))}
           </div>
@@ -143,7 +144,7 @@ export function Campaigns({ snap, act, goMailboxes }: { snap: Snap; act: Act; go
               <strong style={{ fontSize: "0.84rem" }}>{picked.length} selected</strong>
               <button className="btn btn-secondary" onClick={async () => { for (const id of picked) await act({ action: "pause", id }); setMsg("Paused the running ones."); setSel(new Set()); }}>Pause</button>
               <button className="btn btn-secondary" onClick={async () => { for (const id of picked) await act({ action: "resume", id }); setMsg("Resumed the paused ones."); setSel(new Set()); }}>Resume</button>
-              <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={async () => { if (!confirm(`Delete ${picked.length} campaign(s) and their results? Running ones are skipped.`)) return; for (const id of picked) await act({ action: "deleteCampaign", id }); setMsg("Deleted."); setSel(new Set()); }}>Delete</button>
+              <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={async () => { if (!(await confirmDialog(`Delete ${picked.length} campaign(s) and their results? Running ones are skipped.`))) return; for (const id of picked) await act({ action: "deleteCampaign", id }); setMsg("Deleted."); setSel(new Set()); }}>Delete</button>
             </div>
           ) : null}
           <div style={{ overflowX: "auto", minHeight: 150 }}>
@@ -188,7 +189,7 @@ export function Campaigns({ snap, act, goMailboxes }: { snap: Snap; act: Act; go
                               {c.status === "paused" ? <button role="menuitem" className="btn btn-ghost" style={menuBtn} onClick={() => { setMenu(""); void run({ action: "resume", id: c.id }, "Resumed."); }}>Resume</button> : null}
                               <button role="menuitem" className="btn btn-ghost" style={menuBtn} onClick={() => { setMenu(""); void run({ action: "duplicateCampaign", id: c.id }, "Duplicated as a new draft."); }}>Duplicate</button>
                               <div style={{ padding: "4px 8px" }}><select className="input" aria-label={`Move ${c.name} to folder`} value={c.folderId ?? ""} onChange={(e) => { setMenu(""); void run({ action: "moveCampaign", id: c.id, folderId: e.target.value }, "Moved."); }} style={{ width: "100%" }}><option value="">No folder</option>{snap.folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></div>
-                              {canEdit ? <button role="menuitem" className="btn btn-ghost" style={{ ...menuBtn, color: "#EF4444" }} onClick={() => { setMenu(""); if (confirm(`Delete ${c.name} and its results?`)) void run({ action: "deleteCampaign", id: c.id }, "Deleted."); }}>Delete</button> : null}
+                              {canEdit ? <button role="menuitem" className="btn btn-ghost" style={{ ...menuBtn, color: "#EF4444" }} onClick={async () => { setMenu(""); if ((await confirmDialog(`Delete ${c.name} and its results?`))) void run({ action: "deleteCampaign", id: c.id }, "Deleted."); }}>Delete</button> : null}
                             </div>
                           ) : null}
                         </td>

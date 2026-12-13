@@ -54,6 +54,7 @@ import {
 } from "./ui";
 import { CHANNEL_LABEL, type Channel, type ConsentRecord, type CrmLead, type Pipeline, type ReadinessCheck, type VerificationStatus } from "./types";
 import type { TimelineKind } from "./store";
+import { promptDialog } from "@/components/ui/dialogs";
 
 const TABS = ["info", "timeline", "notes", "tasks", "related"] as const;
 type Tab = (typeof TABS)[number];
@@ -641,8 +642,8 @@ function InfoTab({
             type="button"
             className="btn-ghost"
             style={{ fontSize: "0.66rem", padding: "0.2rem 0.4rem" }}
-            onClick={() => {
-              const name = window.prompt("Tag name?");
+            onClick={async () => {
+              const name = (await promptDialog("Tag name?"));
               if (!name?.trim()) return;
               const id = ensureTag(name.trim(), "var(--indigo-500)");
               toggleTagOnLead(lead.id, id);

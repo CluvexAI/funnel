@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Field, toast } from "@/components/pipeline/ui";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 interface Masked {
   resellerId: string; legalName: string; pan: string;
@@ -149,7 +150,7 @@ export function KycReviewCard() {
     setRevealed({ id, pan: String(r.pan), accountNumber: String(r.accountNumber), ifsc: String(r.ifsc), holderName: String(r.holderName) });
   };
   const erase = async (id: string) => {
-    if (!window.confirm("Erase this reseller's PAN, bank details and document copies? This cannot be undone.")) return;
+    if (!(await confirmDialog("Erase this reseller's PAN, bank details and document copies? This cannot be undone."))) return;
     const r = await post(`/api/kyc/${id}`, { action: "erase" });
     if (!r.ok) return toast(String(r.error), "error");
     toast("Erased.", "info");

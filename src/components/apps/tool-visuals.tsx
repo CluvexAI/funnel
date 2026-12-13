@@ -26,6 +26,7 @@ const VISUALS: Record<string, Visual> = {
   "short-video-reels": { color: "#FBBF24", d: "M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M10 9l5 3-5 3z" },
   "thumbnail-generator": { color: "#34D399", d: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z M21 15l-5-5L5 21" },
   "ai-voice-assistant": { color: "#FB923C", d: "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v2a7 7 0 0 1-14 0v-2 M12 19v3 M8 22h8" },
+  "ai-meeting": { color: "#6366F1", d: "M3 6h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M17 10l5-3v10l-5-3 M8 10.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z M5.5 15a2.5 2.5 0 0 1 5 0" },
   "tool-library": { color: "#94A3B8", d: "M5 11h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z M8 11V7a4 4 0 0 1 8 0v4" },
   payments: { color: "#2DD4BF", d: "M3 6h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z M2 10h20" },
   "lead-finder": { color: "#38BDF8", d: "M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M21 21l-4.3-4.3" },

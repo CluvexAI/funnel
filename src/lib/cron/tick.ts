@@ -12,10 +12,12 @@ import { runSiteDomainTick } from "@/lib/websites/domain";
 import { runMonthlyRescans } from "@/lib/seo-geo/store";
 import { runOutreachTick } from "@/lib/outreach/service";
 import { runSocialTick } from "@/lib/social/tick";
+import { tickMeetings } from "@/lib/ai-meeting/store";
 import { heldKind } from "@/lib/admin/access";
 import { purgeExpired } from "@/lib/files/private-store";
 import { eraseExpiredKyc } from "@/lib/kyc/store";
 import { cleanupVisitorState } from "@/lib/visitor/store";
+import { runResellerTransfers } from "@/lib/reselling/transfer";
 import { retryDue } from "@/lib/tracking/dispatch";
 import { pruneTracking } from "@/lib/tracking/store";
 
@@ -45,6 +47,8 @@ export interface TickReport {
   outreach: StepResult;
   socialMedia: StepResult;
   tracking: StepResult;
+  resellerTransfers: StepResult;
+  aiMeetings: StepResult;
 }
 
 export async function runPlatformTick(now: number = Date.now()): Promise<TickReport> {
@@ -84,5 +88,13 @@ export async function runPlatformTick(now: number = Date.now()): Promise<TickRep
   const socialMedia = await step(() => runSocialTick(now));
   // Ad-platform conversions (Admin > Lead tracking): retry what failed, then drop events past the retention window.
   const tracking = await step(async () => ({ ...(await retryDue(now)), pruned: pruneTracking(now) }));
-  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, bioDomains, siteDomains, seoRescans, outreach, socialMedia, tracking };
+  // A reseller whose trial / plan ended (or who was suspended or blocked): their leads and clients go to the host reseller.
+  const resellerTransfers = await step(() => runResellerTransfers(now));
+  // AI Meeting: join scheduled meetings that are due, charge the minutes in progress, leave when credits run out (a held workspace is skipped).
+  const aiMeetings = await step(async () => {
+    const t = { joined: 0, billed: 0, stopped: 0, refreshed: 0 };
+    for (const ws of allWorkspaces()) { if (heldKind(ws)) continue; const r = await runInWorkspace(ws, () => tickMeetings(now)); t.joined += r.joined; t.billed += r.billed; t.stopped += r.stopped; t.refreshed += r.refreshed; }
+    return t;
+  });
+  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, bioDomains, siteDomains, seoRescans, outreach, socialMedia, tracking, resellerTransfers, aiMeetings };
 }

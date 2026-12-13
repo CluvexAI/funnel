@@ -10,14 +10,21 @@ import type { Actor } from "@/lib/admin/workspaces";
 import { profilePayload } from "@/lib/agents/admin";
 import { isValidCron } from "@/lib/agents/cron";
 import { hasParamSchema, validateParams } from "@/lib/agents/params";
-import { removeAgentKey, saveAgentKey, setAgentProvider } from "@/lib/agents/keys";
+import { removeAgentKey, saveAgentKey, saveConnectorWithKey, setAgentProvider } from "@/lib/agents/keys";
+import { findPlugin } from "@/lib/agents/plugins";
+import { hostAllowed, sanitizeToolConfig } from "@/lib/agents/tool-config";
+import { assertPublicUrl, STDIO_UNAVAILABLE, testToolConnector } from "@/lib/agents/tools";
 import { approveSuggestion, learnFromData, rejectSuggestion } from "@/lib/agents/improve";
 import { runTestSuite } from "@/lib/agents/testing";
+import { askAgent } from "@/lib/agents/ask";
+import { clearOutputs, deleteOutput, saveRunOutput } from "@/lib/agents/output-store";
+import { OUTPUT_FORMATS, type OutputFormat } from "@/lib/agents/outputs";
+import { listRuns } from "@/lib/agents/store";
 import {
   annotateRun, copyFiles, decideApproval, deleteFile, deleteSchedule, deleteTest, discardDraft, getAgent, publishDraft, rollbackTo, saveDraft, saveSchedule, saveTest, setAgentStatus,
-  setAgentConnectors, setGuardrails, setMemory, setTiers, updateAgentSettings, upsertFile,
+  getAgentConnectors, getOutputSpec, setOutputSpec, resetDuties, resetPolicy, listConnectors, setAgentTools, setConnectorTools, setAgentConnectors, setDuties, setGuardrails, setMemory, setPolicy, setTiers, updateAgentSettings, upsertFile,
 } from "@/lib/agents/store";
-import { FILE_KINDS, type FileKind } from "@/lib/agents/types";
+import { FILE_KINDS, isToolType, type FileKind } from "@/lib/agents/types";
 
 type Ctx = { params: Promise<{ slug: string }> };
 
@@ -85,6 +92,79 @@ export const POST = adminRoute(async (request: NextRequest, actor: Actor, ctx: C
 
     // ── Guardrails, tiers, connectors, memory ──
     case "save-guardrails": return ok(setGuardrails(slug, { brandVoice: b.brandVoice as string, bannedTerms: b.bannedTerms as string[], neverDo: b.neverDo as string[], confirmBeforeDelete: b.confirmBeforeDelete as boolean }, actor));
+    // ── This agent's rules: security, confidentiality, permissions, task integrity, communication, approvals ──
+    case "save-rules": { const out = setPolicy(slug, b.policy, actor); return ok(out, out.ok ? { policy: out.policy } : {}); }
+    // ── Output: save each run as a file ──
+    case "save-output": { const out = setOutputSpec(slug, b.output, actor); return ok(out, out.ok ? { output: out.output } : {}); }
+    case "export-run": {
+      // Make a file from one past run now, in the chosen format (the run log keeps the first 2,000 characters of an answer).
+      const run = listRuns(slug, 500).find((x) => x.id === str(b.runId));
+      if (!run) return failure({ error: "That run was not found.", code: "missing", status: 404 });
+      const format = str(b.format) as OutputFormat;
+      if (!(OUTPUT_FORMATS as readonly string[]).includes(format)) return failure({ error: "Choose a file type.", code: "invalid", status: 400 });
+      const spec = getOutputSpec(slug);
+      const saved = saveRunOutput({ ...spec, format, keep: spec.keep }, { slug, agentName: getAgent(slug)?.name ?? slug, runId: run.id, at: run.at, input: run.input, output: run.output });
+      return saved ? done({ file: saved }) : failure({ error: format === "media" ? "That answer has no image, audio or video link." : "That run has no answer to save.", code: "empty", status: 400 });
+    }
+    case "delete-output": return deleteOutput(slug, str(b.id)) ? done({}) : failure({ error: "That file was not found.", code: "missing", status: 404 });
+    case "clear-outputs": return done({ removed: clearOutputs(slug) });
+    case "save-duties": { const out = setDuties(slug, b.duties, actor); return ok(out, out.ok ? { duties: out.duties } : {}); }
+    case "reset-duties": { const out = resetDuties(slug, actor); return ok(out, out.ok ? { duties: out.duties } : {}); }
+    case "save-tool": {
+      // Creates a tool (and gives it to this agent) or edits one. The whole configuration is checked here; the secret is encrypted on the way in.
+      const kind = str(b.kind);
+      if (!isToolType(kind)) return failure({ error: "Choose what kind of tool this is.", code: "refused", status: 400 });
+      const id = str(b.connectorId);
+      const existing = id ? listConnectors().find((c) => c.id === id) : undefined;
+      if (id && (!existing || existing.type !== kind)) return failure({ error: "That tool doesn't exist.", code: "missing", status: 404 });
+      const cfg = sanitizeToolConfig(kind, b.config);
+      const bad = (error: string) => failure({ error, code: "refused", status: 400 });
+      const target = str(b.target);
+      let url = "";
+      if (kind === "agent") {
+        if (!target || target === slug || !getAgent(target)) return bad("Choose another AI agent.");
+        if (getAgent(target)?.cls === "C") return bad("That agent runs on rules and cannot answer questions.");
+      } else if (kind === "plugin") {
+        const plugin = findPlugin(cfg.pluginId ?? "");
+        if (!plugin) return bad("Choose an installed plugin.");
+        if (cfg.pluginFunction && !plugin.functions.some((f) => f.name === cfg.pluginFunction)) return bad("That function is not in the plugin.");
+      } else {
+        if (kind === "mcp" && cfg.transport === "stdio") return bad(STDIO_UNAVAILABLE);
+        url = str(b.baseUrl);
+        let host = "";
+        try { host = (await assertPublicUrl(url)).hostname; } catch (e) { return bad(e instanceof Error ? e.message : "That address is not allowed."); }
+        if (cfg.allowedHosts?.length && !hostAllowed(host, cfg.allowedHosts)) return bad("The allowed hosts must include " + host + ", or be left empty.");
+        if (cfg.authType === "oauth2" && (!cfg.oauthTokenUrl || !cfg.oauthClientId)) return bad("OAuth2 needs the token address and the client id.");
+        if (cfg.authType === "basic" && !cfg.authUser) return bad("Basic sign-in needs a user name.");
+        if (kind === "app" && cfg.path && !cfg.path.startsWith("/")) return bad("The path must start with /.");
+      }
+      const saved = saveConnectorWithKey({ id: existing?.id, type: kind, name: b.name, secretRef: b.secretRef ?? existing?.secretRef ?? "", notes: b.description, baseUrl: url, target: kind === "agent" ? target : "", config: cfg, apiKey: b.apiKey, clearKey: b.clearKey === true }, actor);
+      if (!saved.ok) return refuse(saved);
+      const mine = getAgentConnectors(slug);
+      if (!mine.some((g) => g.connectorId === saved.connector.id)) {
+        const access = b.access === "write" ? "write" : "read";
+        const tools = mine.filter((g) => isToolType(listConnectors().find((c) => c.id === g.connectorId)?.type ?? ""));
+        const out = setAgentTools(slug, [...tools, { connectorId: saved.connector.id, access, scope: b.scope, approval: access === "write" ? "human" : "auto" }], actor);
+        if (!out.ok) return refuse(out);
+      }
+      return done({ connectorId: saved.connector.id });
+    }
+    case "save-tools": { const out = setAgentTools(slug, b.tools, actor); return ok(out); }
+    case "discover-tool": {
+      const c = listConnectors().find((x) => x.id === str(b.connectorId));
+      if (!c || c.type !== "mcp") return failure({ error: "Choose an MCP server.", code: "refused", status: 400 });
+      const t = await testToolConnector(c);
+      if (!t.ok || !t.tools) return failure({ error: t.message, code: "refused", status: 502 });
+      const out = setConnectorTools(c.id, t.tools, actor);
+      return ok(out, { message: t.message });
+    }
+    case "test-tool": {
+      const c = listConnectors().find((x) => x.id === str(b.connectorId));
+      if (!c || !isToolType(c.type)) return failure({ error: "Choose a tool.", code: "refused", status: 400 });
+      const t = await testToolConnector(c);
+      return t.ok ? done({ message: t.message }) : failure({ error: t.message, code: "refused", status: 502 });
+    }
+    case "reset-rules": { const out = resetPolicy(slug, actor); return ok(out, out.ok ? { policy: out.policy } : {}); }
     case "save-tiers": return ok(setTiers(slug, b.tiers, actor));
     case "save-connectors": return ok(setAgentConnectors(slug, b.connectors, actor));
     case "save-memory": return ok(setMemory(slug, { pastChatSearch: b.pastChatSearch as boolean, memoryGeneration: b.memoryGeneration as boolean, maxKb: b.maxKb as number, retentionDays: b.retentionDays as number }, actor));
@@ -102,6 +182,11 @@ export const POST = adminRoute(async (request: NextRequest, actor: Actor, ctx: C
       return out.ok ? done({ test: out.test }) : refuse(out);
     }
     case "delete-test": return ok(deleteTest(slug, str(b.id), actor));
+    // ── Ask the agent one message and read its reply ──
+    case "ask": {
+      const out = await askAgent(slug, { message: str(b.message), which: b.which === "live" ? "live" : "draft" });
+      return out.ok ? done({ result: out.result }) : refuse(out);
+    }
     case "run-tests": {
       const out = await runTestSuite(slug, { which: b.which === "live" ? "live" : "draft" });
       return out.ok ? done({ run: out.run }) : refuse(out);

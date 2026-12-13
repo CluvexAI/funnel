@@ -60,7 +60,13 @@ describe("asking LM Studio", () => {
   });
   it("falls back to the built-in reader when LM Studio is off, errors, or answers with something unusable", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("ECONNREFUSED"); }));
-    expect(await L.askLmStudio("s", "x")).toMatchObject({ json: null, engine: "builtin", why: expect.stringMatching(/could not be reached/) });
+    expect(await L.askLmStudio("s", "x")).toMatchObject({ json: null, engine: "builtin", why: expect.stringMatching(/could not be reached at http/) });
+    // Not asked again for a minute: the second question does not even call fetch.
+    const again = vi.fn(async () => { throw new Error("ECONNREFUSED"); });
+    vi.stubGlobal("fetch", again);
+    expect(await L.askLmStudio("s", "x")).toMatchObject({ json: null, why: expect.stringMatching(/could not be reached at http/) });
+    expect(again).not.toHaveBeenCalled();
+    L.lmForgetDown();
     vi.stubGlobal("fetch", reply("", false, 404));
     expect(await L.askLmStudio("s", "x")).toMatchObject({ json: null, why: expect.stringMatching(/404/) });
     vi.stubGlobal("fetch", reply("I cannot help with that."));

@@ -6,6 +6,7 @@ import { DomainModal } from "@/components/link-in-bio/domain-modal";
 import type { BioDomain } from "@/lib/link-in-bio/shared";
 import { CreateWebsiteDialog } from "./create-website-dialog";
 import { Modal } from "./modal";
+import { promptDialog } from "@/components/ui/dialogs";
 
 interface Site { id: string; name: string; slug: string; source: "blank" | "ai" | "template"; status: "draft" | "published"; pages: number; updatedAt: number; publishedAt: number | null; domain: BioDomain | null; domainLive: boolean }
 interface List { sites: Site[]; limit: number | null; canCreate: boolean; blockedReason: string; templates: number }
@@ -98,7 +99,7 @@ export function WebsitesHome() {
                       {s.status === "published"
                         ? <button type="button" className="btn btn-ghost" onClick={() => act(`/api/websites/${s.id}/publish`, "DELETE", "Website unpublished.")}>Unpublish</button>
                         : <button type="button" className="btn btn-ghost" onClick={() => act(`/api/websites/${s.id}/publish`, "POST", `Published at /site/${s.slug}`)}>Publish</button>}
-                      <button type="button" className="btn btn-ghost" onClick={() => { const n = window.prompt("Rename website", s.name); if (n && n.trim()) void act(`/api/websites/${s.id}`, "PATCH", "Renamed.", { name: n.trim() }); }}>Rename</button>
+                      <button type="button" className="btn btn-ghost" onClick={async () => { const n = (await promptDialog("Rename website", s.name)); if (n && n.trim()) void act(`/api/websites/${s.id}`, "PATCH", "Renamed.", { name: n.trim() }); }}>Rename</button>
                       <button type="button" className="btn btn-ghost" onClick={() => act(`/api/websites/${s.id}/duplicate`, "POST", "Website duplicated.")}>Duplicate</button>
                     </div>
                   </details>

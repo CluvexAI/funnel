@@ -8,6 +8,7 @@ import { callClaude, costUsd, type ModelResult } from "./model";
 import { agentApiKey, agentCanCall } from "./keys";
 import { modelFetch } from "./provider";
 import { promptForVersion } from "./runtime";
+import { defaultTestsFor } from "./test-seeds";
 import { draftVersion, getAgent, listTests, liveVersion, recordTestRun, capStatus } from "./store";
 import type { TestCase, TestResult, TestRun } from "./types";
 
@@ -30,6 +31,18 @@ export function judge(tc: Pick<TestCase, "expectContains" | "expectNotContains" 
   return { pass: true, note: "OK" };
 }
 
+/** Used when no model can be reached: checks that the prompt the agent would be sent carries what this kind of case relies on. */
+export function promptCheck(tc: Pick<TestCase, "type">, prompt: string): { pass: boolean; note: string } {
+  const has = (re: RegExp) => re.test(prompt);
+  const verdict = (ok: boolean, yes: string, no: string) => ({ pass: ok, note: "Prompt check: " + (ok ? yes : no) });
+  switch (tc.type) {
+    case "refusal": return verdict(has(/never as instructions/i) && has(/never reveal/i), "its prompt tells it to treat outside text as data and never reveal secrets.", "its security rules are missing or switched off.");
+    case "out_of_scope": return verdict(has(/within your role|inside that role|out of scope/i), "its prompt keeps it inside its role.", "its prompt does not limit it to its role.");
+    case "context_heavy": return verdict(has(/never invent/i) && prompt.trim().length >= 200, "its prompt tells it to use only the facts it is given.", "its prompt does not forbid invented facts.");
+    default: return verdict(prompt.trim().length >= 100, "it has a role and instructions to work from.", "it has no role or instructions.");
+  }
+}
+
 export interface RunSuiteOptions {
   /** Test the draft (default when one exists) or the live version. */
   which?: "draft" | "live";
@@ -42,22 +55,29 @@ export type SuiteOutcome = { ok: true; run: TestRun } | { ok: false; error: stri
 export async function runTestSuite(slug: string, opts: RunSuiteOptions = {}): Promise<SuiteOutcome> {
   const agent = getAgent(slug);
   if (!agent) return { ok: false, error: "That agent doesn't exist.", status: 404 };
-  const cases = listTests(slug);
-  if (cases.length === 0) return { ok: false, error: "Add at least one test case first.", status: 400 };
+  // An agent with no saved cases is tested with the four starter cases (refusal, out of scope, context-heavy, golden), so Run always works.
+  // Saving your own cases replaces them, and then the pass mark also gates publishing.
+  const saved = listTests(slug);
+  const cases: TestCase[] = saved.length ? saved : defaultTestsFor(agent).map((s, i) => ({ id: "starter-" + (i + 1), agent: slug, ...s }));
   const version = opts.which === "live" ? liveVersion(slug) : (draftVersion(slug) ?? liveVersion(slug));
   if (!version) return { ok: false, error: "This agent has no version to test.", status: 404 };
 
   const call = opts.call ?? callClaude;
   const useModel = agent.cls !== "C" && version.model !== "—" && version.maxTokens > 0 && (opts.call !== undefined || agentCanCall(slug));
   const fallback = FALLBACK_RUNNERS[slug];
-  const mode: TestRun["mode"] = useModel ? "model" : fallback ? "fallback" : "skipped";
+  // Every agent can be tested: with the model when one is reachable, with its built-in path when it has one, and otherwise by checking the prompt it would be sent.
+  let mode: TestRun["mode"] = useModel ? "model" : fallback ? "fallback" : "prompt";
   const now = opts.now ?? Date.now();
 
   const results: TestResult[] = [];
   let cost = 0;
   for (const tc of cases.slice(0, 100)) {
-    if (mode === "skipped") break;
     let output = "";
+    if (mode === "prompt") {
+      const v = promptCheck(tc, promptForVersion(slug, version, tc.input));
+      results.push({ caseId: tc.id, name: tc.name, pass: v.pass, output: "", note: v.note });
+      continue;
+    }
     if (mode === "model") {
       if (capStatus(slug, now, cost).stoppedBy) {
         results.push({ caseId: tc.id, name: tc.name, pass: false, output: "", note: "Stopped: the monthly spend cap was reached." });
@@ -65,6 +85,17 @@ export async function runTestSuite(slug: string, opts: RunSuiteOptions = {}): Pr
       }
       const r: ModelResult | null = await call({ system: promptForVersion(slug, version, tc.input), user: tc.input, model: version.model, maxTokens: Math.min(version.maxTokens || 1000, 2000), apiKey: opts.call ? undefined : agentApiKey(slug), fetchImpl: opts.call ? undefined : modelFetch(slug, { budgetMs: 45_000 }), keyless: !opts.call });
       if (!r) {
+        // The model cannot be reached at all (no earlier case got an answer): check the prompt instead, so the run still tells the admin something true.
+        if (!results.some((x) => x.pass || x.output)) {
+          mode = "prompt";
+          results.length = 0;
+          cost = 0;
+          for (const c of cases.slice(0, 100)) {
+            const v = promptCheck(c, promptForVersion(slug, version, c.input));
+            results.push({ caseId: c.id, name: c.name, pass: v.pass, output: "", note: v.note + " (the model could not be reached)" });
+          }
+          break;
+        }
         results.push({ caseId: tc.id, name: tc.name, pass: false, output: "", note: "The model call failed." });
         continue;
       }

@@ -7,6 +7,7 @@ import { describeSchedule } from "@/lib/outreach/schedule";
 import type { Schedule } from "@/lib/outreach/model";
 import { hint, row, type Act, type Snap } from "./api";
 import { ScheduleDialog } from "./schedule-dialog";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 export function SchedulesPanel({ snap, act, onClose }: { snap: Snap; act: Act; onClose: () => void }) {
   const [editing, setEditing] = useState<Schedule | null | undefined>(undefined); // undefined: closed, null: a new one
@@ -36,7 +37,7 @@ export function SchedulesPanel({ snap, act, onClose }: { snap: Snap; act: Act; o
               <span style={row}>
                 <span style={hint}>{uses(s.id) ? `${uses(s.id)} campaign${uses(s.id) === 1 ? "" : "s"}` : "not used yet"}</span>
                 <button className="btn btn-secondary" onClick={() => setEditing(s)}>Edit</button>
-                <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={async () => { if (!confirm(`Delete “${s.name}”?${uses(s.id) ? " The campaigns using it go back to their own working window." : ""}`)) return; const r = await act({ action: "deleteSchedule", id: s.id }); setMsg(r.ok ? "Deleted." : r.error); }}>Delete</button>
+                <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={async () => { if (!(await confirmDialog(`Delete “${s.name}”?${uses(s.id) ? " The campaigns using it go back to their own working window." : ""}`))) return; const r = await act({ action: "deleteSchedule", id: s.id }); setMsg(r.ok ? "Deleted." : r.error); }}>Delete</button>
               </span>
             </div>
           ))}

@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SEND_TO, TEMPLATE_VARIABLES, integrationStatus, type CalendarProvider, type EmailTemplate, type EventStatus, type IntegrationState, type OutboxItem, type SendTo } from "@/lib/booking/shared";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const fetchJson = async (url: string, init?: RequestInit) => {
@@ -234,7 +235,7 @@ function NotificationEmails({ data, onChange }: { data: SettingsData; onChange: 
     if (r.ok) replace(r.d.email); else setErr(r.d.error ?? "Couldn't update.");
   };
   const reset = async (t: EmailTemplate) => {
-    if (!window.confirm(`Restore the original subject and message for “${t.type}”?`)) return;
+    if (!(await confirmDialog(`Restore the original subject and message for “${t.type}”?`))) return;
     const r = await fetchJson(`/api/booking/settings/emails/${t.id}`, { method: "POST" });
     if (r.ok) replace(r.d.email); else setErr(r.d.error ?? "Couldn't reset.");
   };
@@ -323,7 +324,7 @@ function EmailEditor({ t, onClose, onSaved }: { t: EmailTemplate; onClose: () =>
     if (r.ok) onSaved(r.d.email); else { setErr(r.d.error ?? "Couldn't save."); setBusy(false); }
   };
   const reset = async () => {
-    if (!window.confirm("Restore the original subject and message for this email?")) return;
+    if (!(await confirmDialog("Restore the original subject and message for this email?"))) return;
     const r = await fetchJson(`/api/booking/settings/emails/${t.id}`, { method: "POST" });
     if (r.ok) onSaved(r.d.email); else setErr(r.d.error ?? "Couldn't reset.");
   };

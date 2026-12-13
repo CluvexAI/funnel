@@ -2,6 +2,7 @@
 // routes do that around it, so a failure refunds cleanly.
 
 import { configuredProviders } from "@/lib/content-studio/llm";
+import { kieConfigured } from "@/lib/ai-images/kie";
 import { openAiImagesConfigured } from "@/lib/ai-images/openai";
 import type { WorkspaceId } from "@/lib/workspace";
 import { realDeps, writeHooks, type Deps, type Hook } from "./agent";
@@ -14,7 +15,7 @@ import type { AspectKey, ThumbnailBrief, ThumbnailVariant } from "./types";
 
 /** Whether a language model is set up. Without one the rules write the words, which costs nothing. */
 export const modelAvailable = (): boolean => configuredProviders().some((p) => p !== "builtin");
-export const aiImagesAvailable = (): boolean => openAiImagesConfigured();
+export const aiImagesAvailable = (): boolean => kieConfigured() || openAiImagesConfigured();
 
 /** The credits one run costs, so the page can show it before the click. */
 export function runUnits(brief: Pick<ThumbnailBrief, "background">, count: number, flags = { model: modelAvailable(), images: aiImagesAvailable() }): number {

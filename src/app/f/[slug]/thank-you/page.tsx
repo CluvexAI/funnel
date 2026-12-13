@@ -27,7 +27,9 @@ function ThankYouContent({ slug }: { slug: string }) {
     // browser event fired on the opt-in page and the server-side (CAPI) event instead of counting the lead twice.
     const id = lastEventId();
     const events = id ? addEventIdToFbq(eventCode, id) : eventCode;
-    return injectTrackingCode({ header: [base, events].filter((c) => c.trim()).join("\n"), footer: "" });
+    // The base code is already in the server HTML (layout.tsx); only the event code is added here.
+    const baseCode = document.getElementById("cx-server-pixel") ? "" : base;
+    return injectTrackingCode({ header: [baseCode, events].filter((c) => c.trim()).join("\n"), footer: "" });
   }, [base, eventCode]);
 
   return (

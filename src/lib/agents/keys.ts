@@ -16,9 +16,10 @@ import type { Connector, ConnectorType } from "./types";
 
 const cipher = makeCipher("cluvex-agent-api-keys-v1", ["AGENT_KEYS_ENC_KEY", "PORTAL_ENC_KEY", "TOKEN_ENC_KEY"]);
 
-export type Provider = "claude" | "lmstudio";
-export const PROVIDERS: Record<Provider, { label: string; env: string; connector: "anthropic" | "lmstudio" }> = {
+export type Provider = "claude" | "openai" | "lmstudio";
+export const PROVIDERS: Record<Provider, { label: string; env: string; connector: "anthropic" | "openai" | "lmstudio" }> = {
   claude: { label: "Anthropic (Claude)", env: "ANTHROPIC_API_KEY", connector: "anthropic" },
+  openai: { label: "OpenAI", env: "OPENAI_API_KEY", connector: "openai" },
   lmstudio: { label: "LM Studio", env: "LMSTUDIO_API_KEY", connector: "lmstudio" },
 };
 /** LM Studio's server needs no key unless the owner turned one on; this stands in so a keyless server still works. It is never sent as a credential. */
@@ -59,10 +60,10 @@ export function agentApiKey(slug: string): string {
 
 /** A connector's saved key and settings (zone / model, address) for server tools that are not agents (Outreach search). The saved key wins over
  *  the environment variable. Never throws; `key` is empty when nothing is set. */
-export function agentKey(type: string, envName: string, env: NodeJS.ProcessEnv = process.env): { key: string; model: string; baseUrl: string } {
+export function agentKey(type: string, envName: string, env: NodeJS.ProcessEnv = process.env): { key: string; model: string; videoModel: string; baseUrl: string } {
   let c: Connector | null = null;
   if (runtimeEnabled()) { try { c = listConnectors().find((x) => x.type === type) ?? null; } catch { c = null; } }
-  return { key: open(c?.enc) || (env[envName] ?? "").trim(), model: c?.model?.trim() ?? "", baseUrl: c?.baseUrl?.trim() ?? "" };
+  return { key: open(c?.enc) || (env[envName] ?? "").trim(), model: c?.model?.trim() ?? "", videoModel: c?.videoModel?.trim() ?? "", baseUrl: c?.baseUrl?.trim() ?? "" };
 }
 
 /** `http://host:1234/v1/` and `http://host:1234` both become `http://host:1234/v1`. */
@@ -70,6 +71,22 @@ export function lmBaseUrl(raw: unknown): string {
   const s = String(raw ?? "").trim().replace(/\/+$/, "");
   if (!/^https?:\/\/[^\s/]+/i.test(s)) return LM_DEFAULT_URL;
   return /\/v\d+$/i.test(s) ? s : `${s}/v1`;
+}
+
+export const OPENAI_DEFAULT_URL = "https://api.openai.com/v1";
+export const OPENAI_FALLBACK_MODEL = "gpt-4o-mini";
+
+/** OpenAI's address and default model: the Shared connector library entry "OpenAI" (address and model boxes), else OPENAI_BASE_URL / OPENAI_DEFAULT_MODEL, else OpenAI's own address. */
+export function openaiSettings(): { baseUrl: string; model: string } {
+  const c = connectorOf("openai");
+  const raw = (c?.baseUrl || process.env.OPENAI_BASE_URL || "").trim().replace(/\/+$/, "");
+  return { baseUrl: /^https?:\/\/[^\s/]+/i.test(raw) ? raw : OPENAI_DEFAULT_URL, model: c?.model?.trim() || process.env.OPENAI_DEFAULT_MODEL?.trim() || OPENAI_FALLBACK_MODEL };
+}
+
+/** The model to ask OpenAI for: the one the admin set on the agent, never a Claude model name. */
+export function openaiModel(requested: unknown, fallback: string): string {
+  const r = typeof requested === "string" ? requested.trim() : "";
+  return r && !/^claude/i.test(r) && r !== "—" ? r : fallback;
 }
 
 /** LM Studio's address and default model: set on its connector in the Shared connector library. */
@@ -185,12 +202,12 @@ export function saveAgentKey(slug: string, raw: unknown, actor: Actor): { ok: tr
 export const removeAgentKey = (slug: string, actor: Actor) => clearKeyRecord(slug, actor);
 
 export function setAgentProvider(slug: string, provider: unknown, actor: Actor) {
-  if (provider !== "claude" && provider !== "lmstudio") return { ok: false as const, error: "Choose Claude or LM Studio.", status: 400 };
+  if (provider !== "claude" && provider !== "openai" && provider !== "lmstudio") return { ok: false as const, error: "Choose Claude, OpenAI or LM Studio.", status: 400 };
   return setProvider(slug, provider, actor);
 }
 
 /** A connector saved from the library form: the key (if one was typed) is encrypted here, then the connector is stored. */
-export function saveConnectorWithKey(input: { id?: unknown; type: unknown; name: unknown; secretRef: unknown; notes?: unknown; baseUrl?: unknown; model?: unknown; apiKey?: unknown; clearKey?: unknown }, actor: Actor) {
+export function saveConnectorWithKey(input: { id?: unknown; type: unknown; name: unknown; secretRef: unknown; notes?: unknown; baseUrl?: unknown; model?: unknown; videoModel?: unknown; target?: unknown; authHeader?: unknown; tools?: unknown; config?: unknown; apiKey?: unknown; clearKey?: unknown }, actor: Actor) {
   const key = typeof input.apiKey === "string" ? input.apiKey.trim() : "";
   let keyEnc: string | undefined;
   if (key) {

@@ -70,3 +70,15 @@ export function answerHeaders(upstream: Headers, studioOrigin: string, publicOri
   for (const c of upstream.getSetCookie?.() ?? []) out.append("set-cookie", c);
   return out;
 }
+
+/** True for a page the browser is opening (so it should get a page, not JSON). */
+export function wantsPage(method: string, accept: string | null): boolean {
+  return method.toUpperCase() === "GET" && /\btext\/html\b/i.test(accept ?? "");
+}
+
+/** What a person sees while the studio is starting: a plain page that looks again every few seconds, never the raw error code. No script, so no page rule can block it. */
+export function startingPage(): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="4"><title>AI Video Creation</title>
+<style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#0b0b0f;color:#e8e8ee;font:15px/1.6 system-ui,Segoe UI,sans-serif}main{text-align:center;max-width:26rem;padding:1.5rem}.dot{width:2.2rem;height:2.2rem;margin:0 auto 1.1rem;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:#ec4899;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}h1{font-size:1.15rem;margin:0 0 .4rem}p{margin:0;color:#9a9aa8;font-size:.9rem}</style></head>
+<body><main role="status" aria-live="polite"><div class="dot" aria-hidden="true"></div><h1>Getting AI Video Creation ready</h1><p>This takes a few minutes the first time. This page opens the studio by itself as soon as it is ready.</p></main></body></html>`;
+}

@@ -32,6 +32,8 @@ export interface Destination {
   wonEventName: string;
   /** "always" sends every lead; "consent" only leads that ticked the consent box. */
   consentRule: "always" | "consent";
+  /** Meta only: also load this pixel's browser script on funnel pages (base code + PageView), so Meta can detect it and the page view is tracked. */
+  loadPixel?: boolean;
   createdAt: number;
 }
 

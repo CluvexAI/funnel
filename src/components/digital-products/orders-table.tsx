@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CURRENCY_SYMBOL } from "@/lib/payments/shared";
 import type { SellerOrder } from "@/lib/digital-products/shared";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 const money = (n: number, c: string) => `${CURRENCY_SYMBOL[c] ?? `${c} `}${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const BADGE: Record<string, string> = { paid: "badge-success", pending: "badge-warning", refunded: "badge-neutral", failed: "badge-danger" };
@@ -21,9 +22,9 @@ export function OrdersTable() {
   useEffect(() => { load(); }, [load]);
 
   const act = async (id: string, action: "refund" | "resend" | "mark-paid" | "reject") => {
-    if (action === "reject" && !window.confirm("Reject this UPI order? Do this only if the money never arrived.")) return;
-    if (action === "mark-paid" && !window.confirm("Confirm that you received this payment in your UPI account? The buyer's download link is emailed straight away.")) return;
-    if (action === "refund" && !window.confirm("Mark this order refunded? The buyer's download link stops working. Refund the money in your payment gateway too.")) return;
+    if (action === "reject" && !(await confirmDialog("Reject this UPI order? Do this only if the money never arrived."))) return;
+    if (action === "mark-paid" && !(await confirmDialog("Confirm that you received this payment in your UPI account? The buyer's download link is emailed straight away."))) return;
+    if (action === "refund" && !(await confirmDialog("Mark this order refunded? The buyer's download link stops working. Refund the money in your payment gateway too."))) return;
     setNote("");
     const r = await fetch(`/api/digital-products/orders/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) }).then((x) => x.json()).catch(() => ({ ok: false, error: "Couldn't reach the server." }));
     setNote(r.ok ? (action === "resend" ? "Link emailed to the buyer." : action === "mark-paid" ? (r.emailed === false ? "Marked paid. The email couldn't be sent: use Resend link." : "Marked paid. The download link was emailed to the buyer.") : action === "reject" ? "Order rejected." : "Marked refunded.") : String(r.error ?? "Something went wrong."));

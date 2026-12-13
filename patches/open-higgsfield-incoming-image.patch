@@ -1,0 +1,44 @@
+diff --git a/src/features/studio/components/command-bar/CommandBar.tsx b/src/features/studio/components/command-bar/CommandBar.tsx
+index 28d7370..1cea399 100644
+--- a/src/features/studio/components/command-bar/CommandBar.tsx
++++ b/src/features/studio/components/command-bar/CommandBar.tsx
+@@ -327,12 +327,15 @@ export function CommandBar({ mode, onModeChange, suggestion, incoming, onPromptS
+         attachTransferredFiles([new File([], image.url, { type: "image/png" })], preferred);
+     });
+     const consumedIncoming = useRef(0);
++    const switchedForIncomingRef = useRef(0);
+     useEffect(() => {
+         // Wait until the requested mode is active so the new model's slots receive the image.
+         if (!incoming || incoming.mode !== mode || consumedIncoming.current === incoming.revision) return;
++        // cluvex:incoming-image: wait for the model switch below when the current video model takes no picture.
++        if (mode === "video" && !dropTargets.some(target => target.kind === "image") && switchedForIncomingRef.current !== incoming.revision) return;
+         consumedIncoming.current = incoming.revision;
+         attachIncoming(incoming);
+-    }, [incoming, mode]);
++    }, [incoming, mode, dropTargets]);
+ 
+     // ── Handlers ──
+     const handleVideoModelChange = useCallback((id: string, varId: string) => {
+@@ -376,6 +379,22 @@ export function CommandBar({ mode, onModeChange, suggestion, incoming, onPromptS
+         setVideoSettings(defaultSettings(videoCatalog.byId[id], varId));
+     }, [videoModelId, videoCatalog.byId]);
+ 
++    // cluvex:incoming-image. A picture sent to video while the chosen video model takes no picture (a text-to-video model) used to be refused with
++    // "This file type is not supported". Switch once to a video model that does take one, preferring the same family; the effect above then attaches it.
++    useEffect(() => {
++        if (!incoming || incoming.mode !== "video" || mode !== "video" || consumedIncoming.current === incoming.revision) return;
++        if (dropTargets.some(target => target.kind === "image") || switchedForIncomingRef.current === incoming.revision) return;
++        switchedForIncomingRef.current = incoming.revision;
++        const takesPicture = (model: (typeof videoCatalog.models)[number]) =>
++            model.media_slots.some(slot => slot.kind === "image")
++            && !model.media_slots.some(slot => slot.kind !== "image" && slot.required);
++        const candidates = videoCatalog.models.filter(takesPicture);
++        const next = candidates.find(model => model.family === videoModel?.family) ?? candidates[0];
++        if (next) { handleVideoModelChange(next.id, ""); return; }
++        consumedIncoming.current = incoming.revision; // no video model takes a picture: say so, as before
++        attachIncoming(incoming);
++    }, [incoming, mode, dropTargets, videoCatalog.models, videoModel?.family, handleVideoModelChange]);
++
+     const handleImageModelChange = useCallback((id: string) => {
+         const previousModel = imageCatalog.byId[imageModelId];
+         const previousEditVariant = previousModel ? getEditVariant(asImageModel(previousModel)) : null;

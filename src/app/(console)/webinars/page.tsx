@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Webinar, WebinarStats } from "@/lib/webinars/shared";
+import { confirmDialog } from "@/components/ui/dialogs";
 
 type Row = Webinar & { stats: WebinarStats };
 
@@ -37,7 +38,7 @@ export default function WebinarsPage() {
   };
 
   const remove = async (r: Row) => {
-    if (!window.confirm(`Delete "${r.title}"? Its registrations and analytics will be removed too.`)) return;
+    if (!(await confirmDialog(`Delete "${r.title}"? Its registrations and analytics will be removed too.`))) return;
     const res = await fetch(`/api/webinars/${r.id}`, { method: "DELETE" });
     if (res.ok) setRows((cur) => (cur ? cur.filter((x) => x.id !== r.id) : cur));
     else setError("Couldn't delete that webinar.");

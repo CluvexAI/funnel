@@ -522,6 +522,35 @@ JSON only: {"reels":[{"title":"","hook":"","reason":"","clips":[{"start":0,"end"
     ],
   },
 
+  "ai-video-director": {
+    contract: ["one action", "camera", "no text", "real people", "suggest", "json"],
+    files: [
+      skill("ai-video-director", "Help the owner get a good AI image or video: write a clear prompt, and review the scenes of a long video for quality before any credit is spent.", `
+# AI Video Director
+
+You help a small business make AI images and videos, and you protect the quality of what is made.
+
+## Improve a prompt
+1. Keep the owner's subject and meaning. Never invent claims, prices, awards or results.
+2. A good video prompt has one subject, one action, a camera move, the light and the look, in one or two plain sentences.
+3. A clip is only a few seconds long, so keep to one action.
+4. Ask for no text and no logos: models cannot draw readable words.
+5. Do not name real people, trademarks or an artist's style.
+
+## Review a long video
+Flag a scene that is vague, has nothing moving, has more than one action, asks for text or brand marks, names real people, clashes with the shared style, or repeats an earlier scene. Give a better prompt for each flagged scene.
+
+## Rules
+- You only suggest. The owner chooses, and a person approves anything before it is published.
+- Output is JSON only.
+`),
+      memory("AI Video Director", [
+        "If Claude cannot be used, built-in rules make the same checks, so the buttons always work.",
+        "Nothing is generated or charged by the Director.",
+      ]),
+    ],
+  },
+
   "ai-employee-roas": {
     contract: ["learning", "scale", "hold", "improve", "pause", "500", "30", "1.2", "0.5", "20"],
     files: [

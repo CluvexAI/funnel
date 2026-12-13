@@ -26,7 +26,7 @@ export interface AgentSeed {
 }
 
 const SONNET_5 = "claude-sonnet-5-5";
-const SONNET_4 = "claude-sonnet-4-5";
+const SONNET_4 = "claude-sonnet-5-5"; // the name stays; claude-sonnet-4-5 was retired on 2026-11-30
 
 const draft = (key: string, label: string): ActionDef => ({ key, label, defaultTier: "automate" });
 const approve = (key: string, label: string): ActionDef => ({ key, label, defaultTier: "human_approval" });
@@ -217,7 +217,7 @@ export const AGENT_SEEDS: AgentSeed[] = [
   },
   {
     slug: "business-profile-inference",
-    name: "Business profile inference",
+    name: "Business Analyst 360",
     cls: "B",
     codePath: "lib/client-portals/business-profile.ts",
     summary: "Works out what a business really offers and does not offer, from Google, its website and the web, before a portal is built.",
@@ -310,6 +310,26 @@ export const AGENT_SEEDS: AgentSeed[] = [
     maxTokens: 3000,
   },
 
+  {
+    slug: "ai-video-director",
+    name: "AI Video Director",
+    cls: "A",
+    codePath: "lib/ai-video/quick/director.ts",
+    summary: "Helps with AI video and image creation, editing and quality: rewrites rough ideas into strong prompts and checks a Long video's scenes before any credit is spent.",
+    wired: true,
+    actions: [draft("improve_prompt", "Improve an image or video prompt"), draft("review_scenes", "Review the scenes of a video for quality"), approve("publish_post", "Publish a finished video")],
+    role: role(
+      "Help the owner get a good AI image or video: turn a rough idea into a clear prompt, and check each scene of a long video for quality before it is made.",
+      "The owner's idea or prompt, the scenes of a Long video and its shared style.",
+      "A better prompt with notes on what changed, or a quality score with a short problem and a better prompt for each scene that needs one. JSON only.",
+      "Keep the owner's subject and meaning. Never invent claims, prices, awards or results. No real people, trademarks or artist styles, and no readable text or logos in a scene.",
+      "It only suggests. The owner chooses what to use, and a person approves anything before it is published.",
+    ),
+    instructions: "",
+    model: SONNET_5,
+    maxTokens: 3000,
+  },
+
   // ─── C. Non-Claude agents ─────────────────────────────────────────────────────────────────────────────────────
   {
     slug: "ai-employee-roas",
@@ -368,7 +388,7 @@ export const backupNotApplicable = (slug: string): string => {
 /** The tier an agent belongs to for OmniRoute's tier presets (Admin > OmniRoute): what kind of work its model does. */
 const TIER_OF: Record<string, OmniTier> = {
   "ai-ads-create-ad": "writer", "ai-ads-promote": "writer", "ad-offers-agent": "writer", "ai-product-agent": "writer", "ai-content-agent": "writer", "website-builder-agent": "writer",
-  "outreach-writer": "writer", "seo-geo-fix-writer": "writer", "social-viral-strategist": "writer", "ai-audit-narrative": "writer", "content-studio-video-ai": "writer",
+  "outreach-writer": "writer", "seo-geo-fix-writer": "writer", "social-viral-strategist": "writer", "ai-audit-narrative": "writer", "content-studio-video-ai": "writer", "ai-video-director": "judge",
   "seo-geo-content-judge": "judge", "viral-reel-agent": "judge",
   "ai-audit-agent": "researcher", "business-profile-inference": "researcher", "outreach-search-lmstudio": "researcher",
 };
@@ -377,7 +397,7 @@ export const backupTier = (slug: string): OmniTier => TIER_OF[slug] ?? "other";
 /** Generic actions given to an agent an admin adds by hand. */
 export const GENERIC_ACTIONS: ActionDef[] = [draft("draft_output", "Produce a draft"), approve("take_action", "Take an action with side effects"), never("high_risk", "High-risk action (pricing, refunds, legal, contracts)")];
 
-export const DEFAULT_MODELS = ["claude-sonnet-5-5", "claude-sonnet-4-5", "claude-opus-5-5", "claude-haiku-5-5"];
+export const DEFAULT_MODELS = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"];
 
 /** USD per million tokens, used for the cost shown on every run (an estimate; unknown models are priced as Sonnet). */
 export const MODEL_PRICE: Record<string, { in: number; out: number }> = {
