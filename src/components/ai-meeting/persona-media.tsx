@@ -315,6 +315,35 @@ export function VoiceCard({ persona, ensureId, onChange, ui, voiceCloning, subje
   );
 }
 
+/** "Where is the mouth?": the animated face (on the camera in Zoom, Meet and Teams) moves the jaw at this spot. Click the mouth on the photo; saved at once. */
+function MouthPlacer({ persona, onChange, ui }: { persona: Persona; onChange: (p: Persona) => void; ui: MediaUi }) {
+  const { muted } = ui;
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const photo = persona.media?.photo;
+  if (!photo) return null;
+  const m = persona.mouth ?? { x: 0.5, y: 0.66 };
+  const save = async (body: object) => {
+    setBusy(true); setErr("");
+    const r = await fetch(`/api/ai-meeting/personas/${persona.id}/mouth`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" }).then((x) => x.json()).catch(() => null) as { ok?: boolean; error?: string; persona?: Persona } | null;
+    setBusy(false);
+    if (r?.ok && r.persona) onChange(r.persona); else setErr(r?.error ?? "Could not save the mouth position.");
+  };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>Mouth position <span style={{ ...muted, fontWeight: 400 }}>(for the animated face in Zoom, Meet and Teams)</span></div>
+      <div style={muted}>Click on the mouth in the photo. The jaw moves there while the AI speaks. {persona.mouth ? "" : "Until you click, a typical portrait position is used."}</div>
+      <div style={{ position: "relative", alignSelf: "flex-start", lineHeight: 0, cursor: busy ? "wait" : "crosshair" }}
+        onClick={(e) => { if (busy) return; const r = e.currentTarget.getBoundingClientRect(); void save({ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }); }}>
+        <img key={photo.at} alt="Click on the mouth" src={mediaUrl(persona.id, "photo", photo.at)} style={{ maxWidth: "100%", maxHeight: 240, display: "block", borderRadius: 8 }} />
+        <span aria-hidden="true" style={{ position: "absolute", left: `${m.x * 100}%`, top: `${m.y * 100}%`, width: 18, height: 18, marginLeft: -9, marginTop: -9, borderRadius: "50%", border: "2px solid #fff", boxShadow: "0 0 0 2px rgba(0,0,0,.6)", background: "rgba(236,72,153,.55)", pointerEvents: "none" }} />
+      </div>
+      {persona.mouth ? <button type="button" className="btn-secondary" style={{ alignSelf: "flex-start" }} disabled={busy} onClick={() => void save({ reset: true })}>Reset to default</button> : null}
+      {err ? <div role="alert" style={{ color: "#F87171", fontSize: "0.8rem" }}>{err}</div> : null}
+    </div>
+  );
+}
+
 export function FaceCard({ persona, ensureId, onChange, ui, tips, onTips }: Common & { tips: boolean[]; onTips: (t: boolean[]) => void }) {
   const { Chip, Row, muted, dash } = ui;
   const [busy, setBusy] = useState("");
@@ -352,10 +381,10 @@ export function FaceCard({ persona, ensureId, onChange, ui, tips, onTips }: Comm
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ ...dash, height: 170, padding: 0, overflow: "hidden", background: "#000" }}>
-        {video && persona ? <video key={video.at} controls playsInline preload="metadata" onError={() => setBlocked("video")} src={mediaUrl(persona.id, "video", video.at)} style={{ width: "100%", height: "100%", objectFit: "contain" }} aria-label="Face video preview" />
-          : photo && persona ? <img key={photo.at} alt="Face photo preview" src={mediaUrl(persona.id, "photo", photo.at)} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-          : <span style={{ color: "var(--text-muted)" }}>Video or photo preview</span>}
+      <div style={{ ...dash, display: "block", aspectRatio: "16 / 9", maxHeight: 320, width: "100%", padding: 0, overflow: "hidden", background: "#000" }}>
+        {video && persona ? <video key={video.at} controls playsInline preload="metadata" onError={() => setBlocked("video")} src={mediaUrl(persona.id, "video", video.at)} style={{ display: "block", width: "100%", height: "100%", objectFit: "contain", background: "#000" }} aria-label="Face video preview" />
+          : photo && persona ? <img key={photo.at} alt="Face photo preview" src={mediaUrl(persona.id, "photo", photo.at)} style={{ display: "block", width: "100%", height: "100%", objectFit: "contain", background: "#000" }} />
+          : <span style={{ color: "var(--text-muted)", display: "grid", placeItems: "center", height: "100%" }}>Video or photo preview</span>}
       </div>
       <div style={{ display: "flex", flexDirection: "column" }}>
         {(["One person only, no cuts", "Face clearly visible, no filters", "Neutral background"] as const).map((t, i) => (
@@ -368,6 +397,7 @@ export function FaceCard({ persona, ensureId, onChange, ui, tips, onTips }: Comm
         <input ref={videoIn} type="file" accept="video/*" hidden onChange={(e) => { void send("video", e.target.files?.[0]); e.target.value = ""; }} />
         <input ref={photoIn} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { void send("photo", e.target.files?.[0]); e.target.value = ""; }} />
       </div>
+      {persona && photo ? <MouthPlacer persona={persona} onChange={onChange} ui={ui} /> : null}
       {busy ? <div style={muted}>{busy}{pct > 0 && pct < 100 ? ` ${pct}%` : ""}</div> : null}
       {err ? <div role="alert" style={{ color: "#F87171", fontSize: "0.8rem" }}>{err}</div> : null}
       {blocked ? <BlockedAlert kind={blocked} onClose={() => setBlocked(null)} /> : null}
@@ -375,7 +405,7 @@ export function FaceCard({ persona, ensureId, onChange, ui, tips, onTips }: Comm
         {video ? <Chip tone="good">Video saved{video.seconds ? ` · ${mmss(video.seconds)}` : ""}</Chip> : null}
         {photo ? <Chip tone="good">Photo saved</Chip> : null}
         {!video && !photo ? <Chip>Nothing uploaded yet</Chip> : null}
-        <Chip tone="warn" title="Making a live talking face from the video or photo needs a realtime avatar service, which is not connected in this version. Your files are saved with this persona.">Live avatar: service not connected</Chip>
+        {photo ? <Chip tone="good" title="In Zoom, Meet and Teams the bot's camera shows this photo with a moving jaw while the AI speaks (choose it when scheduling the meeting). It is an animated face, not exact lip-sync.">Animated face: ready</Chip> : <Chip tone="warn" title="The animated face in Zoom, Meet and Teams uses the photo. A video alone is not used for it.">Animated face: needs a photo</Chip>}
       </Row>
       {video || photo ? <Row>{video ? <button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => void remove("video")}>Remove video</button> : null}{photo ? <button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => void remove("photo")}>Remove photo</button> : null}</Row> : null}
     </div>

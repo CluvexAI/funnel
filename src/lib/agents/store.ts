@@ -8,6 +8,7 @@
 // call these functions and never touch the documents directly. Moving runs, test runs, suggestions and approvals to real tables
 // (migrations/011_agent_center.sql, written but not applied) therefore changes only this file.
 
+import { notifyAdmins } from "./notify/emit";
 import { randomBytes } from "node:crypto";
 import { docIO } from "@/lib/insforge/doc-store";
 import { defaultPolicy, defaultPolicyFor, sanitizePolicy, type AgentPolicy } from "./policy";
@@ -17,12 +18,14 @@ import { defaultOutputSpec, sanitizeOutputSpec, type AgentOutputSpec } from "./o
 import { recordAudit } from "@/lib/admin/audit";
 import { AGENT_SEEDS, GENERIC_ACTIONS } from "./defs";
 import { SEED_FILES } from "./seed-files";
-import { MAX_FILES_PER_AGENT, contentHash, validateAgentFile } from "./files";
+import { MAX_SKILLS, MEMORY_PARTS, RETIRED_MEMORY_PATHS, dailyPath, isDailyPath, memoryPartIsEmpty } from "./types";
+import { MAX_FILES_PER_AGENT, contentHash, validateAgentFile, validateSkill } from "./files";
+import { STARTER_SKILLS } from "./skill-seeds";
 import {
   CONNECTOR_TYPES, TOOL_TYPES, DEFAULT_BACKUP, DEFAULT_MEMORY, DEFAULT_OMNIROUTE, DEFAULT_SETTINGS, EMPTY_GUARDRAILS, EMPTY_ROLE, OMNI_TIERS, SCHEDULE_TASKS, TEST_TYPES, TIERS,
   type ActionDef, type Agent, type AgentBackup, type AgentClass, type AgentConnector, type AgentFile, type AgentRun, type AgentSchedule, type AgentVersion,
-  type ApprovalItem, type CenterSettings, type Connector, type ConnectorType, type FileKind, type Guardrails, type MemorySettings, type OmniRouteModel, type OmniRouteSettings, type OmniTier, type ToolSpec, type ReviewEntry, type RoleSpec,
-  type ScheduleTask, type Suggestion, type TestCase, type TestRun, type TestType, type Tier, type TierMap,
+  type ApprovalItem, type CenterSettings, type Connector, type ConnectorType, type FileKind, type Guardrails, type MemoryReviewState, type MemorySettings, type OmniRouteModel, type OmniRouteSettings, type OmniTier, type ToolSpec, type ReviewEntry, type RoleSpec,
+  type ScheduleTask, type Skill, type Suggestion, type TestCase, type TestRun, type TestType, type Tier, type TierMap,
 } from "./types";
 
 export interface Actor { id: string; email: string }
@@ -30,6 +33,11 @@ const SYSTEM_ACTOR: Actor = { id: "system", email: "system" };
 
 interface ConfigDb {
   version: 1;
+  /** The shared skill library, and which skills each agent has enabled (names). */
+  skills?: Skill[];
+  agentSkills?: Record<string, string[]>;
+  /** Agents an admin allowed to put long tasks in the queue themselves (task_enqueue). Off by default. */
+  taskAccess?: Record<string, boolean>;
   /** Pauses every agent at once (the Configuration Center's own master switch). */
   masterPause: boolean;
   settings: CenterSettings;
@@ -262,6 +270,49 @@ function load(): ConfigDb {
       if (!v.ok) continue;
       db.files.push({ id: newId("fil"), agent: slug, kind: f.kind, path: v.path, content: v.content, hash: contentHash(v.content), size: Buffer.byteLength(v.content, "utf8"), updatedAt: now, author: "seed", history: [] });
     }
+  }
+  // The first version of memory seeded five files (profile, lessons, clients, history, open-items). The design is now user profile, long-term memory and daily
+  // files, so the ones nobody wrote in are removed, once. One an admin did write in stays, as a custom memory file.
+  if (!db.flags.memoryPartsRetired) {
+    db.flags.memoryPartsRetired = true;
+    changed = true;
+    db.files = db.files.filter((f) => !(f.kind === "memory_part" && RETIRED_MEMORY_PATHS.includes(f.path) && f.author === "seed" && memoryPartIsEmpty(f.content)));
+  }
+  // The designed memory files (user-preferences.md, ongoing-projects.md, long-term.md) for EVERY agent and employee, also ones added later. Once per file, never over an edit.
+  // They start as headings and a "(nothing yet)" line, which the runtime does not send to the model until someone writes in them.
+  for (const a of db.agents) {
+    for (const part of MEMORY_PARTS) {
+      const flag = `memorypart:${a.slug}:${part.path}`;
+      if (db.flags[flag]) continue;
+      db.flags[flag] = true;
+      changed = true;
+      if (db.files.some((x) => x.agent === a.slug && x.kind === "memory_part" && x.path === part.path)) continue;
+      const content = `# ${a.name}: ${part.title}\n> ${part.purpose}\n\n(Nothing here yet.)\n`;
+      db.files.push({ id: newId("fil"), agent: a.slug, kind: "memory_part", path: part.path, content, hash: contentHash(content), size: Buffer.byteLength(content, "utf8"), updatedAt: now, author: "seed", history: [] });
+    }
+  }
+  // The starter skills of the shared library, once (an admin may edit or delete them; they are enabled for no agent until someone does that).
+  if (!db.flags.skillLibrary1) {
+    db.flags.skillLibrary1 = true;
+    changed = true;
+    db.skills = db.skills ?? [];
+    for (const s of STARTER_SKILLS) if (!db.skills.some((x) => x.name === s.name)) db.skills.push({ ...s, updatedAt: now, author: "seed" });
+  }
+  // The Sales / ROAS employee now has a Claude model (its verdict still comes from the fixed rules). Move an existing copy over once:
+  // class A, the code's summary, and a model plus the prompt in its live version when it still has the old "no model" setting.
+  if (!db.flags.roasModel1) {
+    const seed = AGENT_SEEDS.find((x) => x.slug === "ai-employee-roas");
+    const a = db.agents.find((x) => x.slug === "ai-employee-roas");
+    if (seed && a && a.builtin) {
+      a.cls = seed.cls; a.summary = seed.summary;
+      const v = db.versions.find((x) => x.agent === a.slug && x.n === a.liveVersion);
+      if (v && v.model === "—") { v.model = seed.model; v.maxTokens = seed.maxTokens; if (/^Documentation only/i.test(v.instructions)) v.instructions = seed.instructions; }
+      db.agentConnectors[a.slug] = db.agentConnectors[a.slug] ?? [];
+      const claude = db.connectors.find((c) => c.type === "anthropic");
+      if (claude && !db.agentConnectors[a.slug].some((l) => l.connectorId === claude.id)) db.agentConnectors[a.slug].push({ connectorId: claude.id, access: "write", scope: "" });
+    }
+    db.flags.roasModel1 = true;
+    changed = true;
   }
   // Code-owned facts follow the code: which agents read their config, and the placeholder text older seeds carried.
   for (const seed of AGENT_SEEDS) {
@@ -550,7 +601,8 @@ function applyFile(db: ConfigDb, slug: string, kind: FileKind, path: string, con
   let f = db.files.find((x) => x.agent === slug && x.kind === kind && x.path === path);
   if (f) {
     if (f.hash !== hash) {
-      f.history = [{ hash: f.hash, content: f.content, at: f.updatedAt, author: f.author }, ...f.history].slice(0, MAX_HISTORY);
+      // A daily memory file is an append-only log written on every run: it keeps no earlier versions (they would be up to 10 copies of a 48 KB day).
+      f.history = kind === "memory_part" && isDailyPath(path) ? [] : [{ hash: f.hash, content: f.content, at: f.updatedAt, author: f.author }, ...f.history].slice(0, MAX_HISTORY);
       f.content = content;
       f.hash = hash;
       f.size = Buffer.byteLength(content, "utf8");
@@ -558,11 +610,36 @@ function applyFile(db: ConfigDb, slug: string, kind: FileKind, path: string, con
       f.author = authorEmail;
     }
   } else {
-    if (db.files.filter((x) => x.agent === slug).length >= MAX_FILES_PER_AGENT) return { ok: false, error: `An agent can have at most ${MAX_FILES_PER_AGENT} files.` };
+    if (db.files.filter((x) => x.agent === slug && !isDailyPath(x.path)).length >= MAX_FILES_PER_AGENT && !isDailyPath(path)) return { ok: false, error: `An agent can have at most ${MAX_FILES_PER_AGENT} files.` };
     f = { id: newId("fil"), agent: slug, kind, path, content, hash, size: Buffer.byteLength(content, "utf8"), updatedAt: now, author: authorEmail, history: [] };
     db.files.push(f);
   }
   return { ok: true, file: f };
+}
+
+/**
+ * Writes one memory file for the agent's own use (its memory tools, the daily log). Validated like any file, keeps the earlier version in its history,
+ * and is NOT written to the admin audit log (that would fill with one line per saved fact). `author` is shown as who changed it.
+ */
+export function writeMemoryFile(slug: string, path: string, content: string, author: string): Result<{ file: AgentFile }> {
+  const v = validateAgentFile("memory_part", path, content);
+  if (!v.ok) return fail(v.error);
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  const r = applyFile(db, slug, "memory_part", v.path, v.content, author, Date.now());
+  if (!r.ok) return fail(r.error);
+  save(db);
+  return { ok: true, file: r.file };
+}
+
+/** Removes the agent's daily memory files older than its retention (and returns how many). Only daily files, never a profile or long-term file. */
+export function pruneDailyFiles(slug: string, now = Date.now()): number {
+  const keepFrom = dailyPath(now - getMemory(slug).retentionDays * 86_400_000);
+  const db = load();
+  const before = db.files.length;
+  db.files = db.files.filter((f) => !(f.agent === slug && f.kind === "memory_part" && isDailyPath(f.path) && f.path < keepFrom));
+  if (db.files.length !== before) save(db);
+  return before - db.files.length;
 }
 
 export function upsertFile(slug: string, kind: unknown, path: unknown, content: unknown, actor: Actor): Result<{ file: AgentFile }> {
@@ -1117,27 +1194,107 @@ export function setMemory(slug: string, m: Partial<MemorySettings>, actor: Actor
     pastChatSearch: m.pastChatSearch !== undefined ? m.pastChatSearch === true : cur.pastChatSearch,
     memoryGeneration: m.memoryGeneration !== undefined ? m.memoryGeneration === true : cur.memoryGeneration,
     maxKb: Math.round(maxKb), retentionDays: Math.round(retentionDays),
+    agentWrites: m.agentWrites !== undefined ? m.agentWrites === true : cur.agentWrites,
+    dailyLog: m.dailyLog !== undefined ? m.dailyLog === true : cur.dailyLog,
+    semanticSearch: m.semanticSearch !== undefined ? m.semanticSearch === true : cur.semanticSearch,
+    ...(cur.review ? { review: cur.review } : {}), // the platform's own record: the settings form cannot change it
   };
   save(db);
   audit(actor, "memory", slug, "Updated memory settings");
   return { ok: true };
 }
 
+// ─── The shared skill library ─────────────────────────────────────────────────────────────────
+
+export const listSkills = (): Skill[] => [...(load().skills ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+export const getSkill = (name: string): Skill | undefined => (load().skills ?? []).find((s) => s.name === name);
+
+/** Adds a skill to the library, or replaces the one with the same name. */
+export function saveSkill(input: unknown, actor: Actor): Result<{ skill: Skill }> {
+  const v = validateSkill(input);
+  if (!v.ok) return fail(v.error);
+  const db = load();
+  db.skills = db.skills ?? [];
+  const at = db.skills.findIndex((s) => s.name === v.skill.name);
+  if (at < 0 && db.skills.length >= MAX_SKILLS) return fail(`The library can hold at most ${MAX_SKILLS} skills.`);
+  const skill: Skill = { ...v.skill, updatedAt: Date.now(), author: actor.email };
+  if (at < 0) db.skills.push(skill); else db.skills[at] = skill;
+  save(db);
+  audit(actor, "skill-save", "", `${skill.name}: ${at < 0 ? "added to" : "changed in"} the skill library`);
+  return { ok: true, skill };
+}
+
+/** Removes a skill from the library and from every agent it was enabled for. */
+export function deleteSkill(name: string, actor: Actor): Result {
+  const db = load();
+  if (!(db.skills ?? []).some((s) => s.name === name)) return fail("That skill doesn't exist.", 404);
+  db.skills = (db.skills ?? []).filter((s) => s.name !== name);
+  for (const k of Object.keys(db.agentSkills ?? {})) db.agentSkills![k] = db.agentSkills![k].filter((n) => n !== name);
+  save(db);
+  audit(actor, "skill-delete", "", `${name}: removed from the skill library`);
+  return { ok: true };
+}
+
+/** The skills enabled for this agent that are still in the library. */
+export const getAgentSkills = (slug: string): Skill[] => {
+  const db = load();
+  const names = new Set(db.agentSkills?.[slug] ?? []);
+  return (db.skills ?? []).filter((s) => names.has(s.name)).sort((a, b) => a.name.localeCompare(b.name));
+};
+
+export function setAgentSkills(slug: string, names: unknown, actor: Actor): Result {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  const have = new Set((db.skills ?? []).map((s) => s.name));
+  const list = [...new Set((Array.isArray(names) ? names : []).map((n) => String(n)).filter((n) => have.has(n)))];
+  db.agentSkills = { ...(db.agentSkills ?? {}), [slug]: list };
+  save(db);
+  audit(actor, "skills", slug, `Skills enabled: ${list.join(", ") || "none"}`);
+  return { ok: true };
+}
+
+export const getTaskAccess = (slug: string): boolean => !!load().taskAccess?.[slug];
+
+export function setTaskAccess(slug: string, on: boolean, actor: Actor): Result {
+  const db = load();
+  const a = db.agents.find((x) => x.slug === slug);
+  if (!a) return fail("That agent doesn't exist.", 404);
+  if (a.cls === "C" && on) return fail("This agent runs on rules and has no model, so it cannot use the task queue.", 400);
+  db.taskAccess = { ...(db.taskAccess ?? {}), [slug]: on };
+  save(db);
+  audit(actor, "task-access", slug, on ? "The agent may put long tasks in the queue itself" : "The agent may no longer put long tasks in the queue");
+  return { ok: true };
+}
+
+/** The platform's record of its background review of the daily files (not an admin change, so it is not an audit line). */
+export function setMemoryReview(slug: string, review: MemoryReviewState): void {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return;
+  db.memory[slug] = { ...DEFAULT_MEMORY, ...(db.memory[slug] ?? {}), review };
+  save(db);
+}
+
 // ─── Schedules ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export const listSchedules = (slug?: string): AgentSchedule[] => load().schedules.filter((s) => !slug || s.agent === slug);
 
-export function saveSchedule(slug: string, input: { id?: unknown; cron: unknown; task: unknown; label?: unknown; enabled?: unknown }, actor: Actor, validCron: (c: string) => boolean): Result<{ schedule: AgentSchedule }> {
+export function saveSchedule(slug: string, input: { id?: unknown; cron: unknown; task: unknown; label?: unknown; enabled?: unknown; goal?: unknown }, actor: Actor, validCron: (c: string) => boolean): Result<{ schedule: AgentSchedule }> {
   const db = load();
   if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
   const cron = clip(input.cron, 60);
   if (!validCron(cron)) return fail("Use a 5-field schedule like 0 9 * * 1 (minute hour day month weekday).");
   if (!SCHEDULE_TASKS.includes(input.task as ScheduleTask)) return fail("Choose what the schedule should do.");
+  // "Do a task" needs the task to do, and an agent with a model to do it.
+  const goal = typeof input.goal === "string" ? input.goal.replace(/\r\n/g, "\n").trim().slice(0, 4000) : "";
+  if (input.task === "run_job") {
+    if (db.agents.find((a) => a.slug === slug)?.cls === "C") return fail("This agent runs on rules and has no model, so it cannot be given a task to do.");
+    if (!goal) return fail("Write what the agent should do each time.");
+  }
   let s = typeof input.id === "string" ? db.schedules.find((x) => x.id === input.id && x.agent === slug) : undefined;
-  if (s) { s.cron = cron; s.task = input.task as ScheduleTask; s.label = clip(input.label, 120) || s.label; if (input.enabled !== undefined) { s.enabled = input.enabled === true; if (s.enabled) { s.failures = 0; s.status = "idle"; s.lockUntil = null; } } }
+  if (s) { s.cron = cron; s.task = input.task as ScheduleTask; if (input.task === "run_job") s.goal = goal; else delete s.goal; s.label = clip(input.label, 120) || s.label; if (input.enabled !== undefined) { s.enabled = input.enabled === true; if (s.enabled) { s.failures = 0; s.status = "idle"; s.lockUntil = null; } } }
   else {
     if (db.schedules.filter((x) => x.agent === slug).length >= 20) return fail("An agent can have at most 20 schedules.");
-    s = { id: newId("sch"), agent: slug, cron, task: input.task as ScheduleTask, label: clip(input.label, 120), enabled: input.enabled !== false, lastRunAt: null, lastResult: "", createdAt: Date.now(), lockUntil: null, failures: 0, status: "idle", nextRunAt: null };
+    s = { id: newId("sch"), agent: slug, cron, task: input.task as ScheduleTask, label: clip(input.label, 120), enabled: input.enabled !== false, lastRunAt: null, lastResult: "", createdAt: Date.now(), lockUntil: null, failures: 0, status: "idle", nextRunAt: null, ...(input.task === "run_job" ? { goal } : {}) };
     db.schedules.push(s);
   }
   save(db);
@@ -1323,11 +1480,23 @@ export function capStatus(slug: string, now = Date.now(), extraUsd = 0): CapStat
 
 export const listApprovals = (slug?: string, status?: ApprovalItem["status"]): ApprovalItem[] => load().approvals.filter((a) => (!slug || a.agent === slug) && (!status || a.status === status)).sort((a, b) => b.at - a.at);
 
-export function queueApproval(agent: string, action: string, detail: string, now = Date.now()): ApprovalItem {
+export function queueApproval(agent: string, action: string, detail: string, now = Date.now(), run?: ApprovalItem["run"]): ApprovalItem {
   const db = load();
-  const item: ApprovalItem = { id: newId("apr"), agent, action, detail: detail.slice(0, 500), status: "pending", at: now, decidedBy: "", decidedAt: null };
+  const item: ApprovalItem = { id: newId("apr"), agent, action, detail: detail.slice(0, 500), status: "pending", at: now, decidedBy: "", decidedAt: null, ...(run ? { run } : {}) };
   db.approvals.push(item);
+  notifyAdmins(agent, "approval.needed", action, detail, "", undefined, now);
   if (db.approvals.length > 2000) db.approvals = db.approvals.slice(-2000);
+  save(db);
+  return item;
+}
+
+/** Records that an approved tool call was made, and what came of it (added to the line the approver reads). */
+export function setApprovalResult(id: string, result: string, now = Date.now()): ApprovalItem | null {
+  const db = load();
+  const item = db.approvals.find((x) => x.id === id);
+  if (!item) return null;
+  if (item.run) item.run = { ...item.run, ranAt: now };
+  item.detail = `${item.detail.slice(0, 320)} → ${result}`.slice(0, 500);
   save(db);
   return item;
 }

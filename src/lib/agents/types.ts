@@ -66,13 +66,57 @@ export interface AgentVersion {
   publishedAt: number | null;
 }
 
-export const FILE_KINDS = ["skill", "claude_md", "memory_md", "tasks_md", "sop", "project_context"] as const;
+export const FILE_KINDS = ["skill", "claude_md", "memory_md", "tasks_md", "sop", "project_context", "memory_part"] as const;
 export type FileKind = (typeof FILE_KINDS)[number];
 export const FILE_KIND_LABEL: Record<FileKind, string> = {
-  skill: "Skill file", claude_md: "CLAUDE.md", memory_md: "MEMORY.md", tasks_md: "TASKS.md", sop: "SOP", project_context: "Project context",
+  skill: "Skill file", claude_md: "CLAUDE.md", memory_md: "MEMORY.md", tasks_md: "TASKS.md", sop: "SOP", project_context: "Project context", memory_part: "Memory file",
 };
 /** Single-file kinds: one file per agent, replaced on save. The others can hold many files. */
 export const SINGLE_KINDS: FileKind[] = ["claude_md", "memory_md", "tasks_md"];
+
+/**
+ * The designed memory of every agent and employee, in three groups, kept for good (saved with the agent's config):
+ *  - User profile: `memory/user-preferences.md` (how the user likes things done) and `memory/ongoing-projects.md` (what they are working on).
+ *  - Long-term memory: `memory/long-term.md`, the decisions made and the facts worth remembering about the user.
+ *  - Daily memory files: `memory/daily/YYYY-MM-DD.md`, one per day, the recent conversations and activity. The platform writes these by itself.
+ * The profile and long-term files are read on every run, after MEMORY.md (a big one is cut to the lines that match the request and the newest). The daily files are
+ * detailed history: they are never loaded whole, only the lines that match the request are brought in (by keywords and, when embedded, by meaning). A file that still holds only its starting text
+ * is not sent to the model, so an agent nobody has taught anything behaves exactly as before. The agent also has tools to list, read, search,
+ * save to and update them (lib/agents/memory.ts).
+ */
+export type MemoryGroup = "profile" | "long-term";
+export interface MemoryPartSpec { path: string; title: string; group: MemoryGroup; purpose: string; maxKb: number }
+export const MEMORY_PARTS: MemoryPartSpec[] = [
+  { path: "memory/user-preferences.md", title: "User preferences", group: "profile", purpose: "How the user likes things done: tone, language, formats, what to always or never do, who they sell to. One line each.", maxKb: 16 },
+  { path: "memory/ongoing-projects.md", title: "Ongoing projects", group: "profile", purpose: "What the user is working on now: the campaign, site or client, where it stands, what comes next. Remove a line when it is finished.", maxKb: 32 },
+  { path: "memory/long-term.md", title: "Long-term memory", group: "long-term", purpose: "Decisions the user made and facts worth remembering about them and their business, with the date. Keep what still matters.", maxKb: 64 },
+];
+export const MEMORY_PART_PATHS: string[] = MEMORY_PARTS.map((x) => x.path);
+/** Files the first version of memory seeded (blank ones are removed, an edited one is kept as a custom memory file). */
+export const RETIRED_MEMORY_PATHS = ["memory/profile.md", "memory/lessons.md", "memory/clients.md", "memory/history.md", "memory/open-items.md"];
+/** Another memory file an admin adds: `memory/<name>.md`. At most this many, so memory stays something a person can read. */
+export const MAX_MEMORY_PARTS = 12;
+export const MEMORY_PART_DEFAULT_KB = 4;
+/** Daily memory files: one per day, written by the platform. */
+export const DAILY_DIR = "memory/daily/";
+export const DAILY_MAX_KB = 48;
+export const DAILY_RE = /^memory\/daily\/\d{4}-\d{2}-\d{2}\.md$/;
+export const isDailyPath = (path: string): boolean => DAILY_RE.test(path);
+/** The day an entry belongs to, in India time (the platform's clock for people). */
+export const dayOf = (at: number): string => new Date(at + 330 * 60_000).toISOString().slice(0, 10);
+export const dailyPath = (at: number): string => `${DAILY_DIR}${dayOf(at)}.md`;
+/** How many daily files are loaded whole on every run. None: detailed history is retrieved only when it is relevant, not carried on every run. */
+export const DAILY_IN_PROMPT = 0;
+/** A stable memory file bigger than this is not loaded whole: the prompt carries its lines that match the request plus the newest, and the rest is found by search. */
+export const STABLE_IN_PROMPT_KB = 4;
+/** How much of the older memory (not loaded above) is retrieved for a request and added to the prompt. */
+export const RETRIEVED_MAX_CHARS = 2500;
+export const RETRIEVED_MAX_HITS = 8;
+
+/** True when a memory file holds only its starting text (headings, "> …" notes, blank lines and "(…)" placeholders): nothing to tell the model yet. */
+export function memoryPartIsEmpty(content: string): boolean {
+  return !content.split("\n").some((l) => { const t = l.trim(); return t && !t.startsWith("#") && !t.startsWith(">") && !(t.startsWith("(") && t.endsWith(")")); });
+}
 
 export interface FileRevision { hash: string; content: string; at: number; author: string }
 export interface AgentFile {
@@ -144,15 +188,31 @@ export interface AgentConnector {
   functions?: string[];
 }
 
-export interface MemorySettings { pastChatSearch: boolean; memoryGeneration: boolean; maxKb: number; retentionDays: number }
-export const DEFAULT_MEMORY: MemorySettings = { pastChatSearch: false, memoryGeneration: false, maxKb: 32, retentionDays: 90 };
+export interface MemorySettings {
+  pastChatSearch: boolean; memoryGeneration: boolean; maxKb: number; retentionDays: number;
+  /** The agent may save to and update its own memory files with its memory tools (no approval; every change keeps the earlier version). Reading is always allowed. */
+  agentWrites: boolean;
+  /** Every conversation and run is also written to today's daily memory file (emails, phone numbers and keys removed). */
+  dailyLog: boolean;
+  /** Memory lines are also embedded (OmniRoute) so a search finds them by meaning, not only by words. Off = keyword search only; nothing is sent. */
+  semanticSearch: boolean;
+  /** What the background review last did (set by the platform, never by the settings form). */
+  review?: MemoryReviewState;
+}
+/** The background review of the daily files: which file versions it has read (by hash) and what it did last. */
+export interface MemoryReviewState {
+  at: number; hashes: Record<string, string>; last: string; promoted: number; mode: "model" | "rules" | "none";
+}
+export const DEFAULT_MEMORY: MemorySettings = { pastChatSearch: false, memoryGeneration: false, maxKb: 32, retentionDays: 90, agentWrites: true, dailyLog: true, semanticSearch: true };
 
-export const SCHEDULE_TASKS = ["run_tests", "learn_from_data", "custom"] as const;
+export const SCHEDULE_TASKS = ["run_tests", "learn_from_data", "custom", "run_job"] as const;
 export type ScheduleTask = (typeof SCHEDULE_TASKS)[number];
-export const SCHEDULE_TASK_LABEL: Record<ScheduleTask, string> = { run_tests: "Run the test suite", learn_from_data: "Learn from recent runs", custom: "Custom task (logged)" };
+export const SCHEDULE_TASK_LABEL: Record<ScheduleTask, string> = { run_tests: "Run the test suite", learn_from_data: "Learn from recent runs", custom: "Custom task (logged)", run_job: "Do a task (queued as a job)" };
 export type ScheduleStatus = "idle" | "running" | "ok" | "failed" | "disabled";
 export interface AgentSchedule {
   id: string; agent: string; cron: string; task: ScheduleTask; label: string; enabled: boolean; lastRunAt: number | null; lastResult: string;
+  /** For the task "run_job": what the agent should do each time the schedule fires. It goes into the agent's task queue as a job. */
+  goal?: string;
   /** When the schedule was saved (a missed slot before this never counts). Older rows have none. */
   createdAt?: number;
   /** A claim with an expiry: while it is in the future no other tick may start this schedule. */
@@ -283,6 +343,25 @@ export interface Suggestion {
   resultingVersionN: number | null;
 }
 
+/**
+ * A skill in the shared library: a reusable set of instructions (and the templates, reference notes and example scripts that go with them) that teaches
+ * an agent how to do one kind of task. Any agent it is enabled for lists it by name and description, and loads the rest only when the task fits.
+ * Scripts are text to READ: nothing in a skill is ever run.
+ */
+export interface Skill {
+  /** Lowercase letters, numbers and hyphens: the skill's name and its id. */
+  name: string;
+  description: string;
+  /** The body of its SKILL.md (what to do, step by step). */
+  instructions: string;
+  /** Supporting files, by path (templates, reference notes, example scripts as text). */
+  files: { path: string; content: string }[];
+  updatedAt: number;
+  author: string;
+}
+export const MAX_SKILLS = 100;
+export const MAX_SKILL_FILES = 20;
+
 export interface ApprovalItem {
   id: string;
   agent: string;
@@ -292,6 +371,8 @@ export interface ApprovalItem {
   at: number;
   decidedBy: string;
   decidedAt: number | null;
+  /** A tool call that is made, exactly as the agent asked, when this is approved (and never before). `ranAt` is set once it has been made. */
+  run?: { connectorId: string; fn: string; args: Record<string, unknown>; workspace: string | null; ranAt?: number };
 }
 
 export interface ReviewEntry { id: string; agent: string; kind: "version" | "suggestion" | "approval" | "rollback"; refId: string; decision: string; reviewer: string; note: string; at: number }

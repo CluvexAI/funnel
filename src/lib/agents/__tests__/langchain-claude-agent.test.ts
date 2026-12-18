@@ -53,7 +53,7 @@ describe("createAgent with a Claude chat model", () => {
     expect(seen).toHaveLength(2);
     expect(seen[0].url).toBe("https://api.anthropic.com/v1/messages");
     expect(seen.every((s) => s.key === "caller-key")).toBe(true);
-    expect(seen[0].body.tools?.map((t) => t.name)).toEqual(["lc_converter__convert"]);
+    expect(seen[0].body.tools?.map((t) => t.name).filter((n) => !n.startsWith("memory_") && n !== "flag_attention")).toEqual(["lc_converter__convert"]);
     expect(JSON.stringify(seen[0].body.system)).toContain("Be brief.");
     const second = JSON.stringify(seen[1].body.messages);
     expect(second).toContain("tool_result");

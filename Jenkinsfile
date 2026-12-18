@@ -82,7 +82,8 @@ pipeline {
           agent { docker { image 'node:22-bookworm'; reuseNode true } }
           environment { NODE_OPTIONS = '--max-old-space-size=2048' }   // per Vitest worker; the worker count is capped below
           steps {
-            sh 'npx vitest run --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit=reports/vitest-junit.xml'
+            // --testTimeout: the route-coverage and failover tests passed alone but timed out (30 s default) on a busy agent.
+            sh 'npx vitest run --maxWorkers=2 --testTimeout=90000 --reporter=default --reporter=junit --outputFile.junit=reports/vitest-junit.xml'
           }
           post { always { junit allowEmptyResults: false, testResults: 'reports/vitest-junit.xml' } }
         }
@@ -131,6 +132,7 @@ pipeline {
                   --pull \
                   --build-arg NEXT_PUBLIC_APP_ORIGIN="${CLUVEX_PUBLIC_ORIGIN:-https://cluvex.in}" \
                   --build-arg NEXT_IGNORE_TS_ERRORS=1 \
+                  --build-arg INSTALL_CHROMIUM="${CLUVEX_INSTALL_CHROMIUM:-1}" \
                   --secret id=buildenv,src="$BUILD_ENV_FILE" \
                   --label org.opencontainers.image.revision="$(git rev-parse HEAD)" \
                   --label org.opencontainers.image.source="https://github.com/CluvexAI/funnel" \

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { DataTable, fmtTime, td, tdStrong, useApi } from "@/components/control/ui";
 import type { registrySummary } from "@/lib/agents/admin";
-import { FILE_KIND_LABEL, TIERS, TIER_HELP, TIER_LABEL, type AgentFile, type FileKind, type RoleSpec, type Tier } from "@/lib/agents/types";
+import { FILE_KIND_LABEL, MEMORY_PARTS, memoryPartIsEmpty, TIERS, TIER_HELP, TIER_LABEL, type AgentFile, type FileKind, type RoleSpec, type Tier } from "@/lib/agents/types";
 import { Field, Panel, SideBySide, ta, type ProfileApi } from "./shared";
 import { confirmDialog } from "@/components/ui/dialogs";
 
@@ -111,6 +111,59 @@ export function SkillsTab(props: P) {
 export function WorkspaceTab(props: P) {
   const dp = (k: FileKind) => (k === "claude_md" ? "CLAUDE.md" : k === "memory_md" ? "MEMORY.md" : k === "tasks_md" ? "TASKS.md" : k === "sop" ? "sop/procedure.md" : "context/notes.md");
   return <FileEditor {...props} kinds={["claude_md", "memory_md", "tasks_md", "sop", "project_context"]} title="Workspace files" subtitle="CLAUDE.md (standing rules), MEMORY.md (what it should remember), TASKS.md, SOPs and project context. The agent reads these with its instructions on every run." defaultPath={dp} />;
+}
+
+/** The designed memory: user profile, long-term memory and daily files. What each is for, how full it is, and the editor to change them. Saved for good with the agent. */
+export function MemoryFilesTab(props: P) {
+  const { p, a } = props;
+  const isDaily = (path: string) => /^memory\/daily\//.test(path);
+  const daily = p.files.filter((f) => f.kind === "memory_part" && isDaily(f.path)).sort((x, y) => y.path.localeCompare(x.path));
+  const editable = { ...props, p: { ...p, files: p.files.filter((f) => !(f.kind === "memory_part" && isDaily(f.path))) } };
+  const [openDay, setOpenDay] = useState<string | null>(null);
+  const GROUP: Record<string, string> = { profile: "User profile", "long-term": "Long-term memory" };
+  return (
+    <>
+      <Panel title="Memory design" subtitle="Every agent and employee keeps the same files, each with one job. They are saved permanently and read on every run after MEMORY.md; a file that is still blank is not sent to the model. The agent has memory tools to list, read, search, save to and update them itself, and is told what to save, what to update and what to look up first.">
+        <DataTable head={["Group", "File", "What goes in it", "Size", "State"]}>
+          {MEMORY_PARTS.map((part) => {
+            const f = p.files.find((x) => x.kind === "memory_part" && x.path === part.path);
+            return (
+              <tr key={part.path}>
+                <td style={td}>{GROUP[part.group]}</td>
+                <td style={tdStrong}>{part.title}<div style={{ fontSize: "0.66rem", color: "var(--text-muted)" }}><code>{part.path}</code></div></td>
+                <td style={td}>{part.purpose}</td>
+                <td style={td}>{f ? `${(f.size / 1024).toFixed(1)} of ${part.maxKb} KB` : `0 of ${part.maxKb} KB`}</td>
+                <td style={td}>{!f ? <span className="badge badge-warning">Missing</span> : memoryPartIsEmpty(f.content) ? <span className="badge">Blank</span> : <span className="badge badge-success">In use</span>}</td>
+              </tr>
+            );
+          })}
+          <tr>
+            <td style={td}>Daily memory</td>
+            <td style={tdStrong}>Daily files<div style={{ fontSize: "0.66rem", color: "var(--text-muted)" }}><code>memory/daily/YYYY-MM-DD.md</code></div></td>
+            <td style={td}>Recent conversations and activity, one file per day, written by the platform. Detailed history: no day is loaded whole. Only the lines that match what is being asked are brought in, by words and by meaning (the search index). Cleared after the retention period.</td>
+            <td style={td}>{daily.length} day{daily.length === 1 ? "" : "s"}</td>
+            <td style={td}>{daily.length ? <span className="badge badge-success">In use</span> : <span className="badge">Blank</span>}</td>
+          </tr>
+        </DataTable>
+      </Panel>
+      <FileEditor {...editable} kinds={["memory_part"]} title="Profile, long-term and custom memory files" subtitle="Open one to write in it, or add your own at memory/<name>.md (up to 12). Short lines, one fact each. The agent adds dated lines itself; the learning job can also suggest lines for you to approve." defaultPath={() => "memory/long-term.md"} />
+      <Panel title="Daily memory files" subtitle="What the agent did and was asked each day (newest first). Read-only here; the platform writes them.">
+        <DataTable head={["Day", "Size", ""]} empty={daily.length ? undefined : "Nothing yet. Every conversation and run is written here."}>
+          {daily.map((f) => (
+            <tr key={f.id}>
+              <td style={tdStrong}><code>{f.path.slice(13, -3)}</code></td>
+              <td style={td}>{(f.size / 1024).toFixed(1)} KB</td>
+              <td style={{ ...td, whiteSpace: "nowrap" }}>
+                <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.55rem", marginRight: 6 }} onClick={() => setOpenDay(openDay === f.id ? null : f.id)}>{openDay === f.id ? "Hide" : "Read"}</button>
+                <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.55rem", color: "var(--red-400)" }} onClick={async () => { if ((await confirmDialog(`Delete the daily memory of ${f.path.slice(13, -3)}?`))) void a.act({ action: "delete-file", id: f.id }, "Daily file deleted."); }}>Delete</button>
+                {openDay === f.id ? <pre style={{ whiteSpace: "pre-wrap", fontSize: "0.72rem", margin: "0.5rem 0 0", maxWidth: 640 }}>{f.content}</pre> : null}
+              </td>
+            </tr>
+          ))}
+        </DataTable>
+      </Panel>
+    </>
+  );
 }
 
 // ─── Role & Instructions (draft) ──────────────────────────────────────────────────────────────────────────────────

@@ -3,7 +3,7 @@
 // AI Meeting > Demos: scripted live demos the AI gives by running an app in its own browser, plus the Live-tab demo controls and a hook for Schedule.
 import { useCallback, useEffect, useState } from "react";
 import { confirmDialog } from "@/components/ui/dialogs";
-import { DEMO_ACTIONS, MAX_DEMO_STEPS, MAX_LOGIN_FIELD, type DemoAction, type DemoPublic, type DemoStep, type Meeting } from "@/lib/ai-meeting/types";
+import { DEMO_ACTIONS, DEMO_BROWSERS, MAX_DEMO_STEPS, MAX_LOGIN_FIELD, type DemoAction, type DemoBrowserKind, type DemoPublic, type DemoStep, type Meeting } from "@/lib/ai-meeting/types";
 
 const card: React.CSSProperties = { background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: 12, padding: "1.1rem 1.2rem", minWidth: 0 };
 const muted: React.CSSProperties = { color: "var(--text-muted)", fontSize: "0.8rem", lineHeight: 1.5 };
@@ -23,18 +23,27 @@ export function useDemos(): { demos: DemoPublic[]; reload: () => Promise<void> }
 }
 
 const blankStep = (): DemoStep => ({ id: "", action: "say", say: "" });
-type Draft = { id?: string; title: string; startUrl: string; steps: DemoStep[]; username: string; password: string; hasPassword: boolean; clearLogin: boolean };
+type Draft = { id?: string; title: string; startUrl: string; steps: DemoStep[]; username: string; password: string; hasPassword: boolean; clearLogin: boolean; browser: DemoBrowserKind | "auto" };
+type OmbState = { configured: boolean; reachable: boolean; message: string; sessions?: number; max?: number };
 
 export function DemosTab({ say }: { say: (s: string) => void }) {
   const { demos, reload } = useDemos();
   const [edit, setEdit] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [omb, setOmb] = useState<OmbState | null>(null);
+  const editing = edit !== null;
+  useEffect(() => { // only while the editor is open: the status call may reach out to OpenMausBot
+    if (!editing) return;
+    let off = false;
+    void call("status").then((r) => { if (!off && r.openMausBot) setOmb(r.openMausBot as OmbState); });
+    return () => { off = true; };
+  }, [editing]);
   const [probe, setProbe] = useState<{ busy: boolean; msg?: string; ok?: boolean; shot?: string | null; note?: string | null }>({ busy: false });
   const tryOpen = async () => {
     if (!edit) return;
     setProbe({ busy: true });
-    const r = await call("demos/check", "POST", { startUrl: edit.startUrl });
+    const r = await call("demos/check", "POST", { startUrl: edit.startUrl, browser: edit.browser });
     if (!r.ok) { setProbe({ busy: false, ok: false, msg: r.error ?? "It did not open." }); return; }
     const c = r.check as { title: string; url: string; shot: string | null; note: string | null };
     setProbe({ busy: false, ok: true, msg: `Opened: ${c.title || c.url}`, shot: c.shot, note: c.note });
@@ -48,7 +57,7 @@ export function DemosTab({ say }: { say: (s: string) => void }) {
     const r = await call("demos", "POST", { ...rest, login: { username, password, clear: clearLogin } });
     setBusy(false);
     if (!r.ok) { setErr(r.error ?? "Could not save."); return; }
-    await reload(); setEdit(null); say("Demo saved.");
+    await reload(); setEdit(null); say("Demo saved. To show it: choose it under Schedule (Live demo of an app), or open a Presenter meeting on the Live tab and add it there.");
   };
   const remove = async (d: DemoPublic) => {
     if (!(await confirmDialog(`Delete the demo "${d.title}"?`))) return;
@@ -65,6 +74,12 @@ export function DemosTab({ say }: { say: (s: string) => void }) {
         <input id="demo-title" className="input" value={edit.title} maxLength={120} onChange={(e) => setEdit({ ...edit, title: e.target.value })} placeholder="Product walkthrough" />
         <label style={lab} htmlFor="demo-url">Start page (https, public)</label>
         <input id="demo-url" className="input" value={edit.startUrl} onChange={(e) => setEdit({ ...edit, startUrl: e.target.value })} placeholder="https://demo.example.com" />
+        <label style={lab} htmlFor="demo-browser">Browser the AI uses</label>
+        <select id="demo-browser" className="input" value={edit.browser} onChange={(e) => { setEdit({ ...edit, browser: e.target.value as DemoBrowserKind | "auto" }); setProbe({ busy: false }); }} style={{ maxWidth: 260 }}>
+          <option value="auto">Automatic (OpenMausBot when it is running)</option>
+          {DEMO_BROWSERS.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}
+        </select>
+        {edit.browser !== "playwright" ? <div role="status" style={{ ...muted, color: omb && !omb.reachable ? "var(--red-400, #f87171)" : undefined }}>{omb ? `${omb.message}${omb.reachable && omb.max ? ` (${omb.sessions ?? 0} of ${omb.max} in use)` : ""}` : "Checking OpenMausBot…"}</div> : <div style={muted}>Runs on this server&apos;s own Chromium.</div>}
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 6 }}>
           <button type="button" className="btn-secondary" disabled={probe.busy} onClick={() => void tryOpen()}>{probe.busy ? "Opening…" : "Try opening it"}</button>
           <span style={muted}>Opens the page in the AI&apos;s browser and shows what it sees, or why it would not open.</span>
@@ -124,12 +139,12 @@ export function DemosTab({ say }: { say: (s: string) => void }) {
           <b>Live demos the AI gives of an app</b>
           <div style={muted}>Write the demo once: a start page and steps. Pick it when you schedule a Presenter meeting, then press Start live demo in the Live tab. The AI runs the app in its own browser, shares it and says each step&apos;s words, and answers questions in between.</div>
         </div>
-        <button type="button" className="btn-primary" onClick={() => setEdit({ title: "", startUrl: "https://", steps: [blankStep()], username: "", password: "", hasPassword: false, clearLogin: false })}>New demo</button>
+        <button type="button" className="btn-primary" onClick={() => setEdit({ title: "", startUrl: "https://", steps: [blankStep()], username: "", password: "", hasPassword: false, clearLogin: false, browser: "auto" })}>New demo</button>
       </div>
       {demos.length === 0 ? <div style={{ ...card, ...muted }}>No demos yet.</div> : demos.map((d) => (
         <div key={d.id} style={{ ...card, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <div style={{ flex: 1, minWidth: 200 }}><b>{d.title}</b><div style={muted}>{d.steps.length} step{d.steps.length === 1 ? "" : "s"} · {d.startUrl}{d.login ? " · signs in" : ""}</div></div>
-          <button type="button" className="btn-secondary" onClick={() => setEdit({ id: d.id, title: d.title, startUrl: d.startUrl, steps: d.steps, username: d.login?.username ?? "", password: "", hasPassword: Boolean(d.login?.hasPassword), clearLogin: false })}>Edit</button>
+          <div style={{ flex: 1, minWidth: 200 }}><b>{d.title}</b><div style={muted}>{d.steps.length} step{d.steps.length === 1 ? "" : "s"} · {d.startUrl}{d.login ? " · signs in" : ""}{d.browser === "openmausbot" ? " · OpenMausBot browser" : d.browser === "playwright" ? " · Built-in browser" : ""}</div></div>
+          <button type="button" className="btn-secondary" onClick={() => setEdit({ id: d.id, title: d.title, startUrl: d.startUrl, steps: d.steps, username: d.login?.username ?? "", password: "", hasPassword: Boolean(d.login?.hasPassword), clearLogin: false, browser: d.browser ?? "auto" })}>Edit</button>
           <button type="button" className="btn-secondary" onClick={() => remove(d)}>Delete</button>
         </div>
       ))}
@@ -138,7 +153,7 @@ export function DemosTab({ say }: { say: (s: string) => void }) {
 }
 
 /** The Live tab card for a meeting with a live demo: start, pause, resume, stop. */
-export function DemoControls({ meeting, act, active }: { meeting: Meeting; act: (b: object) => Promise<boolean>; active: boolean }) {
+export function DemoControls({ meeting, act, active, restart }: { meeting: Meeting; act: (b: object) => Promise<boolean>; active: boolean; restart?: () => void }) {
   const { demos } = useDemos();
   const [busy, setBusy] = useState(false);
   const demo = demos.find((d) => d.id === meeting.demoId);
@@ -151,10 +166,22 @@ export function DemoControls({ meeting, act, active }: { meeting: Meeting; act: 
       <div style={{ ...muted, marginTop: 6 }}>
         {demo ? `${demo.title}: ${running ? `step ${Math.min((meeting.demo?.step ?? 0) + 1, demo.steps.length)} of ${demo.steps.length}${st === "paused" ? " (paused)" : ""}` : st === "done" ? "finished" : st === "failed" ? "stopped" : "not started yet"}` : "Loading the demo…"}
       </div>
+      {demo ? (
+        <div style={{ marginTop: 8 }}>
+          <label style={{ ...muted, display: "block", marginBottom: 4 }} htmlFor="live-demo-browser">Browser the demo runs in</label>
+          <select id="live-demo-browser" className="input" style={{ width: "100%" }} value={meeting.demoBrowser ?? ""} disabled={busy || running} onChange={(e) => void run({ action: "demo-browser", browser: e.target.value })}>
+            <option value="">{demo.browser ? `Saved with the demo (${demo.browser === "openmausbot" ? "OpenMausBot" : "built-in"})` : "Automatic (OpenMausBot when it is running)"}</option>
+            <option value="openmausbot">OpenMausBot browser</option>
+            <option value="playwright">Built-in browser</option>
+          </select>
+          {running ? <div style={{ ...muted, marginTop: 4 }}>Stop the demo to change the browser.</div> : null}
+        </div>
+      ) : null}
       {meeting.demo?.info && !meeting.demo?.error ? <div role="status" style={{ ...muted, marginTop: 6 }}>{meeting.demo.info}</div> : null}
+      {restart && !running ? <div style={{ ...muted, marginTop: 6 }}>The meeting is over, so the AI joins it again first and then runs the demo from the start.</div> : null}
       {meeting.demo?.error ? <div role="alert" style={{ color: "var(--red-400, #f87171)", fontSize: "0.8rem", marginTop: 6 }}>{meeting.demo.error}</div> : null}
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
-        {!running ? <button type="button" className="btn-primary" disabled={busy || !active || meeting.state === "joining" || !demo} onClick={() => run({ action: "demo-start" })}>{st === "done" || st === "failed" ? "Run the demo again" : "Start live demo"}</button> : (
+        {!running && restart ? <button type="button" className="btn-primary" disabled={busy || !demo} onClick={restart}>Run the demo again</button> : !running ? <button type="button" className="btn-primary" disabled={busy || !active || meeting.state === "joining" || !demo} onClick={() => run({ action: "demo-start" })}>{st === "done" || st === "failed" ? "Run the demo again" : "Start live demo"}</button> : (
           <>
             {st === "paused" ? <button type="button" className="btn-primary" disabled={busy} onClick={() => run({ action: "demo-resume" })}>Resume</button> : <button type="button" className="btn-secondary" disabled={busy} onClick={() => run({ action: "demo-pause" })}>Pause</button>}
             <button type="button" className="btn-secondary" disabled={busy} onClick={() => run({ action: "demo-stop" })}>Stop demo</button>

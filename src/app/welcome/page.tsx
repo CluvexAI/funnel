@@ -636,9 +636,10 @@ export default function WelcomePage() {
 <div className="md:col-span-4 space-y-2">
 <h5 className="text-white font-bold uppercase tracking-wider text-[11px]">Protocol &amp; Legal</h5>
 <ul className="space-y-1 text-slate-400">
-<li><Link className="hover:text-cyber-cyan transition-colors" href="#">Partner Terms</Link></li>
-<li><Link className="hover:text-cyber-cyan transition-colors" href="#">Privacy Protocol</Link></li>
-<li><Link className="hover:text-cyber-cyan transition-colors" href="#">Earnings Disclaimer</Link></li>
+<li><Link className="hover:text-cyber-cyan transition-colors" href="/terms">Partner Terms</Link></li>
+<li><Link className="hover:text-cyber-cyan transition-colors" href="/privacy">Privacy Protocol</Link></li>
+<li><Link className="hover:text-cyber-cyan transition-colors" href="/disclaimer">Earnings Disclaimer</Link></li>
+<li><Link className="hover:text-cyber-cyan transition-colors" href="/refund">Refund Policy</Link></li>
 <li><Link className="hover:text-cyber-cyan transition-colors" href="#">Command Desk</Link></li>
 <li><Link className="text-cyber-green underline hover:text-white transition-colors" href="/signup">Schedule Node Briefing</Link></li>
 </ul>
@@ -646,7 +647,7 @@ export default function WelcomePage() {
 </div>
 <div className="flex flex-col md:flex-row items-center justify-between text-[11px] text-slate-500 gap-2">
 <p>© 2025 Cluvex Technologies India. All rights reserved. Deployed for ambitious digital agency founders.</p>
-<p className="text-slate-400 uppercase">CLUSTER: CYBER CITY, GURUGRAM &amp; INDIRANAGAR, BENGALURU</p>
+<p className="text-slate-400 uppercase">KOLKATA, WEST BENGAL, INDIA</p>
 </div>
 </div>
 </footer>

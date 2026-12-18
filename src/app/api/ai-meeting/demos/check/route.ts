@@ -9,6 +9,7 @@ export const POST = ownerRoute(async (request: NextRequest) => {
   await connection();
   const j = await readJson(request);
   if ("blocked" in j) return j.blocked;
-  const r = await checkDemoStart((j.body as { startUrl?: unknown }).startUrl);
+  const b = j.body as { startUrl?: unknown; browser?: unknown };
+  const r = await checkDemoStart(b.startUrl, b.browser);
   return r.ok ? done({ check: r.value }) : failure({ error: r.error, code: "demo_open", status: r.status ?? 400 });
 });

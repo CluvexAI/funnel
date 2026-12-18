@@ -3,7 +3,7 @@
 // GET  poll?peer=&since=   what happened since (long poll), plus call-setup messages for this browser
 // GET  clip?id=            one piece of the AI's voice (audio)
 // GET  photo               the persona's picture for its tile
-// POST join | signal | say | share | leave
+// POST join | signal | say | share | speech | frame | leave
 import { connection } from "next/server";
 import type { NextRequest } from "next/server";
 import { roomTokenSigned, verifyRoomToken } from "@/lib/ai-meeting/consent";
@@ -100,6 +100,7 @@ export const POST = publicRoute(lookup, async (request: NextRequest, { params }:
     if (ok) roomShare(o.id, room.nameOf(o.id, peer) ?? "Guest", on);
     return reply(200, { ok });
   }
+  if (o.action === "speech") { room.setSpeech(o.id, b.busy === true); return reply(200, { ok: true }); }
   if (o.action === "frame") { const why = room.frame(o.id, peer, b.image); return reply(why ? 400 : 200, { ok: !why, error: why ?? undefined }); }
   if (o.action === "leave") {
     const name = room.leave(o.id, peer);

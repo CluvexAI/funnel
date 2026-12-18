@@ -47,6 +47,16 @@ RUN apt-get update \
 # The whole built app, including all node_modules: next.config.ts, the ffmpeg-static binary and the
 # tsx ops scripts (npm run secrets:rotate / bio:hosts) all need them at runtime.
 COPY --from=build --chown=node:node /app /app
+# Chromium for AI Meeting live demos (src/lib/ai-meeting/demo-runner.ts launches it through Playwright). Installed as root, with its
+# system libraries, into a shared path the node user can read. Build with --build-arg INSTALL_CHROMIUM=0 to leave it out
+# (live demos then fail with a clear message instead).
+ARG INSTALL_CHROMIUM=1
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN if [ "$INSTALL_CHROMIUM" = "1" ]; then \
+      node_modules/.bin/playwright install --with-deps chromium \
+      && chmod -R a+rX /ms-playwright \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 RUN mkdir -p /app/.data /app/uploads && chown node:node /app/.data /app/uploads
 USER node
 EXPOSE 3000

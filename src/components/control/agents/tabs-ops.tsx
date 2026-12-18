@@ -7,6 +7,7 @@ import { Field, Panel, pct, ta, usd, type ProfileApi } from "./shared";
 import { ToolsPanel } from "./tools-panel";
 import { AskPanel } from "./ask-panel";
 import { confirmDialog } from "@/components/ui/dialogs";
+import { toast } from "@/components/pipeline/ui";
 
 type P = { p: NonNullable<ProfileApi["profile"]>; a: ProfileApi };
 const lines = (s: string): string[] => s.split("\n").map((x) => x.trim()).filter(Boolean);
@@ -98,6 +99,15 @@ export function MemoryTab({ p, a }: P) {
       <label style={{ display: "flex", gap: "0.5rem", alignItems: "center", fontSize: "0.82rem", marginBottom: "0.6rem" }}>
         <input type="checkbox" checked={m.pastChatSearch} onChange={(e) => setM({ ...m, pastChatSearch: e.target.checked })} /> Search past runs for context
       </label>
+      <label style={{ display: "flex", gap: "0.5rem", alignItems: "center", fontSize: "0.82rem", marginBottom: "0.6rem" }}>
+        <input type="checkbox" checked={m.agentWrites} onChange={(e) => setM({ ...m, agentWrites: e.target.checked })} /> Let it save to and update its memory files itself (user profile, long-term memory) with its memory tools
+      </label>
+      <label style={{ display: "flex", gap: "0.5rem", alignItems: "center", fontSize: "0.82rem", marginBottom: "0.6rem" }}>
+        <input type="checkbox" checked={m.dailyLog} onChange={(e) => setM({ ...m, dailyLog: e.target.checked })} /> Write every conversation and run to today's daily memory file (emails, phone numbers and keys removed)
+      </label>
+      <label style={{ display: "flex", gap: "0.5rem", alignItems: "center", fontSize: "0.82rem", marginBottom: "0.6rem" }}>
+        <input type="checkbox" checked={m.semanticSearch !== false} onChange={(e) => setM({ ...m, semanticSearch: e.target.checked })} /> Index its memory with embeddings, so a search finds lines by meaning, not only by words (the saved text is sent to OmniRoute to be embedded)
+      </label>
       <label style={{ display: "flex", gap: "0.5rem", alignItems: "center", fontSize: "0.82rem", marginBottom: "1rem" }}>
         <input type="checkbox" checked={m.memoryGeneration} onChange={(e) => setM({ ...m, memoryGeneration: e.target.checked })} /> Let it write notes to MEMORY.md (as suggestions you approve)
       </label>
@@ -106,6 +116,26 @@ export function MemoryTab({ p, a }: P) {
         <Field label="Keep run history (days)"><input className="input" inputMode="numeric" value={m.retentionDays} onChange={(e) => setM({ ...m, retentionDays: Number(e.target.value.replace(/\D/g, "")) || 0 })} /></Field>
       </div>
       <button className="btn-primary" onClick={() => void a.act({ action: "save-memory", ...m }, "Memory settings saved.")}>Save memory settings</button>
+      <div style={{ marginTop: "1.1rem", paddingTop: "0.9rem", borderTop: "1px solid var(--border)" }}>
+        <div style={{ fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.25rem" }}>Search index (embeddings)</div>
+        <p style={{ fontSize: "0.76rem", color: "var(--text-muted)", lineHeight: 1.55, margin: "0 0 0.6rem" }}>
+          The memory files stay the place you read and edit. Each saved line is also turned into an embedding, so the agent finds "how do I get my money back" in a line about refunds. Editing a file updates the index by itself.
+        </p>
+        <p style={{ fontSize: "0.76rem", margin: "0 0 0.6rem" }}>
+          {p.memoryIndex.enabled ? `${p.memoryIndex.indexed} of ${p.memoryIndex.total} lines indexed (${p.memoryIndex.model}).${p.memoryIndex.syncedAt ? ` Updated ${new Date(p.memoryIndex.syncedAt).toLocaleString()}.` : ""}` : `Meaning search is off: ${p.memoryIndex.reason} The agent searches by words only.`}
+        </p>
+        <button className="btn-secondary" disabled={!p.memoryIndex.enabled} onClick={async () => { const r = await a.act({ action: "rebuild-memory-index" }); if (r.ok) toast(String(r.message ?? "Indexed."), "success"); }}>Rebuild the index</button>
+      </div>
+      <div style={{ marginTop: "1.1rem", paddingTop: "0.9rem", borderTop: "1px solid var(--border)" }}>
+        <div style={{ fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.25rem" }}>Background review of the daily files</div>
+        <p style={{ fontSize: "0.76rem", color: "var(--text-muted)", lineHeight: 1.55, margin: "0 0 0.6rem" }}>
+          Every few hours the agent reads its new daily files and moves what is worth keeping (decisions, preferences, where projects stand, facts) into its user profile and long-term memory. The daily files stay and remain searchable. Only the lines that match a request are loaded into a run, so a long history never fills the prompt.
+        </p>
+        <p style={{ fontSize: "0.76rem", margin: "0 0 0.6rem" }}>
+          {p.memory.review ? `Last review ${new Date(p.memory.review.at).toLocaleString()}: ${p.memory.review.last} In total ${p.memory.review.promoted} saved.` : "Not reviewed yet."}
+        </p>
+        <button className="btn-secondary" disabled={!m.agentWrites} onClick={async () => { const r = await a.act({ action: "review-memory" }); if (r.ok) toast(String(r.message ?? "Reviewed."), "success"); }}>Review the daily files now</button>
+      </div>
     </Panel>
   );
 }
@@ -113,7 +143,7 @@ export function MemoryTab({ p, a }: P) {
 // ─── Scheduling ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 export function SchedulingTab({ p, a }: P) {
-  const [f, setF] = useState<{ id?: string; cron: string; task: ScheduleTask; label: string; enabled: boolean }>({ cron: "0 9 * * 1", task: "run_tests", label: "", enabled: true });
+  const [f, setF] = useState<{ id?: string; cron: string; task: ScheduleTask; label: string; enabled: boolean; goal: string }>({ cron: "0 9 * * 1", task: "run_tests", label: "", enabled: true, goal: "" });
   return (
     <>
       <Panel title="Schedules" subtitle="Recurring tasks, checked every minute by the platform cron. Times are India time (IST). The five fields are minute, hour, day of month, month, day of week; for example 0 9 * * 1 is Mondays at 9:00.">
@@ -125,7 +155,7 @@ export function SchedulingTab({ p, a }: P) {
               <td style={td}>{s.status === "disabled" ? <span className="badge badge-danger">Switched off</span> : s.enabled ? <span className={`badge ${s.status === "failed" ? "badge-warning" : "badge-success"}`}>{s.status === "failed" ? `Failed ×${s.failures ?? 0}` : s.status === "running" ? "Running" : "On"}</span> : "Paused"}</td>
               <td style={td}>{s.lastRunAt ? fmtTime(s.lastRunAt) : "Never"}{s.nextRunAt ? <div style={{ fontSize: "0.66rem", color: "var(--text-muted)" }}>Next: {fmtTime(s.nextRunAt)}</div> : null}<div style={{ fontSize: "0.66rem", color: "var(--text-muted)" }}>{s.lastResult}</div></td>
               <td style={{ ...td, whiteSpace: "nowrap" }}>
-                <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.55rem", marginRight: 6 }} onClick={() => setF({ id: s.id, cron: s.cron, task: s.task, label: s.label, enabled: s.enabled })}>Edit</button>
+                <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.55rem", marginRight: 6 }} onClick={() => setF({ id: s.id, cron: s.cron, task: s.task, label: s.label, enabled: s.enabled, goal: s.goal ?? "" })}>Edit</button>
                 <button className="btn-secondary" style={{ fontSize: "0.72rem", padding: "0.2rem 0.55rem", color: "var(--red-400)" }} onClick={() => void a.act({ action: "delete-schedule", id: s.id }, "Schedule deleted.")}>Delete</button>
               </td>
             </tr>
@@ -138,10 +168,11 @@ export function SchedulingTab({ p, a }: P) {
           <Field label="Task"><select className="input" value={f.task} onChange={(e) => setF({ ...f, task: e.target.value as ScheduleTask })}>{SCHEDULE_TASKS.map((t) => <option key={t} value={t}>{SCHEDULE_TASK_LABEL[t]}</option>)}</select></Field>
           <Field label="Label"><input className="input" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} /></Field>
         </div>
+        {f.task === "run_job" ? <Field label="What to do each time" hint="The agent wakes at this time and does this. It goes into its task queue as a job: saved step by step, and resumed if it is interrupted."><textarea className="input" style={ta(4)} value={f.goal} maxLength={4000} onChange={(e) => setF({ ...f, goal: e.target.value })} /></Field> : null}
         <label style={{ display: "flex", gap: "0.5rem", alignItems: "center", fontSize: "0.82rem", marginBottom: "1rem" }}><input type="checkbox" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} /> Enabled</label>
         <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button className="btn-primary" onClick={async () => { const r = await a.act({ action: "save-schedule", ...f }, "Schedule saved."); if (r.ok) setF({ cron: "0 9 * * 1", task: "run_tests", label: "", enabled: true }); }}>Save schedule</button>
-          {f.id ? <button className="btn-secondary" onClick={() => setF({ cron: "0 9 * * 1", task: "run_tests", label: "", enabled: true })}>Cancel</button> : null}
+          <button className="btn-primary" onClick={async () => { const r = await a.act({ action: "save-schedule", ...f }, "Schedule saved."); if (r.ok) setF({ cron: "0 9 * * 1", task: "run_tests", label: "", enabled: true, goal: "" }); }}>Save schedule</button>
+          {f.id ? <button className="btn-secondary" onClick={() => setF({ cron: "0 9 * * 1", task: "run_tests", label: "", enabled: true, goal: "" })}>Cancel</button> : null}
         </div>
       </Panel>
     </>

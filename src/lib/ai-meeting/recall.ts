@@ -121,19 +121,21 @@ export async function stopScreenshare(botId: string, env: RecallEnv = process.en
 }
 
 /** Send a labelled bot into the meeting. Returns the bot id. A bot that will share slides gets no still camera picture: Recall says automatic_video_output cannot be combined with a webpage camera or screenshare. */
-export async function joinMeeting(args: { url: string; name: string; intro: string; /** A bigger bot (Recall's web_4_core) that can render a shared webpage smoothly: used when a deck will be shared. */ bigBot?: boolean; /** https address that receives live transcript lines. Without it the transcript is fetched after the call. */ webhookUrl?: string; /** 16:9 JPEG shown as the bot's camera. */ cameraJpeg?: Buffer; /** The persona's language (English, Hindi, …). Picks the live transcription service. */ language?: string }, env: RecallEnv = process.env, f: Fetch = fetch): Promise<string> {
+export async function joinMeeting(args: { url: string; name: string; intro: string; /** A bigger bot (Recall's web_4_core) that can render a shared webpage smoothly: used when a deck will be shared. */ bigBot?: boolean; /** https address that receives live transcript lines. Without it the transcript is fetched after the call. */ webhookUrl?: string; /** 16:9 JPEG shown as the bot's camera. */ cameraJpeg?: Buffer; /** https address of the animated-face page. The bot's camera is that page (Recall Output Media); it also plays the AI's voice. Needs the bigger bot, and replaces the still camera picture. */ faceUrl?: string; /** The persona's language (English, Hindi, …). Picks the live transcription service. */ language?: string }, env: RecallEnv = process.env, f: Fetch = fetch): Promise<string> {
+  const bigBot = Boolean(args.bigBot || args.faceUrl);
   const realtime = args.webhookUrl ? { realtime_endpoints: [{ type: "webhook", url: args.webhookUrl, events: ["transcript.data", ...PARTICIPANT_EVENTS] }] } : {};
   const r = await call("/bot/", {
     method: "POST",
     body: JSON.stringify({
       meeting_url: args.url,
       bot_name: args.name,
-      ...(args.bigBot ? { variant: { zoom: "web_4_core", google_meet: "web_4_core", microsoft_teams: "web_4_core", webex: "web_4_core" } } : {}),
+      ...(bigBot ? { variant: { zoom: "web_4_core", google_meet: "web_4_core", microsoft_teams: "web_4_core", webex: "web_4_core" } } : {}),
       // Recall's defaults send the bot home 2 seconds after everyone has left, so one dropped connection ended the meeting. Give people time to come back.
       automatic_leave: { waiting_room_timeout: 1800, noone_joined_timeout: 1800, everyone_left_timeout: { timeout: 600 } },
       chat: { on_bot_join: { send_to: "everyone", message: args.intro } },
       automatic_audio_output: { in_call_recording: { data: { kind: "mp3", b64_data: SILENT_MP3_B64 } } },
-      ...(args.cameraJpeg && !args.bigBot && cameraOk(args.cameraJpeg) ? { automatic_video_output: { in_call_recording: { kind: "jpeg", b64_data: args.cameraJpeg.toString("base64") } } } : {}),
+      ...(args.faceUrl ? { output_media: { camera: { kind: "webpage", config: { url: args.faceUrl } } } } : {}),
+      ...(args.cameraJpeg && !bigBot && cameraOk(args.cameraJpeg) ? { automatic_video_output: { in_call_recording: { kind: "jpeg", b64_data: args.cameraJpeg.toString("base64") } } } : {}),
       recording_config: { transcript: { provider: transcriptProvider(args.language, env) }, ...realtime },
     }),
   }, env, f) as { id?: unknown } | null;

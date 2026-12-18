@@ -4,6 +4,7 @@ import { useEffect, useState, Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { AgentTicker } from "@/components/pipeline/agent";
+import { AttentionPopups } from "@/components/control/attention-popups";
 import { ConfirmHost, fmtMoney, ToastHost } from "@/components/pipeline/ui";
 import { RenewMembershipModal } from "@/components/billing/renew-modal";
 import { setUiState, useUiState } from "@/components/builder/ui-state";
@@ -553,6 +554,7 @@ export default function ConsoleShell({
       {/* AI agent engine tick + global toasts + confirm dialogs */}
       <AgentTicker />
       <ToastHost />
+      <AttentionPopups />
       <ConfirmHost />
 
       <Sidebar />

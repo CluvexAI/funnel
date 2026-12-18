@@ -12,6 +12,9 @@ const als = new AsyncLocalStorage<{ ws: WorkspaceId }>();
 
 export const currentWorkspace = (): WorkspaceId => als.getStore()?.ws ?? null;
 
+/** True only when a route has said which workspace this code works for (the agency counts when it was set to null on purpose). Code that must never fall back to the agency's data by default (the agents' application tools) checks this first. */
+export const hasWorkspaceContext = (): boolean => als.getStore() !== undefined;
+
 export function runInWorkspace<T>(ws: WorkspaceId, fn: () => T): T {
   return als.run({ ws }, fn);
 }

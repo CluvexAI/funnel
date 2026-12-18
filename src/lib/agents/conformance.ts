@@ -7,6 +7,7 @@ import { hasParamSchema, validateParams } from "./params";
 import { promptForVersion } from "./runtime";
 import { SEED_FILES } from "./seed-files";
 import { parseSkillHeader } from "./files";
+import { MEMORY_PARTS, MEMORY_PART_DEFAULT_KB, memoryPartIsEmpty } from "./types";
 import { defaultConnectorTypes, getAgent, getAgentConnectors, getGuardrails, getMemory, getTiers, listConnectors, listFiles, listTests, liveVersion } from "./store";
 import { isOverlayAgent } from "./use";
 import { wiringFor } from "./wiring";
@@ -59,6 +60,12 @@ export function checkAgent(slug: string): Conformance | null {
   if (!mem) add("memory", "MEMORY.md", "fail", "No MEMORY.md. Add one on the Workspace files tab.");
   else if (mem.size > maxKb * 1024) add("memory", "MEMORY.md", "warn", `${(mem.size / 1024).toFixed(1)} KB is over the ${maxKb} KB limit; the end is cut off. Shorten it.`);
   else add("memory", "MEMORY.md", "pass", `${(mem.size / 1024).toFixed(1)} KB of ${maxKb} KB.`);
+
+  // 3b. The designed memory files: one short line each, a warning when one is over its own limit (the runtime would cut it) or they are all still blank.
+  const parts = files.filter((f) => f.kind === "memory_part");
+  const big = parts.filter((f) => f.size > (MEMORY_PARTS.find((x) => x.path === f.path)?.maxKb ?? MEMORY_PART_DEFAULT_KB) * 1024);
+  if (big.length) add("memory-files", "Memory files", "warn", `${big.map((f) => f.path).join(", ")} ${big.length === 1 ? "is" : "are"} over its size limit. Keep the lines that still matter.`);
+  else add("memory-files", "Memory files", "pass", `${parts.length} memory file${parts.length === 1 ? "" : "s"}, ${parts.filter((f) => !memoryPartIsEmpty(f.content)).length} with something written in.`);
 
   // 4. Instructions, role and rule parameters
   if (rules) {

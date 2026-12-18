@@ -50,12 +50,21 @@ export function ThumbnailStudio({ id }: { id: string }) {
     const r = await api<{ project: ThumbnailProject }>(`/api/thumbnails/${id}`, "PATCH", { variant: { id: p.vid, spec: p.spec }, baseRev: rev.current });
     if (!r.ok) { setSaving("error"); flash(r.status === 409 ? "This project was changed in another tab. Reload to see the latest." : r.error, true); return; }
     rev.current = r.data.project.rev;
-    setProject((cur) => (cur ? { ...cur, rev: r.data.project.rev, variants: cur.variants.map((v) => { const s = r.data.project.variants.find((x) => x.id === v.id); return s && v.id === p.vid ? { ...v, score: s.score, exportUrl: undefined } : v; }) } : cur));
+    setProject((cur) => (cur ? { ...cur, rev: r.data.project.rev, variants: cur.variants.map((v) => { const s = r.data.project.variants.find((x) => x.id === v.id); return s && v.id === p.vid ? { ...v, score: s.score, quality: undefined, exportUrl: undefined } : v; }) } : cur));
     setSaving("saved");
   }
 
+  async function checkQuality(vid: string) {
+    setBusy(vid);
+    const r = await api<{ project: ThumbnailProject }>(`/api/thumbnails/${id}/variants/${vid}/quality`, "POST");
+    setBusy("");
+    if (!r.ok) { flash(r.error, true); return; }
+    rev.current = r.data.project.rev;
+    setProject(r.data.project);
+  }
+
   function edit(vid: string, spec: ThumbnailSpec) {
-    setProject((cur) => (cur ? { ...cur, variants: cur.variants.map((v) => (v.id === vid ? { ...v, spec, score: scoreSpec(spec, { title: cur.brief.title }), exportUrl: undefined } : v)) } : cur));
+    setProject((cur) => (cur ? { ...cur, variants: cur.variants.map((v) => (v.id === vid ? { ...v, spec, score: scoreSpec(spec, { title: cur.brief.title }), quality: undefined, exportUrl: undefined } : v)) } : cur));
     pending.current = { vid, spec };
     setSaving("saving");
     if (timer.current) clearTimeout(timer.current);
@@ -147,7 +156,7 @@ export function ThumbnailStudio({ id }: { id: string }) {
             <VariantCard key={v.id} v={v} picked={picked.includes(v.id)} busy={busy === v.id}
               onPick={() => toggle(v.id)} onEdit={() => setEditing(v.id)} onFavourite={() => void patch({ favourite: { id: v.id, value: !v.favourite } })}
               onRegenerate={() => void regenerate(v.id)} onColours={() => setColouring(v.id)} onDuplicate={() => void patch({ duplicate: v.id }, "Duplicated.")}
-              onRemove={() => { setPicked((p) => p.filter((x) => x !== v.id)); void patch({ remove: v.id }, "Removed."); }} onExport={(f) => void exportOne(v.id, f)} />
+              onRemove={() => { setPicked((p) => p.filter((x) => x !== v.id)); void patch({ remove: v.id }, "Removed."); }} onExport={(f) => void exportOne(v.id, f)} onCheck={() => void checkQuality(v.id)} />
           ))}
         </div>
       ) : <FeedPreview variants={variants} title={project.brief.title} mode={view} />}

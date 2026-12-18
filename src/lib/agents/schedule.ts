@@ -11,6 +11,7 @@
 
 import { cronMatches, lastDue, nextDue } from "./cron";
 import { learnFromData } from "./improve";
+import { createTask } from "./long-tasks/store";
 import { recordAgentRun, runtimeEnabled } from "./runtime";
 import { claimSchedule, finishSchedule, getAgent, listAgents, listSchedules, masterPaused } from "./store";
 import { runTestSuite } from "./testing";
@@ -48,6 +49,12 @@ async function runTask(s: AgentSchedule, now: number): Promise<{ ok: boolean; re
     if (s.task === "learn_from_data") {
       const r = await learnFromData(s.agent, { now });
       return r.ok ? { ok: true, result: r.message } : { ok: false, result: r.error };
+    }
+    if (s.task === "run_job") {
+      // The cron time is the reason: no judging. The job goes in the agent's queue; one slot makes one job, even if two ticks overlap or a slot is caught up late.
+      const slot = lastDue(s.cron, now, CATCH_UP_MS / 60_000) ?? now;
+      const job = createTask(s.agent, { title: (s.label || s.goal || "Scheduled task").slice(0, 100), goal: s.goal || s.label }, `schedule:${s.id}`, now, { source: "schedule", idempotencyKey: `sch:${s.id}:${slot}`, workspace: null });
+      return job.ok ? { ok: true, result: job.duplicate ? `Already queued (${job.task.id}).` : `Queued job ${job.task.id}.` } : { ok: false, result: job.error };
     }
     recordAgentRun(s.agent, { input: s.label || "Scheduled task", output: "Scheduled task logged.", ok: true, engine: "rules", outcome: "scheduled task" });
     return { ok: true, result: "Logged." };

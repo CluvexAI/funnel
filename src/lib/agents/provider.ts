@@ -11,6 +11,7 @@
 //
 // Server only.
 
+import { guardRequestInit, guardResponse } from "./guard-http";
 import { agentApiKey, backupFor, lmSettings, LM_DEFAULT_MODEL, LM_NO_KEY, openaiModel, openaiSettings, providerFor } from "./keys";
 import { getBackup } from "./store";
 import type { AgentRun } from "./types";
@@ -129,6 +130,12 @@ export function runTags(res: Response | undefined | null, base: "claude" | "loca
 
 /** `noTools`: never add the agent's tools to this call (an agent that is being asked a question by another agent). */
 export function modelFetch(slug: string, opts: { budgetMs?: number; noTools?: boolean; depth?: number; trail?: string[] } = {}): typeof fetch {
+  const inner = modelFetchInner(slug, opts);
+  // The safeguard (guard.ts): banking details and backend secrets are removed from what goes to the model and from what comes back, for every agent and every path.
+  return (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => guardResponse(await inner(input, guardRequestInit(init)))) as typeof fetch;
+}
+
+function modelFetchInner(slug: string, opts: { budgetMs?: number; noTools?: boolean; depth?: number; trail?: string[] } = {}): typeof fetch {
   const budget = Math.max(2 * MIN_BACKUP_MS, opts.budgetMs ?? DEFAULT_BUDGET_MS);
   return (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const prov = providerFor(slug);

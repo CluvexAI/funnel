@@ -178,6 +178,9 @@ build triggers off: it runs only when you start it. Only the `docker`, `cluvex-p
 | Email replies in the Inbox, verification codes, white-label welcome emails | `SMTP_*`, `MAIL_FROM`, `MAIL_FROM_NAME` |
 | LinkedIn Outreach prospect search | one of `DECODO_API_KEY`, `BRIGHTDATA_API_KEY` (+ `BRIGHTDATA_SERP_ZONE`, `BRIGHTDATA_SERP_COUNTRY`), `GOOGLE_CSE_KEY` + `GOOGLE_CSE_CX`, `DATAFORSEO_LOGIN` + `DATAFORSEO_PASSWORD` |
 | AI backup route for every agent | `OMNIROUTE_BASE_URL`, `OMNIROUTE_API_KEY`, `OMNIROUTE_DEFAULT_MODEL` |
+| AI Meeting (the AI joins Zoom, Meet and Teams; live replies, slides, demos, animated-face camera) | `RECALL_API_KEY`, `RECALL_REGION`, `MEETING_WEBHOOK_BASE_URL` and `APP_BASE_URL` (both the public https address, e.g. https://cluvex.in), optional `AI_MEETING_SECRET`, `DEMO_MAX_SESSIONS` |
+| Kie AI images and video (Client Portal pictures, AI Video studio models) | `KIE_API_KEY` (optional `KIE_IMAGE_MODEL`, `KIE_VIDEO_MODEL`) |
+| Voices and pictures from other AI providers | `ELEVENLABS_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` (or save them in Control → AI Agents → Connectors) |
 
 **In the app, once, as the admin** (these are data, not environment):
 1. Control → Payments: the reseller membership price and the UPI / bank details.
@@ -185,5 +188,11 @@ build triggers off: it runs only when you start it. Only the `docker`, `cluvex-p
 3. Control → White Label and Control → Client Portals: where unpaid clients and portals are unblocked, given more days, blocked or marked paid.
 
 **Tools that start local processes are off in the container.** `docker-compose.prod.yml` sets `DOGRAH_AUTOSTART=0` and `AI_VIDEO_AUTOSTART=0`: the image has no Docker engine, Python or studio folder. Run the AI Voice Assistant (Dograh) and the AI Video studio elsewhere and set `DOGRAH_API_URL`, `DOGRAH_UI_URL` and `OPEN_HIGGSFIELD_URL`; until then their pages say they are not available.
+
+**Live demos need Chromium.** The Dockerfile installs it (about 400 MB more image) and the compose file gives the container `shm_size: 1gb`. To leave it out, set the Jenkins env var `CLUVEX_INSTALL_CHROMIUM=0`; live demos then say a browser is missing. Each demo is a full browser, so keep `DEMO_MAX_SESSIONS` low on a small server.
+
+**Public pages.** `/privacy`, `/terms`, `/disclaimer` and `/refund` need no setup. The contact address on `/privacy` defaults to info@cluvex.in; to change it put `NEXT_PUBLIC_PRIVACY_EMAIL` in the `cluvex-prod-build-env` file, because it is read at build time.
+
+**Platform Demo video.** Admins upload it in Control → Platform Demo. It is stored in `data/` and `uploads/`, which are already volumes, so nothing else is needed.
 
 **How long the pipeline takes** (so a timeout is not mistaken for a hang): the type check about 3 minutes, the production build about 8 on a slow disk. A type error fails the image build, so run `npx tsc --noEmit -p .` to the end (no `timeout` shorter than 4 minutes) before pushing to `main`.

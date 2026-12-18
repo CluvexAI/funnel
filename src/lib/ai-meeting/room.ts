@@ -35,6 +35,7 @@ interface Room {
   meetingId: string; aiName: string; openedAt: number; seq: number; closed: boolean;
   peers: Map<string, Peer>; signals: Map<string, Signal[]>; events: RoomEvent[]; clips: Map<string, Clip>;
   slide: SlideView | null; demo: DemoView | null; lastHuman: number; waiters: Set<() => void>;
+  speech: { busy: boolean; at: number }; // is a browser in the room still speaking the AI's lines (it says so every few seconds while it is)
   screen: { peer: string; data: string; at: number } | null; // the last picture of a person's shared screen, for the AI to look at
 }
 const g = globalThis as unknown as { __cluvexRooms?: Map<string, Room> };
@@ -44,7 +45,7 @@ const rid = (n = 6): string => randomBytes(n).toString("base64url");
 export function openRoom(meetingId: string, aiName: string, now = Date.now()): void {
   const old = rooms().get(meetingId);
   if (old && !old.closed) { old.aiName = aiName; return; }
-  rooms().set(meetingId, { meetingId, aiName, openedAt: now, seq: 0, closed: false, peers: new Map(), signals: new Map(), events: [], clips: new Map(), slide: null, demo: null, lastHuman: now, waiters: new Set(), screen: null });
+  rooms().set(meetingId, { meetingId, aiName, openedAt: now, seq: 0, closed: false, peers: new Map(), signals: new Map(), events: [], clips: new Map(), slide: null, demo: null, lastHuman: now, waiters: new Set(), speech: { busy: false, at: 0 }, screen: null });
 }
 /** The room, made again if the server restarted while the meeting was still live. */
 function room(meetingId: string, aiName = "AI"): Room {
@@ -220,3 +221,8 @@ export function close(meetingId: string): void {
 export const peerCount = (meetingId: string, now = Date.now()): number => { const r = rooms().get(meetingId); if (!r || r.closed) return 0; reap(r, now); return r.peers.size; };
 /** How long nobody has been in the room, in ms (0 while someone is there). Used to send the AI home from an empty room. */
 export const emptyFor = (meetingId: string, now = Date.now()): number => { const r = rooms().get(meetingId); if (!r) return 0; reap(r, now); return r.peers.size > 0 ? 0 : now - r.lastHuman; };
+
+/** A browser in the room says whether it is speaking the AI's lines. A demo or talk waits for the voice before it goes on, so sound and picture stay together. */
+export function setSpeech(meetingId: string, busy: boolean, now = Date.now()): void { const r = rooms().get(meetingId); if (r && !r.closed) r.speech = { busy, at: now }; }
+/** True while a browser reported speaking in the last 20 seconds (it repeats the report every 10, so a browser that vanished does not hold things up). */
+export const speechBusy = (meetingId: string, now = Date.now()): boolean => { const r = rooms().get(meetingId); return Boolean(r && !r.closed && r.speech.busy && now - r.speech.at < 20_000); };

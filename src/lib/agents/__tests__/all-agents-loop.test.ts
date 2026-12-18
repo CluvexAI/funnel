@@ -55,7 +55,7 @@ describe("every agent: tool calling as a loop", () => {
         try {
           const res = await provider.modelFetch(r.slug)("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": "test-key-not-real", "content-type": "application/json" }, body: JSON.stringify({ model: "claude-test", max_tokens: 100, system: "s", messages: [{ role: "user", content: "6 times 7?" }] }) });
           const out = (await res.json()) as { content?: { text?: string }[] };
-          const ok = out.content?.[0]?.text === "The answer is 42." && n === 2 && seen[0].tools?.[0]?.name === "calc_all__calculate" && JSON.stringify(seen[1].messages).includes("42");
+          const ok = out.content?.[0]?.text === "The answer is 42." && n === 2 && seen[0].tools?.some((t) => t.name === "calc_all__calculate") && JSON.stringify(seen[1].messages).includes("42");
           if (!ok) failed.push(`${r.slug}: calls=${n} text=${out.content?.[0]?.text}`);
         } catch (e) { failed.push(`${r.slug}: ${(e as Error).message}`); }
         store.setAgentTools(r.slug, [], actor);

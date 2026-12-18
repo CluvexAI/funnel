@@ -4,11 +4,16 @@ import Link from "next/link";
 import { useState } from "react";
 import { PageHead, StatusBadge } from "@/components/control/ui";
 import { TABS, useProfile, usd, type TabId } from "./shared";
-import { GuardrailsTab, InstructionsTab, RoleTab, SkillsTab, TiersTab, WorkspaceTab } from "./tabs-config";
+import { GuardrailsTab, InstructionsTab, MemoryFilesTab, RoleTab, SkillsTab, TiersTab, WorkspaceTab } from "./tabs-config";
 import { RulesTab } from "./policy-panel";
 import { DutiesTab } from "./duties-panel";
 import { OutputTab } from "./output-panel";
 import { ConnectorsTab, MemoryTab, PerformanceTab, SchedulingTab, TestingTab } from "./tabs-ops";
+import { LongTasksTab } from "./long-tasks-panel";
+import { ProactivityTab } from "./proactivity-panel";
+import { NotifyTab } from "./notify-panel";
+import { TalkTab } from "./talk-panel";
+import { SkillLibraryTab } from "./skills-panel";
 import { ImproveTab, LearnTab, ReviewTab } from "./tabs-review";
 
 /** One agent's profile: 17 tabs. Edits go to a draft; Review publishes. */
@@ -108,7 +113,12 @@ export function AgentProfileScreen({ slug }: { slug: string }) {
         {tab === "output" ? <OutputTab {...props} /> : null}
         {tab === "tiers" ? <TiersTab {...props} /> : null}
         {tab === "connectors" ? <ConnectorsTab {...props} /> : null}
-        {tab === "memory" ? <MemoryTab {...props} /> : null}
+        {tab === "proactivity" ? <ProactivityTab {...props} /> : null}
+        {tab === "talk" ? <TalkTab {...props} /> : null}
+        {tab === "notifications" ? <NotifyTab {...props} /> : null}
+        {tab === "long-tasks" ? <LongTasksTab {...props} /> : null}
+        {tab === "skill-library" ? <SkillLibraryTab {...props} /> : null}
+        {tab === "memory" ? <><MemoryTab {...props} /><MemoryFilesTab {...props} /></> : null}
         {tab === "scheduling" ? <SchedulingTab {...props} /> : null}
         {tab === "testing" ? <TestingTab {...props} /> : null}
         {tab === "performance" ? <PerformanceTab {...props} /> : null}

@@ -8,6 +8,7 @@ import type { WorkspaceId } from "@/lib/workspace";
 import { realDeps, writeHooks, type Deps, type Hook } from "./agent";
 import { buildSpec, type BackgroundChoice } from "./build";
 import { aiBackground } from "./render";
+import { evaluateVariants } from "./evaluate";
 import { scoreSpec } from "./score";
 import { newId } from "./store";
 import { planSlots, type Slot } from "./variants";
@@ -22,8 +23,12 @@ export function runUnits(brief: Pick<ThumbnailBrief, "background">, count: numbe
   return (flags.model ? 1 : 0) + (brief.background === "ai" && flags.images ? count : 0);
 }
 
-export interface RunDeps extends Deps { image: (scene: string, ws: WorkspaceId, aspect?: AspectKey) => Promise<string | null> }
-export const realRunDeps: RunDeps = { ...realDeps, image: aiBackground };
+export interface RunDeps extends Deps {
+  image: (scene: string, ws: WorkspaceId, aspect?: AspectKey) => Promise<string | null>;
+  /** The Quality Assurance Engine: scores every variant and fixes the weak ones (evaluate.ts). Left out, the variants keep their quick score. */
+  quality?: (variants: ThumbnailVariant[], brief: ThumbnailBrief) => Promise<ThumbnailVariant[]>;
+}
+export const realRunDeps: RunDeps = { ...realDeps, image: aiBackground, quality: (v, b) => evaluateVariants(v, b) };
 
 async function makeBackgrounds(brief: ThumbnailBrief, hooks: Hook[], ws: WorkspaceId, deps: RunDeps): Promise<{ bg: BackgroundChoice; note: string }[]> {
   if (brief.background === "upload" && brief.sourceImages.length) return hooks.map((_, i) => ({ bg: { kind: "image", src: brief.sourceImages[i % brief.sourceImages.length] }, note: "" }));
@@ -52,7 +57,7 @@ export async function runGeneration(brief: ThumbnailBrief, count: number, ws: Wo
     const spec = buildSpec({ slot, hook: hooks[i].hook, highlight: hooks[i].highlight, brief, bg: bgs[i].bg, index: i, seed });
     return { id: newId("var"), spec, angle: slot.angle, origin: hooks[i].origin, note: bgs[i].note, reason: hooks[i].reason, score: scoreSpec(spec, { title: brief.title }), favourite: false, createdAt: now + i };
   });
-  return { variants, engine, fallbacks: bgs.filter((b) => b.note).length };
+  return { variants: deps.quality ? await deps.quality(variants, brief) : variants, engine, fallbacks: bgs.filter((b) => b.note).length };
 }
 
 /** A new take on one variant: it keeps what the caller asks to keep (layout and palette), and gets new words and a new background. */
@@ -65,5 +70,6 @@ export async function regenerateOne(brief: ThumbnailBrief, old: ThumbnailVariant
   const { hooks } = await writeHooks({ title: shaped.title, description: shaped.description, niche: shaped.niche, language: shaped.language, slots: [slot] }, deps);
   const [bg] = await makeBackgrounds(shaped, hooks, ws, deps);
   const spec = buildSpec({ slot, hook: hooks[0].hook, highlight: hooks[0].highlight, brief: shaped, bg: bg.bg, index: Math.abs(seed) % 6, seed });
-  return { id: newId("var"), spec, angle: slot.angle, origin: hooks[0].origin, note: bg.note, reason: hooks[0].reason, score: scoreSpec(spec, { title: shaped.title }), favourite: false, createdAt: now };
+  const made: ThumbnailVariant = { id: newId("var"), spec, angle: slot.angle, origin: hooks[0].origin, note: bg.note, reason: hooks[0].reason, score: scoreSpec(spec, { title: shaped.title }), favourite: false, createdAt: now };
+  return deps.quality ? (await deps.quality([made], shaped))[0] : made;
 }

@@ -52,6 +52,10 @@ export interface Persona {
   topics?: string;
   /** Subjects it never commits to: it hands them to a person. */
   neverCommit?: string[];
+  /** The owner's own greeting for when it joins. Unset: the standard line. The AI disclosure (and "recorded") is always kept, see introLine. */
+  introText?: string;
+  /** The detailed content of the meeting: what to cover, in order. The AI goes through it point by point and answers questions in between. */
+  content?: string;
   /** 0 to 100 each: how formal, how fast and how funny it is. */
   tone?: { formality: number; pace: number; humour: number };
   /** The persona's own recordings, kept on the server (see media.ts). `seconds` is the length of a voice sample or video. */
@@ -60,6 +64,8 @@ export interface Persona {
   voiceId?: string;
   /** Which voice the persona speaks with: its own cloned voice, a ready-made ElevenLabs voice, or one of the browser's voices. Unset: the cloned voice if there is one, else the browser's. */
   voiceChoice?: VoiceChoice;
+  /** Where the mouth is on the face photo (fractions of its width and height). The animated face moves the jaw there. Unset: a typical portrait. */
+  mouth?: { x: number; y: number };
   status: PersonaStatus;
   consent?: Consent;
   /** Who the consent link was made for. Cleared once they agree or decline. */
@@ -115,7 +121,10 @@ export const DEMO_ACTIONS: readonly { key: DemoAction; label: string; hint: stri
 export interface DemoStep { id: string; action: DemoAction; target?: string; value?: string; say?: string }
 /** The saved sign-in of a demo. `secret` is the password, encrypted at rest; it never leaves the server. */
 export interface DemoLogin { username: string; secret: string }
-export interface Demo { id: string; title: string; startUrl: string; steps: DemoStep[]; login?: DemoLogin; createdAt: number; updatedAt: number }
+/** Which browser runs a demo: the server's own headless Chromium, or the OpenMausBot demo browser. Missing means the built-in one. */
+export type DemoBrowserKind = "playwright" | "openmausbot";
+export const DEMO_BROWSERS: { key: DemoBrowserKind; label: string }[] = [{ key: "playwright", label: "Built-in browser" }, { key: "openmausbot", label: "OpenMausBot browser" }];
+export interface Demo { id: string; title: string; startUrl: string; steps: DemoStep[]; login?: DemoLogin; browser?: DemoBrowserKind; createdAt: number; updatedAt: number }
 /** What the browser gets to see of a demo: the username and whether a password is saved, never the password. */
 export type DemoPublic = Omit<Demo, "login"> & { login?: { username: string; hasPassword: boolean } };
 export const MAX_LOGIN_FIELD = 200;
@@ -136,6 +145,10 @@ export interface Meeting {
   scheduledFor: number | null;
   state: MeetingState;
   botId: string;
+  /** The browser a live demo runs in for this meeting, when it is not the one saved with the demo (a Test room rehearsal can pick). */
+  demoBrowser?: DemoBrowserKind;
+  /** A rehearsal started from the Test room: a Cluvex room with the chosen slides or demo. Not charged, and short. */
+  test?: boolean;
   /** A live demo to give (a Demo id), and how it is going. The browser it runs in lives in memory only. */
   demoId?: string;
   demo?: { state: DemoState; step: number; error?: string; info?: string };
@@ -188,6 +201,12 @@ export interface Meeting {
   /** Why the AI's voice could not play (for example while the screen is shared). Shown on the Live tab. */
   voiceError?: string;
   shareError?: string;
+  /** The owner asked for the animated face on the bot's camera (Zoom, Meet and Teams through Recall). */
+  face?: boolean;
+  /** The bot really joined with the animated-face camera. Set when it joined; the voice then plays through the face page. */
+  faceOn?: boolean;
+  /** Why the animated face is not on, when it was asked for. Shown on the Live tab. */
+  faceNote?: string;
   /** The owner approved sharing in advance (when scheduling), so the AI starts it without asking in the call. */
   shareApproved?: boolean;
   createdAt: number;
@@ -210,6 +229,10 @@ export function toneWords(t: { formality: number; pace: number; humour: number }
 export const MAX_PERSONAS = 25;
 /** What a persona may know: up to 60,000 characters (about 10,000 words). Used by the page and the server so they always agree. */
 export const MAX_KNOWLEDGE_CHARS = 60000;
+export const MAX_INTRO_CHARS = 600;
+/** When the AI has asked something and nobody answers, a talk, slide show or demo waits this long, then goes on to the next point by itself. */
+export const ANSWER_WAIT_MS = 30_000;
+export const MAX_CONTENT_CHARS = 6000;
 
 export const newId = (p: string): string => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 export const clip = (v: unknown, n = MAX_TEXT): string => (typeof v === "string" ? v.replace(/\u0000/g, "").trim().slice(0, n) : "");
@@ -245,14 +268,24 @@ export const LANGUAGES: readonly { key: string; label: string; intro?: string; r
 export const languageKey = (v: unknown): string => LANGUAGES.find((l) => l.key.toLowerCase() === String(v ?? "").trim().toLowerCase())?.key ?? "English";
 
 /** The line spoken or posted when the persona joins, in the persona's language (English is added after it for languages without a written intro). Fixed: the owner can't switch it off. */
-export function introLine(p: Pick<Persona, "name" | "role"> & { language?: string }, recording: boolean): string {
+export function introLine(p: Pick<Persona, "name"> & { role?: string; language?: string; introText?: string }, recording: boolean): string {
   const who = botName(p);
+  const custom = p.introText?.trim();
+  if (custom) return withDisclosure(custom.slice(0, MAX_INTRO_CHARS), who, recording);
   const english = `Hello, I'm ${who}, an AI assistant${p.role ? ` working as ${p.role}` : ""}.${recording ? " This meeting is being recorded and transcribed." : ""} Ask me anything, and I'll say when something needs a person.`;
   const l = LANGUAGES.find((x) => x.key === languageKey(p.language));
   if (!l?.intro) return english;
   const role = p.role ? (l.key === "Hinglish" ? ` (${p.role})` : ` (${p.role})`) : "";
   const local = l.intro.replace("{who}", who).replace("{role}", role) + (recording ? l.recording ?? "" : "") + (l.ask ?? "");
   return `${local}\n${english}`;
+}
+
+/** The owner's greeting with the disclosure guaranteed: if it does not say it is an AI (or, when recording, that the meeting is recorded), a short English line is added. */
+export function withDisclosure(text: string, who: string, recording: boolean): string {
+  const saysAi = /\bAI\b|artificial intelligence|\(AI\)|एआई|कृत्रिम/i.test(text);
+  const saysRec = !recording || /record|transcri|रिकॉर्ड|रेकॉर्ड|ट्रांसक्राइब/i.test(text);
+  if (saysAi && saysRec) return text;
+  return `${text}\n${saysAi ? "" : `I'm ${who}, an AI assistant. `}${saysRec ? "" : "This meeting is being recorded and transcribed."}`.trim();
 }
 
 export function platformOf(url: string): Meeting["platform"] {

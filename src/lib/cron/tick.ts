@@ -7,6 +7,11 @@ import { runBillingJobs } from "@/lib/client-portals/billing";
 import { flushEmailNotifications, flushNotificationQueue } from "@/lib/client-portals/notifications";
 import { runContentStudioTick } from "@/lib/content-studio/tick";
 import { runDueAgentSchedules } from "@/lib/agents/schedule";
+import { runMemoryReviews } from "@/lib/agents/memory-review";
+import { runMemoryIndexing } from "@/lib/agents/memory-index";
+import { runLongTaskTick } from "@/lib/agents/long-tasks/worker";
+import { runProactivityTick } from "@/lib/agents/proactivity/wake";
+import { runConversationWorker } from "@/lib/agents/gateway/worker";
 import { runBioDomainTick } from "@/lib/link-in-bio/domain";
 import { runSiteDomainTick } from "@/lib/websites/domain";
 import { runMonthlyRescans } from "@/lib/seo-geo/store";
@@ -41,6 +46,10 @@ export interface TickReport {
   visitorCleanup: StepResult;
   retention: StepResult;
   agentSchedules: StepResult;
+  agentMemory: StepResult;
+  agentLongTasks: StepResult;
+  agentProactivity: StepResult;
+  agentConversations: StepResult;
   bioDomains: StepResult;
   siteDomains: StepResult;
   seoRescans: StepResult;
@@ -72,6 +81,15 @@ export async function runPlatformTick(now: number = Date.now()): Promise<TickRep
   const retention = await step(async () => ({ files: await purgeExpired(now), kyc: await eraseExpiredKyc(now) }));
   // Admin → AI agents: scheduled agent tasks (test runs, learning from data) that are due this minute.
   const agentSchedules = await step(() => runDueAgentSchedules(now));
+  // Admin → AI agents: each agent reads its new daily memory files and keeps what is worth keeping (a few agents per tick, every few hours each),
+  // and its memory lines are embedded so they can be found by meaning.
+  const agentMemory = await step(async () => ({ ...(await runMemoryReviews(now)), embedded: (await runMemoryIndexing(now)).indexed }));
+  // Admin → AI agents: long-running tasks. Tasks whose worker stopped are queued again; queued ones continue from their last saved checkpoint.
+  // Heartbeats and application events wake agents first, so a job they queue is picked up by the long-task pass right after.
+  const agentProactivity = await step(() => runProactivityTick(now));
+  const agentLongTasks = await step(() => runLongTaskTick(now));
+  // Admin → AI agents: the conversation worker puts finished work from conversations up for approval and makes any correction a person asked for.
+  const agentConversations = await step(() => runConversationWorker({ now }));
   // Link in Bio custom domains: daily DNS re-checks, HTTPS polling and retries (the heavy part runs about every 15 minutes).
   const bioDomains = await step(() => runBioDomainTick(now));
   // Website Builder custom domains: the same upkeep.
@@ -96,5 +114,5 @@ export async function runPlatformTick(now: number = Date.now()): Promise<TickRep
     for (const ws of allWorkspaces()) { if (heldKind(ws)) continue; const r = await runInWorkspace(ws, () => tickMeetings(now)); t.joined += r.joined; t.billed += r.billed; t.stopped += r.stopped; t.refreshed += r.refreshed; }
     return t;
   });
-  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, bioDomains, siteDomains, seoRescans, outreach, socialMedia, tracking, resellerTransfers, aiMeetings };
+  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, agentMemory, agentProactivity, agentLongTasks, agentConversations, bioDomains, siteDomains, seoRescans, outreach, socialMedia, tracking, resellerTransfers, aiMeetings };
 }

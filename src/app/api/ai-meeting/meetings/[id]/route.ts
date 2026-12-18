@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import type { NextRequest } from "next/server";
 import { done, failure, readJson, str } from "@/lib/auth/http";
 import { ownerRoute } from "@/lib/workspace-guard";
-import { decideApproval, extendMeeting, getMeeting, narrateSlide, pauseDemo, roomLink, startDemo, stopDemo, pauseMeeting, refreshMeeting, requestShare, sayInMeeting, setAutoReply, setSlide, startMeeting, stopMeeting, stopShare } from "@/lib/ai-meeting/store";
+import { attachShow, setDemoBrowser, decideApproval, extendMeeting, getMeeting, narrateSlide, pauseDemo, roomLink, startDemo, stopDemo, pauseMeeting, refreshMeeting, requestShare, sayInMeeting, setAutoReply, setSlide, startMeeting, stopMeeting, stopShare } from "@/lib/ai-meeting/store";
 
 type Ctx = { params: Promise<{ id: string }> };
 const slideTarget = (b: Record<string, unknown>): number | "next" | "prev" => (b.to === "next" || b.to === "prev" ? b.to : typeof b.to === "number" && Number.isFinite(b.to) ? b.to : 0);
@@ -25,7 +25,9 @@ export const POST = ownerRoute(async (request: NextRequest, { params }: Ctx) => 
   const action = str(j.body.action);
   if (action === "roomlink") {
     // The invite address of a Cluvex meeting room (signed, valid for 12 hours). Open the page again for a fresh one.
-    const link = roomLink(id, new URL(request.url).origin);
+    // `local`: a rehearsal opened in this same browser uses this page's own address, not the public tunnel (which may be gone).
+    const local = j.body.local === true;
+    const link = roomLink(id, new URL(request.url).origin, local ? { ...process.env, MEETING_WEBHOOK_BASE_URL: "", APP_BASE_URL: "", PUBLIC_BASE_URL: "", CS_PUBLIC_BASE_URL: "" } : process.env);
     return link ? done({ link }) : failure({ error: "This meeting is not a Cluvex room.", code: "invalid", status: 400 });
   }
   const r =
@@ -44,6 +46,8 @@ export const POST = ownerRoute(async (request: NextRequest, { params }: Ctx) => 
     : action === "demo-pause" ? pauseDemo(id, true)
     : action === "demo-resume" ? pauseDemo(id, false)
     : action === "demo-stop" ? await stopDemo(id)
+    : action === "attach" ? attachShow(id, j.body)
+    : action === "demo-browser" ? setDemoBrowser(id, j.body.browser)
     : action === "extend" ? extendMeeting(id, Number(j.body.minutes))
     : null;
   if (!r) return failure({ error: "Unknown action.", code: "invalid", status: 400 });

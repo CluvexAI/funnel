@@ -1,6 +1,8 @@
 // AI Meeting: the meeting-bot service behind the app. Meeting BaaS is used when MEETING_BAAS_API_KEY is set, otherwise Recall.
 // Both offer the same few actions, so the rest of the app doesn't care which one is in use.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import * as baas from "./meetingbaas";
 import * as recall from "./recall";
 import * as room from "./room";
@@ -9,7 +11,35 @@ import type { BotStatus, Fetch, RecallEnv } from "./recall";
 export type { BotStatus, Fetch, RecallEnv };
 export type Provider = "meetingbaas" | "recall";
 /** MEETING_WEBHOOK_BASE_URL (for example a tunnel address) is used for meetings only; the other addresses stay for the rest of the app. */
-export const webhookBase = (env: RecallEnv): string => (env.MEETING_WEBHOOK_BASE_URL || env.APP_BASE_URL || env.PUBLIC_BASE_URL || env.CS_PUBLIC_BASE_URL || "").trim().replace(/\/+$/, "");
+/**
+ * The address of the tunnel `npm run tunnel` has running right now, if there is one. A quick tunnel gets a new address every time it starts, so the address in
+ * .env.local goes stale; the script writes the live one to a file, and it counts only while the script is still running (so a leftover file is ignored).
+ */
+export function liveTunnel(): string {
+  try {
+    const j = JSON.parse(readFileSync(process.env.TUNNEL_FILE_PATH || join(process.cwd(), ".data", "tunnel.json"), "utf8")) as { url?: unknown; pid?: unknown };
+    if (typeof j.url !== "string" || !/^https:\/\/[a-z0-9.-]+$/i.test(j.url) || typeof j.pid !== "number") return "";
+    process.kill(j.pid, 0); // throws when that process is gone
+    return j.url.replace(/\/+$/, "");
+  } catch { return ""; }
+}
+export const webhookBase = (env: RecallEnv): string => ((env === process.env ? liveTunnel() : "") || env.MEETING_WEBHOOK_BASE_URL || env.APP_BASE_URL || env.PUBLIC_BASE_URL || env.CS_PUBLIC_BASE_URL || "").trim().replace(/\/+$/, "");
+/**
+ * Google Meet, Zoom and Teams show a page from this app through Recall's bot, and the bot opens it from the public internet. If that address does not answer,
+ * the bot shows an empty placeholder tile and nothing says why. Check first; returns the reason in plain words, or null when it answers.
+ */
+export async function addressProblem(url: string, f: Fetch): Promise<string | null> {
+  let host = "";
+  try { host = new URL(url).host; } catch { return "The public address of this app is not a valid web address."; }
+  try {
+    const r = await f(url, { method: "GET", signal: AbortSignal.timeout(20_000) }); // a quick tunnel can take 10 seconds to answer the first time
+    if (r.ok) return null;
+    return `The public address ${host} answered with an error (${r.status}).`;
+  } catch {
+    return `The public address ${host} cannot be reached.`;
+  }
+}
+export const ADDRESS_FIX = "Google Meet and Zoom load the shared screen from it. Start a new tunnel with `npm run tunnel` (it is picked up by itself), or put the app's current public https address in MEETING_WEBHOOK_BASE_URL.";
 const publicHttps = (env: RecallEnv): boolean => webhookBase(env).startsWith("https://");
 /**
  * MEETING_BOT_PROVIDER=recall|meetingbaas forces one. Otherwise: when both keys are set and the app has a public https address,
@@ -34,7 +64,7 @@ export const botConfigured = (env: RecallEnv = process.env): boolean => baas.baa
 /** Live answers in the meeting chat need a live transcript feed. Only Recall's per-bot feed is wired in. */
 export const supportsLiveFeed = (env: RecallEnv = process.env): boolean => providerOf(env) === "recall";
 
-export function joinMeeting(args: { url: string; name: string; intro: string; bigBot?: boolean; webhookUrl?: string; cameraJpeg?: Buffer; language?: string }, env: RecallEnv = process.env, f: Fetch = fetch): Promise<string> {
+export function joinMeeting(args: { url: string; name: string; intro: string; bigBot?: boolean; webhookUrl?: string; cameraJpeg?: Buffer; faceUrl?: string; language?: string }, env: RecallEnv = process.env, f: Fetch = fetch): Promise<string> {
   return providerOf(env) === "meetingbaas" ? baas.joinMeeting(args, env, f) : recall.joinMeeting(args, env, f);
 }
 /** Sharing a webpage as the bot's screen is wired in for Recall only (its Output Media). */

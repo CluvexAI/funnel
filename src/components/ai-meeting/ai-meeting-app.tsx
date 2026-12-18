@@ -11,7 +11,7 @@ import { DecksTab, SlideControls, useDecks } from "@/components/ai-meeting/decks
 import { DemoControls, DemosTab, useDemos } from "@/components/ai-meeting/demos-tab";
 import type { BlockedKind } from "@/lib/ai-meeting/browser";
 import {
-  DEFAULT_NEVER_COMMIT, DEFAULT_TONE, DURATIONS, LANGUAGES, MAX_KNOWLEDGE_CHARS, endsAtOf, consentLapsed, MEETING_MODES, PERSONA_KINDS, botName, introLine, needsHuman, platformOf,
+  ANSWER_WAIT_MS, DEFAULT_NEVER_COMMIT, DEFAULT_TONE, DURATIONS, LANGUAGES, MAX_KNOWLEDGE_CHARS, MAX_INTRO_CHARS, MAX_CONTENT_CHARS, endsAtOf, consentLapsed, MEETING_MODES, PERSONA_KINDS, botName, introLine, needsHuman, platformOf,
   type Meeting, type MeetingMode, type Persona,
 } from "@/lib/ai-meeting/types";
 
@@ -103,7 +103,7 @@ export function AiMeetingApp() {
   const sumM = finished.find((x) => x.id === sumId) ?? finished[0];
 
   const title = inWizard ? "New persona" : tab === "live" ? `Live: ${live ? live.title : "[meeting name]"}` : tab === "schedule" ? "Schedule a meeting" : tab === "test" ? "Test room" : tab === "summaries" ? `Summary: ${sumM ? sumM.title : "[meeting name]"}` : "AI Meeting";
-  const sub = inWizard ? (wizard.step >= 3 && wizard.step <= 5 ? "Steps 3-5 of 6: voice, face and consent. A persona activates once its consent is in place; voice and face need the realtime service." : `Step ${wizard.step === 6 ? 6 : wizard.step} of 6: ${["type, identity and style", "what it knows", "", "", "", "check and save"][wizard.step - 1]}.`)
+  const sub = inWizard ? (wizard.step >= 3 && wizard.step <= 5 ? `Step ${wizard.step} of 6: ${["voice", "face", "consent"][wizard.step - 3]}. A persona activates once its consent is in place.` : `Step ${wizard.step === 6 ? 6 : wizard.step} of 6: ${["type, identity and style", "what it knows", "", "", "", "check and save"][wizard.step - 1]}.`)
     : tab === "live" && live ? `${live.startedAt ? `${clock(Date.now() - live.startedAt)} · ` : ""}${persona ? `${persona.name}${persona.role ? `, ${persona.role}` : ""} · ` : ""}${PLATFORM[live.platform]}`
     : tab === "schedule" ? "Send a persona to a Meet, Zoom, Teams or Webex call."
     : tab === "test" ? "Talk to the persona in the browser before it joins a real meeting."
@@ -144,7 +144,7 @@ export function AiMeetingApp() {
       {tab === "schedule" && <ScheduleTab personas={personas} meetings={meetings} upsert={upsert} open={open} say={setNote} connected={connected === true} credits={credits} preset={personaFor} />}
       {tab === "live" && (live ? <LiveTab key={live.id} meeting={live} persona={persona} active={active} upsert={upsert} say={setNote} credits={credits} /> : <><div role="status" style={{ ...card, fontSize: "0.84rem" }}><b>No meeting is live.</b> <span style={muted}>Schedule a meeting, then press Join now. This is how it looks once the AI is in the call.</span></div><LiveTab key="idle" meeting={NO_MEETING} active={false} upsert={upsert} say={setNote} credits={credits} /></>)}
       {tab === "summaries" && <SummariesTab m={sumM} list={finished} setSel={setSumId} personas={personas} open={open} />}
-      {tab === "test" && <TestRoom personas={personas} id={personaFor} setId={setPersonaFor} />}
+      {tab === "test" && <TestRoom personas={personas} id={personaFor} setId={setPersonaFor} upsert={upsert} />}
     </div>
   );
 }
@@ -246,7 +246,7 @@ function Wizard({ voiceCloning, start, step, setStep, close, reload, say, test }
   const [persona, setPersona] = useState<Persona | null>(start);
   const [f, setF] = useState(() => ({
     kind: start?.kind ?? "self", name: start?.name ?? "", role: start?.role ?? "", language: start?.language ?? "English", defaultMode: (start?.defaultMode ?? "attend") as MeetingMode,
-    style: start?.style ?? "", topics: start?.topics ?? "", knowledge: start?.knowledge ?? "",
+    style: start?.style ?? "", topics: start?.topics ?? "", knowledge: start?.knowledge ?? "", introText: start?.introText ?? "", content: start?.content ?? "",
     tone: start?.tone ?? { ...DEFAULT_TONE }, never: start?.neverCommit ?? [...DEFAULT_NEVER_COMMIT],
     months: start?.consentMonths ?? 12, faceTips: [false, false, false] as boolean[], scope: { voice: true, face: true, topics: true, platforms: true },
     confirmed: false, subjectName: start?.consentRequest?.subjectName ?? start?.consent?.subjectName ?? "", subjectEmail: start?.consentRequest?.subjectEmail ?? start?.consent?.subjectEmail ?? "",
@@ -255,7 +255,7 @@ function Wizard({ voiceCloning, start, step, setStep, close, reload, say, test }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
-  const sample = { name: f.name || "Name", role: f.role, language: f.language };
+  const sample = { name: f.name || "Name", role: f.role, language: f.language, introText: f.introText };
   const subject = f.kind === "authorized" ? f.subjectName : f.name;
   const hadConsent = Boolean(start?.consent && !start.consent.revokedAt && !consentLapsed(start));
   const consentOk = f.kind !== "authorized" || f.confirmed || hadConsent;
@@ -264,7 +264,7 @@ function Wizard({ voiceCloning, start, step, setStep, close, reload, say, test }
   const save = async (draft: boolean, then: "stay" | "close" | "test" | "next"): Promise<string | null> => {
     setBusy(true); setErr("");
     const body = {
-      name: f.name, kind: f.kind, role: f.role, style: f.style, knowledge: f.knowledge, language: f.language, defaultMode: f.defaultMode, topics: f.topics, neverCommit: f.never, tone: f.tone, draft,
+      name: f.name, kind: f.kind, role: f.role, style: f.style, knowledge: f.knowledge, introText: f.introText, content: f.content, language: f.language, defaultMode: f.defaultMode, topics: f.topics, neverCommit: f.never, tone: f.tone, draft,
       consentMonths: f.months,
       consent: f.kind === "authorized" ? { subjectName: f.subjectName, subjectEmail: f.subjectEmail, scope: scopeText, confirmed: f.confirmed } : undefined,
     };
@@ -280,6 +280,40 @@ function Wizard({ voiceCloning, start, step, setStep, close, reload, say, test }
     if (then === "next") setStep(6);
     if (then === "test") { close(); test(saved.id); }
     return saved.id;
+  };
+
+  // Saves one text (the introduction or the detailed content) right where it is edited, without leaving the step or changing the persona's status.
+  const introSaved = (persona?.introText ?? "") === f.introText.trim();
+  const contentSaved = (persona?.content ?? "") === f.content.trim();
+  const saveText = async (fields: { introText?: string; content?: string }, label: string) => {
+    setErr("");
+    if (!id) {
+      if (!f.name.trim()) { setErr(`Give the persona a name first (step 1), then save the ${label}.`); return; }
+      if (await save(true, "stay")) say(`${label[0].toUpperCase()}${label.slice(1)} saved.`);
+      return;
+    }
+    setBusy(true);
+    const r = await api(`personas/${id}`, "PATCH", { ...fields, draft: persona?.status === "draft" });
+    setBusy(false);
+    if (!r.ok) { setErr(r.error ?? `Could not save the ${label}.`); return; }
+    setPersona(r.persona as Persona);
+    await reload();
+    say(`${label[0].toUpperCase()}${label.slice(1)} saved.`);
+  };
+  const saveIntro = () => saveText({ introText: f.introText }, "introduction");
+  const saveContent = () => saveText({ content: f.content }, "meeting content");
+  const [topic, setTopic] = useState("");
+  const [gen, setGen] = useState(false);
+  const generate = async () => {
+    setErr("");
+    if (!topic.trim()) { setErr("Say in a few words what the meeting is about, then generate."); return; }
+    if (f.content.trim() && !(await confirmDialog("The text in the box will be replaced by a new draft. Your saved version stays until you press Save.", { title: "Replace the content?", confirmLabel: "Replace" }))) return;
+    setGen(true);
+    const r = await api("content", "POST", { topic, name: f.name, role: f.role, language: f.language, style: f.style, knowledge: f.knowledge, topics: f.topics, mode: f.defaultMode });
+    setGen(false);
+    if (!r.ok) { setErr(r.error ?? "Could not generate the content."); return; }
+    set({ content: String(r.content ?? "") });
+    say("Draft written. Read it, change what you like, then press Save content.");
   };
 
   // The recordings belong to a saved persona: a draft is saved the first time one is added, so the file has somewhere to live.
@@ -356,23 +390,23 @@ function Wizard({ voiceCloning, start, step, setStep, close, reload, say, test }
       ) : null}
 
       {step >= 3 && step <= 5 ? (<>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", gap: 16, alignItems: "start" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 680px)", gap: 16, alignItems: "start" }}>
           {/* Voice */}
-          <div style={{ ...card, display: "flex", flexDirection: "column", gap: 12, padding: 18 }}>
+          {step === 3 ? <div style={{ ...card, display: "flex", flexDirection: "column", gap: 12, padding: 18 }}>
             <div style={{ fontSize: "0.95rem", fontWeight: 700 }}>Voice</div>
             <div style={muted}>Record or upload 1-3 minutes of clean speech. Longer samples give a better clone.</div>
             <VoiceCard persona={persona} ensureId={ensureId} onChange={(p) => { setPersona(p); void reload(); }} ui={mediaUi} voiceCloning={voiceCloning} subject={subject} language={f.language} />
-          </div>
+          </div> : null}
 
           {/* Face and look */}
-          <div style={{ ...card, display: "flex", flexDirection: "column", gap: 12, padding: 18 }}>
+          {step === 4 ? <div style={{ ...card, display: "flex", flexDirection: "column", gap: 12, padding: 18 }}>
             <div style={{ fontSize: "0.95rem", fontWeight: 700 }}>Face and look</div>
             <div style={muted}>Upload one uncut 2-minute video, face to camera, good light.</div>
             <FaceCard persona={persona} ensureId={ensureId} onChange={(p) => { setPersona(p); void reload(); }} ui={mediaUi} tips={f.faceTips} onTips={(t) => set({ faceTips: t })} />
-          </div>
+          </div> : null}
 
           {/* Consent */}
-          <div style={{ ...card, display: "flex", flexDirection: "column", gap: 12, padding: 18 }}>
+          {step === 5 ? <div style={{ ...card, display: "flex", flexDirection: "column", gap: 12, padding: 18 }}>
             <div style={{ fontSize: "0.95rem", fontWeight: 700 }}>Consent</div>
             <div style={{ border: "1.5px solid var(--border-strong, #8E8E88)", borderRadius: 8, padding: "10px 12px", fontSize: "0.82rem", lineHeight: 1.4, background: "var(--bg-hover, rgba(127,127,127,.08))" }}>“I, {subject || "[full name]"}, authorize this workspace to create and use an AI version of my {[f.scope.voice && "voice", f.scope.face && "face"].filter(Boolean).join(" and ") || "name and way of speaking"} for the purposes below.”</div>
             <div style={{ display: "flex", flexDirection: "column" }}>
@@ -394,19 +428,43 @@ function Wizard({ voiceCloning, start, step, setStep, close, reload, say, test }
                 : consentOk ? <Chip tone="good">Consent recorded</Chip> : <Chip tone="warn">Consent pending</Chip>}
               <Chip title="A liveness check needs the realtime service, which is not connected in this version">Liveness check: not available</Chip>
             </Row>
-          </div>
+          </div> : null}
         </div>
 
-        <div style={{ ...card, display: "flex", gap: 20, alignItems: "center", flexWrap: "wrap", padding: "14px 18px" }}>
-          <div style={{ flex: 1, minWidth: 220 }}>
-            <div style={{ fontSize: "0.95rem", fontWeight: 700 }}>Disclosure preview</div>
-            <div style={muted}>Fixed for every meeting. It cannot be turned off.</div>
+        {step === 5 ? <div style={{ ...card, display: "flex", flexDirection: "column", gap: 12, padding: "14px 18px" }}>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "baseline" }}>
+            <div style={{ fontSize: "0.95rem", fontWeight: 700 }}>Introduction in the meeting chat</div>
+            <div style={{ ...muted, flex: 1, minWidth: 200 }}>Edit what it says when it joins. It always says it is an AI and that the meeting is recorded: if your text leaves that out, a short line is added.</div>
+          </div>
+          <textarea className="input" aria-label="Introduction text" rows={4} maxLength={MAX_INTRO_CHARS} value={f.introText} placeholder="Leave empty to use the standard introduction below." onChange={(e) => set({ introText: e.target.value })} style={full} />
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <button type="button" className="btn-primary" disabled={busy || introSaved} style={{ opacity: introSaved ? 0.5 : 1 }} onClick={() => void saveIntro()}>{busy ? "Saving…" : "Save introduction"}</button>
+            <button type="button" className="btn-secondary" onClick={() => set({ introText: introLine({ name: f.name || "Name", role: f.role, language: f.language }, true).slice(0, MAX_INTRO_CHARS) })}>Start from the standard text</button>
+            <button type="button" className="btn-secondary" disabled={!f.introText} onClick={() => set({ introText: "" })}>Use the standard text</button>
+            <span style={{ ...muted, marginLeft: "auto" }}>{introSaved ? <b style={{ color: "#34D399" }}>Saved</b> : <b style={{ color: "#FBBF24" }}>Not saved yet</b>} · {f.introText.length} of {MAX_INTRO_CHARS}</span>
           </div>
           <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
             <div style={{ ...dash, width: 150, height: 56 }}>Tile: {botName(sample)}</div>
-            <div style={{ width: 380, maxWidth: "100%", fontSize: "0.8rem", lineHeight: 1.4, border: "1px solid var(--border)", borderRadius: 8, padding: "10px 12px", whiteSpace: "pre-line" }}>Introduction in the meeting chat: “{introLine(sample, true)}”</div>
+            <div style={{ flex: 1, minWidth: 240, fontSize: "0.8rem", lineHeight: 1.4, border: "1px solid var(--border)", borderRadius: 8, padding: "10px 12px", whiteSpace: "pre-line" }}><b>What people will see:</b> “{introLine(sample, true)}”</div>
           </div>
-        </div>
+        </div> : null}
+
+        {step === 5 ? <div style={{ ...card, display: "flex", flexDirection: "column", gap: 12, padding: "14px 18px" }}>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "baseline" }}>
+            <div style={{ fontSize: "0.95rem", fontWeight: 700 }}>Detailed content of the meeting</div>
+            <div style={{ ...muted, flex: 1, minWidth: 200 }}>What it covers, in order, apart from the introduction. It goes through the points one at a time, in its own words, and answers questions in between.</div>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <input className="input" aria-label="What the meeting is about" value={topic} maxLength={500} placeholder="What is the meeting about? e.g. how to start a digital business in 30 days" onChange={(e) => setTopic(e.target.value)} style={{ flex: 1, minWidth: 240 }} />
+            <button type="button" className="btn-primary" disabled={gen || busy} onClick={() => void generate()}>{gen ? "Writing…" : "Generate detailed content"}</button>
+          </div>
+          <textarea className="input" aria-label="Detailed content of the meeting" rows={12} maxLength={MAX_CONTENT_CHARS} value={f.content} placeholder="Write it yourself, or press Generate to get a first draft you can edit. The draft only uses the facts you gave in step 2 and marks the gaps as [add detail: …]." onChange={(e) => set({ content: e.target.value })} style={full} />
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <button type="button" className="btn-primary" disabled={busy || gen || contentSaved} style={{ opacity: contentSaved ? 0.5 : 1 }} onClick={() => void saveContent()}>{busy ? "Saving…" : "Save content"}</button>
+            <button type="button" className="btn-secondary" disabled={!f.content} onClick={() => set({ content: "" })}>Clear</button>
+            <span style={{ ...muted, marginLeft: "auto" }}>{contentSaved ? <b style={{ color: "#34D399" }}>Saved</b> : <b style={{ color: "#FBBF24" }}>Not saved yet</b>} · {f.content.length} of {MAX_CONTENT_CHARS}</span>
+          </div>
+        </div> : null}
       </>) : null}
 
       {step === 6 ? (
@@ -429,10 +487,11 @@ function Wizard({ voiceCloning, start, step, setStep, close, reload, say, test }
       {err ? <div role="alert" style={{ color: RED, fontSize: "0.82rem" }}>{err}</div> : null}
       {step >= 3 && step <= 5 ? (
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <button type="button" className="btn-secondary" onClick={() => setStep(2)}>Back</button>
+          <button type="button" className="btn-secondary" onClick={() => setStep(step === 3 ? 2 : step - 1)}>Back</button>
           <div style={{ flex: 1 }} />
           <button type="button" className="btn-secondary" disabled={busy || !f.name.trim()} onClick={() => void save(true, "close")}>Save draft</button>
-          {consentOk
+          {step < 5 ? <button type="button" className="btn-primary" onClick={() => setStep(step + 1)}>Next: {STEPS[step]}</button>
+          : consentOk
             ? <button type="button" className="btn-primary" disabled={busy || !f.name.trim()} onClick={() => void save(false, "next")}>{busy ? "Saving…" : "Activate persona"}</button>
             : <button type="button" className="btn-primary" disabled={busy || !f.name.trim() || !f.subjectName.trim() || !f.subjectEmail.trim()} title="Needs their name and email" onClick={() => void save(false, "next")}>{busy ? "Saving…" : "Save and get consent link"}</button>}
         </div>
@@ -463,7 +522,7 @@ const FieldBox = ({ label, children }: { label: string; children: React.ReactNod
 
 function ScheduleTab({ personas, meetings, upsert, open, say, connected, credits, preset }: { personas: Persona[]; meetings: Meeting[]; upsert: (m: Meeting) => void; open: (id: string) => void; say: (s: string) => void; connected: boolean; credits: Credits; preset: string }) {
   const ready = personas.filter((p) => p.status === "active");
-  const blank = { personaId: "", title: "", url: "", inHouse: false, durationMin: 60, mode: "" as MeetingMode | "", date: "", time: "", purpose: "", agenda: "", mustSay: "", mustNotSay: "", allowed: "", autoReply: true, deckId: "", demoId: "", shareApproved: false };
+  const blank = { personaId: "", title: "", url: "", inHouse: false, durationMin: 60, mode: "" as MeetingMode | "", date: "", time: "", purpose: "", agenda: "", mustSay: "", mustNotSay: "", allowed: "", autoReply: true, face: true, deckId: "", demoId: "", demoBrowser: "" as "" | "openmausbot" | "playwright", shareApproved: true };
   const { decks } = useDecks();
   const { demos } = useDemos();
   const [f, setF] = useState(blank);
@@ -480,7 +539,7 @@ function ScheduleTab({ personas, meetings, upsert, open, say, connected, credits
     if (schedule && !f.date) { setErr("Pick the date and start time, or use Save draft to join later."); return; }
     if (schedule && when !== null && when < Date.now() - 60_000) { setErr("That time has already passed."); return; }
     setBusy(true);
-    const r = await api("meetings", "POST", { personaId: chosen?.id, title: f.title, url: f.url, inHouse: f.inHouse, durationMin: f.durationMin, mode, scheduledFor: when, autoJoin: schedule && when !== null, autoReply: f.autoReply, deckId: mode === "presenter" ? f.deckId : "", demoId: mode === "presenter" && !f.deckId ? f.demoId : "", shareApproved: f.shareApproved, brief: { purpose: f.purpose, agenda: f.agenda, mustSay: f.mustSay, mustNotSay: f.mustNotSay, allowed: f.allowed } });
+    const r = await api("meetings", "POST", { personaId: chosen?.id, title: f.title, url: f.url, inHouse: f.inHouse, durationMin: f.durationMin, mode, scheduledFor: when, autoJoin: schedule && when !== null, autoReply: f.autoReply, face: !f.inHouse && f.face, deckId: mode === "presenter" ? f.deckId : "", demoId: mode === "presenter" && !f.deckId ? f.demoId : "", ...(mode === "presenter" && !f.deckId && f.demoId && f.demoBrowser ? { demoBrowser: f.demoBrowser } : {}), shareApproved: f.shareApproved, brief: { purpose: f.purpose, agenda: f.agenda, mustSay: f.mustSay, mustNotSay: f.mustNotSay, allowed: f.allowed } });
     setBusy(false);
     if (!r.ok) { setErr(r.error ?? "Could not save."); return; }
     upsert(r.meeting as Meeting);
@@ -543,6 +602,10 @@ function ScheduleTab({ personas, meetings, upsert, open, say, connected, credits
           <FieldBox label="Must not say"><input className="input" aria-label="Must not say" value={f.mustNotSay} placeholder="Topics to avoid" onChange={(e) => set({ mustNotSay: e.target.value })} style={ctl} /></FieldBox>
           <FieldBox label="Allowed commitments"><input className="input" aria-label="Allowed commitments" value={f.allowed} placeholder="None / only what is listed" onChange={(e) => set({ allowed: e.target.value })} style={ctl} /></FieldBox>
           <label style={{ display: "flex", gap: "0.5rem", fontSize: "0.8rem", alignItems: "flex-start" }}><input type="checkbox" checked={f.autoReply} onChange={(e) => set({ autoReply: e.target.checked })} style={{ marginTop: 2 }} />Answer questions in the meeting chat from the persona&apos;s knowledge</label>
+          {f.inHouse ? null : (
+            <label style={{ display: "flex", gap: "0.5rem", fontSize: "0.8rem", alignItems: "flex-start" }}><input type="checkbox" aria-label="Animated face on the camera" checked={f.face} onChange={(e) => set({ face: e.target.checked })} style={{ marginTop: 2 }} />
+              <span>Show the persona&apos;s photo as an animated face on the camera, with the jaw moving as it speaks <span style={muted}>(Zoom, Meet and Teams through Recall; needs a face photo; uses Recall&apos;s larger bot, which costs more)</span></span></label>
+          )}
           {mode === "presenter" ? (
             <>
               <label style={lab} htmlFor="mtg-deck">Slides to show on screen (optional)</label>
@@ -557,9 +620,19 @@ function ScheduleTab({ personas, meetings, upsert, open, say, connected, credits
                     <option value="">No live demo</option>
                     {demos.map((d) => <option key={d.id} value={d.id}>{d.title} ({d.steps.length} steps)</option>)}
                   </select>
+                  {f.demoId ? (
+                    <>
+                      <label style={lab} htmlFor="mtg-demo-browser">Browser the demo runs in</label>
+                      <select id="mtg-demo-browser" className="input" style={full} value={f.demoBrowser} onChange={(e) => set({ demoBrowser: e.target.value as typeof f.demoBrowser })}>
+                        <option value="">Automatic (OpenMausBot when it is running)</option>
+                        <option value="openmausbot">OpenMausBot browser</option>
+                        <option value="playwright">Built-in browser</option>
+                      </select>
+                    </>
+                  ) : null}
                 </>
               ) : null}
-              {f.deckId ? <label style={{ display: "flex", gap: "0.5rem", fontSize: "0.8rem", alignItems: "flex-start" }}><input type="checkbox" checked={f.shareApproved} onChange={(e) => set({ shareApproved: e.target.checked })} style={{ marginTop: 3 }} /><span>I approve sharing this deck in advance. Otherwise the AI asks you first, in the Live tab.</span></label> : <div style={muted}>Build decks in the Slides tab. Sharing needs Recall and a public https address.</div>}
+              {f.deckId || f.demoId ? <label style={{ display: "flex", gap: "0.5rem", fontSize: "0.8rem", alignItems: "flex-start" }}><input type="checkbox" checked={f.shareApproved} onChange={(e) => set({ shareApproved: e.target.checked })} style={{ marginTop: 3 }} /><span>{f.deckId ? "I approve sharing this deck in advance, so the AI starts presenting it by itself after the introduction." : "I approve running this live demo in advance, so the AI starts it by itself after the introduction."} Otherwise the AI asks you first, in the Live tab.</span></label> : <div style={muted}>Build decks in the Slides tab. Sharing needs Recall and a public https address.</div>}
             </>
           ) : null}
           {f.autoReply && !credits.liveReplies ? <div style={muted}>{credits.liveReason || "Live answers in the meeting chat are not available."} The AI will still join, introduce itself and make notes.</div> : null}
@@ -575,7 +648,7 @@ function ScheduleTab({ personas, meetings, upsert, open, say, connected, credits
           <div style={{ ...card, display: "flex", flexDirection: "column", gap: 12, padding: 18 }}>
             <div style={{ fontSize: "0.95rem", fontWeight: 700 }}>Needs your approval</div>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {([["Price, discount, date, contract", "Defer to human", "bad"], ["Share screen (slides)", f.deckId && mode === "presenter" ? (f.shareApproved ? "Pre-approved" : "Ask me") : "No deck", f.deckId && mode === "presenter" ? "info" : "neutral"], ["Send email or create task", "Not available yet", "neutral"], ["Answer from knowledge", f.autoReply ? "Auto" : "Off", f.autoReply ? "good" : "neutral"]] as [string, string, Tone][]).map(([a, b, t]) => (
+              {([["Price, discount, date, contract", "Defer to human", "bad"], ["Share screen (slides or demo)", (f.deckId || f.demoId) && mode === "presenter" ? (f.shareApproved ? "Pre-approved" : "Ask me") : "No deck or demo", (f.deckId || f.demoId) && mode === "presenter" ? "info" : "neutral"], ["Send email or create task", "Not available yet", "neutral"], ["Answer from knowledge", f.autoReply ? "Auto" : "Off", f.autoReply ? "good" : "neutral"]] as [string, string, Tone][]).map(([a, b, t]) => (
                 <div key={a} style={{ display: "flex", gap: 8, alignItems: "center" }}><div style={{ fontSize: "0.88rem", lineHeight: 1.4, flex: 1 }}>{a}</div><Chip tone={t}>{b}</Chip></div>
               ))}
             </div>
@@ -625,6 +698,22 @@ function LiveTab({ meeting, persona, active, upsert, say, credits }: { meeting: 
 
   const act = async (body: object) => { const r = await api(`meetings/${meeting.id}`, "POST", body); if (r.ok) upsert(r.meeting as Meeting); else say(r.error ?? "Failed."); return r.ok; };
   const [leaving, setLeaving] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const over = meeting.state === "ended" || meeting.state === "failed";
+  /** A meeting that is over: the AI joins it again (a Cluvex room opens in a new tab for you), and the slides or demo start again from the beginning. */
+  const restart = async () => {
+    if (restarting) return;
+    setRestarting(true);
+    const win = meeting.platform === "cluvex" && typeof window !== "undefined" ? window.open("", "_blank") : null; // opened now, while the click still counts
+    try {
+      if (!(await act({ action: "start" }))) { win?.close(); return; }
+      if (meeting.platform === "cluvex") {
+        const l = await api(`meetings/${meeting.id}`, "POST", { action: "roomlink", local: true });
+        if (l.ok && typeof l.link === "string") { if (win) win.location.href = l.link; say("The room is open again. The AI starts when you arrive."); }
+        else { win?.close(); say("The AI is back in the room. Open the room from the Live tab."); }
+      } else say("The AI is joining the call again. The demo or slides start once it is in.");
+    } finally { setRestarting(false); }
+  };
   const leave = async () => {
     const sched = meeting.state === "scheduled";
     if (!(await confirmDialog(sched ? "Cancel this meeting? The AI will not join." : "Make the AI leave this meeting?"))) return;
@@ -657,10 +746,12 @@ function LiveTab({ meeting, persona, active, upsert, say, credits }: { meeting: 
           {active && endsAtOf(meeting) !== null ? <ExtendTime id={meeting.id} /> : null}
           {meeting.platform === "cluvex" && active ? <RoomInvite id={meeting.id} /> : null}
           {meeting.deafNote && active ? <p role="alert" style={{ color: RED, fontSize: "0.8rem", margin: "0.5rem 0 0" }}>{meeting.deafNote}</p> : null}
+          {meeting.face && !meeting.faceOn && meeting.faceNote && active ? <p style={{ ...muted, margin: "0.5rem 0 0" }}>Animated face is off: {meeting.faceNote}</p> : null}
+          {meeting.faceOn && active ? <p style={{ ...muted, margin: "0.5rem 0 0" }}>Animated face is on the camera; the voice plays through it.</p> : null}
           {meeting.voiceError && active ? <p role="alert" style={{ color: RED, fontSize: "0.8rem", margin: "0.5rem 0 0" }}>{meeting.voiceError}{meeting.sharing ? " The screen is being shared, and the meeting service may not allow the AI's voice at the same time. The chat messages still go out." : ""}</p> : null}
         </div>
         <div style={card}><h3 style={{ ...h3, fontSize: "0.88rem" }}>Attendees ({attendees.length})</h3>{meeting.attendeeSharing ? <div role="status" style={{ ...muted, marginTop: "0.35rem" }}>{meeting.attendeeSharing} is sharing their screen. The AI cannot see it.</div> : null}{attendees.length ? attendees.map((a) => <div key={a} style={{ fontSize: "0.84rem", marginTop: "0.35rem" }}>{a}{meeting.attendance?.find((x) => x.name === a)?.lines === 0 ? <span style={muted}> · listening</span> : null}</div>) : <div style={{ ...muted, marginTop: "0.3rem" }}>Nobody has spoken yet.</div>}</div>
-        {meeting.demoId ? <DemoControls meeting={meeting} act={act} active={active} /> : <SlideControls meeting={meeting} act={act} active={active} />}
+        {meeting.demoId ? <DemoControls meeting={meeting} act={act} active={active} restart={over ? () => void restart() : undefined} /> : meeting.deckId || meeting.mode !== "presenter" ? <SlideControls meeting={meeting} act={act} active={active} /> : <AttachShow meeting={meeting} act={act} />}
         <div style={card}><h3 style={{ ...h3, fontSize: "0.88rem" }}>Rolling summary</h3><div style={{ ...muted, marginTop: "0.4rem" }}>{meeting.transcript.length ? `${meeting.transcript.length} lines so far.` : "None yet."}</div></div>
       </div>
 
@@ -690,7 +781,9 @@ function LiveTab({ meeting, persona, active, upsert, say, credits }: { meeting: 
               : <button type="button" className="btn-secondary" disabled={meeting.state !== "live"} onClick={() => void act({ action: "pause" })}>Pause agent</button>}
             <button type="button" className="btn-secondary" disabled={meeting.state !== "live"} onClick={() => void act({ action: "pause" })}>Take over (mute agent)</button>
             <button type="button" className="btn-secondary" disabled={!active} onClick={() => void act({ action: "autoreply", on: !(meeting.autoReply !== false) })}>{meeting.autoReply === false ? "Turn answers on" : "Turn answers off"}</button>
-            <button type="button" className="btn-secondary" disabled={leaving || !(active || meeting.state === "scheduled")} title={meeting.state === "ended" || meeting.state === "failed" ? "This meeting is already over." : undefined} style={{ color: RED, borderColor: RED }} onClick={() => void leave()}>{leaving ? "Leaving…" : meeting.state === "scheduled" ? "Cancel scheduled join" : meeting.state === "ended" || meeting.state === "failed" ? "Meeting is over" : "Leave meeting"}</button>
+            {over
+              ? <button type="button" className="btn-primary" disabled={restarting} title="The meeting is over. The AI joins it again, and the slides or demo start from the beginning." onClick={() => void restart()}>{restarting ? "Starting…" : "Start the meeting again"}</button>
+              : <button type="button" className="btn-secondary" disabled={leaving || !(active || meeting.state === "scheduled")} style={{ color: RED, borderColor: RED }} onClick={() => void leave()}>{leaving ? "Leaving…" : meeting.state === "scheduled" ? "Cancel scheduled join" : "Leave meeting"}</button>}
           </div>
         </div>
         <div style={card}>
@@ -930,6 +1023,130 @@ function SummariesTab({ m: found, list, setSel, personas, open }: { m: Meeting |
 }
 
 // ── Test room ───────────────────────────────────────────────────────────────
+
+/** A Presenter meeting with nothing to show yet: pick a saved live demo or a slide deck now, instead of having to schedule the meeting again. */
+function AttachShow({ meeting, act }: { meeting: Meeting; act: (b: object) => Promise<boolean> }) {
+  const { demos } = useDemos();
+  const { decks } = useDecks();
+  const [pick, setPick] = useState("");
+  const [approve, setApprove] = useState(false);
+  const [browser, setBrowser] = useState<"" | "openmausbot" | "playwright">("");
+  const [busy, setBusy] = useState(false);
+  const over = meeting.state === "ended" || meeting.state === "failed";
+  const attach = async () => {
+    if (!pick) return;
+    const [kind, id] = [pick.slice(0, 4), pick.slice(5)];
+    setBusy(true);
+    try { await act({ action: "attach", ...(kind === "demo" ? { demoId: id, ...(browser ? { demoBrowser: browser } : {}) } : { deckId: id }), shareApproved: approve }); } finally { setBusy(false); }
+  };
+  return (
+    <div style={card}>
+      <h3 style={{ margin: 0, fontSize: "0.88rem" }}>Show something in this meeting</h3>
+      <div style={{ ...muted, marginTop: 6 }}>{over ? "This meeting is over. Schedule a new one with the demo or slides chosen." : "Nothing is chosen yet. Pick a saved live demo or a slide deck to show on screen."}</div>
+      {over ? null : demos.length + decks.length === 0 ? <div style={{ ...muted, marginTop: 8 }}>You have no saved demos or slides yet. Create one in the Demos or Slides tab.</div> : (
+        <>
+          <select className="input" aria-label="Demo or slides to show" style={{ ...full, marginTop: 8 }} value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">Choose…</option>
+            {demos.length ? <optgroup label="Live demos">{demos.map((d) => <option key={d.id} value={`demo:${d.id}`}>{d.title} ({d.steps.length} steps)</option>)}</optgroup> : null}
+            {decks.length ? <optgroup label="Slides">{decks.map((d) => <option key={d.id} value={`deck:${d.id}`}>{d.title} ({d.slides.length})</option>)}</optgroup> : null}
+          </select>
+          {pick.startsWith("demo:") ? (
+            <select className="input" aria-label="Browser the demo runs in" style={{ ...full, marginTop: 8 }} value={browser} onChange={(e) => setBrowser(e.target.value as typeof browser)}>
+              <option value="">Automatic (OpenMausBot when it is running)</option>
+              <option value="openmausbot">OpenMausBot browser</option>
+              <option value="playwright">Built-in browser</option>
+            </select>
+          ) : null}
+          <label style={{ display: "flex", gap: "0.5rem", fontSize: "0.8rem", alignItems: "flex-start", marginTop: 8 }}><input type="checkbox" checked={approve} onChange={(e) => setApprove(e.target.checked)} style={{ marginTop: 3 }} />I approve sharing the screen in this meeting. Otherwise the AI asks me first.</label>
+          <button type="button" className="btn-primary" style={{ marginTop: 10 }} disabled={!pick || busy} onClick={() => void attach()}>{busy ? "Adding…" : "Add to this meeting"}</button>
+        </>
+      )}
+    </div>
+  );
+}
+
+
+/**
+ * Rehearse how slides or a live demo will look in a real meeting. It starts a short, free test meeting in a Cluvex room with the chosen
+ * slides or demo, and opens the room in a new tab: you sit in it as the only attendee, and the AI greets you, presents and answers, exactly as it would live.
+ */
+function TestPresentation({ p, upsert }: { p: Persona; upsert: (m: Meeting) => void }) {
+  const { demos } = useDemos();
+  const { decks } = useDecks();
+  const [pick, setPick] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [run, setRun] = useState<{ id: string; link: string; title: string } | null>(null);
+  const [browser, setBrowser] = useState<"" | "openmausbot" | "playwright">(""); // "": the choice saved with the demo
+  const [omb, setOmb] = useState<{ configured: boolean; reachable: boolean; message: string } | null>(null);
+  const usable = p.status === "active" && !consentLapsed(p);
+  useEffect(() => {
+    let off = false;
+    void api("status").then((r) => { if (!off && r.openMausBot) { const o = r.openMausBot as { configured: boolean; reachable: boolean; message: string }; setOmb(o); if (o.reachable) setBrowser((b) => b || "openmausbot"); } });
+    return () => { off = true; };
+  }, []);
+  const none = demos.length + decks.length === 0;
+  const label = (() => { const [k, id] = [pick.slice(0, 4), pick.slice(5)]; return k === "demo" ? demos.find((d) => d.id === id)?.title : decks.find((d) => d.id === id)?.title; })();
+  const begin = async () => {
+    if (!pick || busy) return;
+    setErr(""); setBusy(true);
+    const win = typeof window !== "undefined" ? window.open("", "_blank") : null; // opened now, while the click still counts, and sent to the room below
+    try {
+      const [k, id] = [pick.slice(0, 4), pick.slice(5)];
+      const title = `Test: ${label ?? "presentation"}`;
+      const made = await api("meetings", "POST", { personaId: p.id, title, inHouse: true, test: true, mode: "presenter", durationMin: 30, autoReply: true, ...(k === "demo" ? { demoId: id, ...(browser ? { demoBrowser: browser } : {}) } : { deckId: id }), shareApproved: true });
+      if (!made.ok) { setErr(made.error ?? "Could not start the test."); win?.close(); return; }
+      const mid = (made.meeting as Meeting).id;
+      const started = await api(`meetings/${mid}`, "POST", { action: "start" });
+      if (!started.ok) { setErr(started.error ?? "Could not start the test."); win?.close(); return; }
+      upsert(started.meeting as Meeting);
+      const l = await api(`meetings/${mid}`, "POST", { action: "roomlink", local: true });
+      const link = typeof l.link === "string" ? l.link : "";
+      if (!l.ok || !link) { setErr(l.error ?? "The test started but its room link could not be made. Open it from the Live tab."); win?.close(); return; }
+      if (win) win.location.href = link;
+      setRun({ id: mid, link, title });
+    } finally { setBusy(false); }
+  };
+  const end = async () => {
+    if (!run) return;
+    const r = await api(`meetings/${run.id}`, "POST", { action: "stop" });
+    if (r.ok) upsert(r.meeting as Meeting);
+    setRun(null);
+  };
+  return (
+    <div style={card}>
+      <h3 style={h3}>Test a presentation</h3>
+      <div style={{ ...muted, marginTop: 4 }}>Rehearse how slides or a live demo will look in a real meeting. This opens a short test meeting in a Cluvex room (free, closes by itself after 30 minutes). You are the only attendee: {p.name} greets you, presents, shares the screen and answers your questions, just as it would live.</div>
+      {none ? <div style={{ ...muted, marginTop: 10 }}>You have no saved demos or slides yet. Create one in the Demos or Slides tab first.</div> : run ? (
+        <div style={{ marginTop: 12, display: "grid", gap: 8 }}>
+          <div role="status"><b>{run.title}</b> is running. If its tab did not open, <a href={run.link} target="_blank" rel="noreferrer" style={{ color: "var(--accent)" }}>open the room</a>.</div>
+          <div style={muted}>Watch it in the room tab. You can also follow or stop it from the Live tab.</div>
+          <div><button type="button" className="btn-secondary" onClick={() => void end()}>End the test</button></div>
+        </div>
+      ) : (
+        <div style={{ marginTop: 12, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          <select className="input" aria-label="Demo or slides to test" style={{ minWidth: 260, flex: "1 1 260px" }} value={pick} onChange={(e) => setPick(e.target.value)} disabled={busy}>
+            <option value="">Choose a demo or slides…</option>
+            {demos.length ? <optgroup label="Live demos">{demos.map((d) => <option key={d.id} value={`demo:${d.id}`}>{d.title} ({d.steps.length} steps)</option>)}</optgroup> : null}
+            {decks.length ? <optgroup label="Slides">{decks.map((d) => <option key={d.id} value={`deck:${d.id}`}>{d.title} ({d.slides.length})</option>)}</optgroup> : null}
+          </select>
+          {pick.startsWith("demo:") ? (
+            <select className="input" aria-label="Browser the demo runs in" style={{ minWidth: 200 }} value={browser} onChange={(e) => setBrowser(e.target.value as typeof browser)} disabled={busy}>
+              <option value="">Automatic (OpenMausBot when it is running)</option>
+              <option value="openmausbot">OpenMausBot browser{omb ? (omb.reachable ? "" : " (not running)") : ""}</option>
+              <option value="playwright">Built-in browser</option>
+            </select>
+          ) : null}
+          <button type="button" className="btn-primary" disabled={!pick || busy || !usable} onClick={() => void begin()}>{busy ? "Starting…" : "Start test presentation"}</button>
+        </div>
+      )}
+      {pick.startsWith("demo:") && browser === "openmausbot" && omb && !omb.reachable ? <div role="status" style={{ color: "var(--amber-400, #fbbf24)", fontSize: "0.8rem", marginTop: 8 }}>{omb.message || "The OpenMausBot demo browser is not running."} Start it, or pick the built-in browser.</div> : null}
+      {!usable ? <div role="alert" style={{ color: "var(--red-400, #f87171)", fontSize: "0.8rem", marginTop: 8 }}>This persona is not active, so it cannot present yet.</div> : null}
+      {err ? <div role="alert" style={{ color: "var(--red-400, #f87171)", fontSize: "0.82rem", marginTop: 8 }}>{err}</div> : null}
+    </div>
+  );
+}
+
 // Follows TestRoom.dc.html: avatar + state + controls + latency on the left; conversation, expression cues and knowledge used on the right.
 
 const STOP = new Set(["the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with", "is", "are", "was", "be", "do", "you", "your", "can", "what", "how", "i", "it", "this", "that", "me", "my", "we", "our", "please", "tell", "about"]);
@@ -960,13 +1177,19 @@ const speechCtor = (): (new () => SR) | null => {
 const SPEECH_LANG: Record<string, string> = { English: "en-IN", Hinglish: "en-IN", Hindi: "hi-IN", Bengali: "bn-IN", Marathi: "mr-IN", Gujarati: "gu-IN", Tamil: "ta-IN", Telugu: "te-IN", Kannada: "kn-IN", Malayalam: "ml-IN", Punjabi: "pa-IN", Odia: "or-IN", Urdu: "ur-IN" };
 type Phase = "idle" | "listening" | "thinking" | "speaking";
 
-function TestRoom({ personas, id, setId }: { personas: Persona[]; id: string; setId: (id: string) => void }) {
+function TestRoom({ personas, id, setId, upsert }: { personas: Persona[]; id: string; setId: (id: string) => void; upsert: (m: Meeting) => void }) {
   const ready = personas.filter((x) => x.status === "active");
   const p = ready.find((x) => x.id === id) ?? ready[0] ?? personas[0];
   if (!p) return <div style={card}><b>Create a persona first.</b><div style={muted}>Open the Personas tab and add one. Then talk to it here before it joins a real meeting.</div></div>;
-  return <TestSession key={p.id} p={p} personas={personas} setId={setId} />;
+  return (
+    <div style={{ display: "grid", gap: 14 }}>
+      <TestSession key={p.id} p={p} personas={personas} setId={setId} />
+      <TestPresentation key={`pres-${p.id}`} p={p} upsert={upsert} />
+    </div>
+  );
 }
 
+const MAX_PRESENT = 10; // points it goes on with by itself in a test before it waits for a person
 /** One live test conversation with one persona: speak or type, and it answers out loud (its cloned voice when it has one, else the browser's voice). */
 function TestSession({ p, personas, setId }: { p: Persona; personas: Persona[]; setId: (id: string) => void }) {
   const [text, setText] = useState("");
@@ -1000,13 +1223,19 @@ function TestSession({ p, personas, setId }: { p: Persona; personas: Persona[]; 
   const meterStop = useRef<(() => void) | null>(null);
   const utter = useRef<SpeechSynthesisUtterance | null>(null);
   const quiet = useRef(0);
+  const chatRef = useRef<Turn[]>([]);
+  const textRef = useRef("");
+  const presentTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const presentCount = useRef(0);
+  const heardRef = useRef("");
+  chatRef.current = chat; textRef.current = text; heardRef.current = heard;
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [chat.length]);
   // Warm the routes the first answer needs, so the first question does not wait for them to start up (a GET is refused with 405, but it loads the route).
   useEffect(() => { for (const u of ["/api/ai-meeting/test/stream", `/api/ai-meeting/personas/${p.id}/speak`]) void fetch(u, { cache: "no-store" }).catch(() => undefined); }, [p.id]);
   useEffect(() => { const v = vid.current; if (!v) return; if (phase === "speaking" && playVideo) void v.play().catch(() => setBlocked("video")); else v.pause(); }, [phase, playVideo]);
   useEffect(() => { const v = clipEl.current; if (clip && v) void v.play().catch(() => setBlocked("audio")); }, [clip]);
   useEffect(() => () => {
-    gen.current++; micRef.current = false; rec.current?.abort(); audio.current?.pause(); meterStop.current?.(); micStream.current?.getTracks().forEach((t) => t.stop());
+    gen.current++; micRef.current = false; if (presentTimer.current) clearTimeout(presentTimer.current); rec.current?.abort(); audio.current?.pause(); meterStop.current?.(); micStream.current?.getTracks().forEach((t) => t.stop());
     if (typeof window !== "undefined") window.speechSynthesis?.cancel();
   }, []);
   const wantsEleven = p.voiceChoice?.mode === "library" || (p.voiceChoice?.mode !== "browser" && Boolean(p.voiceId));
@@ -1245,9 +1474,9 @@ function TestSession({ p, personas, setId }: { p: Persona; personas: Persona[]; 
     synth.resume(); synth.speak(u);
   });
   /** Streams the answer and speaks it sentence by sentence. Returns false (nothing shown) when the stream could not start, so the caller can use the one-shot path. */
-  const askStreaming = async (line: string, my: number, t0: number): Promise<boolean> => {
+  const askStreaming = async (line: string, my: number, t0: number, next = false): Promise<boolean> => {
     let res: Response;
-    try { res = await fetch("/api/ai-meeting/test/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ personaId: p.id, text: line }) }); }
+    try { res = await fetch("/api/ai-meeting/test/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ personaId: p.id, text: line, next, history: chatRef.current.filter((c) => c.who === "you" || c.who === "ai").slice(-12).map((c) => ({ who: c.who, text: c.text })) }) }); }
     catch { return false; }
     if (!res.ok || !res.body || !(res.headers.get("content-type") ?? "").includes("ndjson")) return false;
     const reader = res.body.getReader();
@@ -1297,11 +1526,33 @@ function TestSession({ p, personas, setId }: { p: Persona; personas: Persona[]; 
     speakingRef.current = false; audio.current = null;
     setPhase(resting());
     if (micRef.current && !mutedRef.current) setTimeout(listen, 150);
+    armPresent(ANSWER_WAIT_MS); // 30 seconds for someone to answer or ask, then it goes on with the next point
     return true;
+  };
+  /** A presenter goes on by itself, as in a real meeting: the next point of its detailed content (or facts), then a question. Stops after a few points with nobody answering. */
+  const presentNext = async () => {
+    presentTimer.current = null;
+    if (busyRef.current || speakingRef.current) { armPresent(4000); return; }
+    if (textRef.current.trim() || heardRef.current.trim()) { armPresent(4000); return; } // someone is typing or talking: wait
+    if (!usable || presentCount.current >= MAX_PRESENT) return;
+    const my = gen.current;
+    presentCount.current += 1;
+    busyRef.current = true; setBusy(true); setPhase("thinking"); setTtsMs(null);
+    rec.current?.abort(); rec.current = null;
+    const ok = await askStreaming("", my, performance.now(), true);
+    if (!ok && my === gen.current) { busyRef.current = false; setBusy(false); setPhase(resting()); }
+  };
+  const armPresent = (ms: number) => {
+    if (presentTimer.current) clearTimeout(presentTimer.current);
+    presentTimer.current = null;
+    if (!usable || (p.defaultMode ?? "presenter") !== "presenter" || presentCount.current >= MAX_PRESENT) return;
+    presentTimer.current = setTimeout(() => void presentNext(), ms);
   };
   const ask = async (raw: string) => {
     const line = raw.trim().slice(0, 500);
     if (!line || busyRef.current || !usable) return;
+    if (presentTimer.current) { clearTimeout(presentTimer.current); presentTimer.current = null; }
+    presentCount.current = 0;
     const my = gen.current;
     setText(""); busyRef.current = true; setBusy(true); setPhase("thinking"); setTtsMs(null);
     stopSpeech(); rec.current?.abort(); rec.current = null;
@@ -1333,6 +1584,7 @@ function TestSession({ p, personas, setId }: { p: Persona; personas: Persona[]; 
     if (my !== gen.current) return;
     speakingRef.current = false; audio.current = null; setPhase(resting());
     if (micRef.current && !mutedRef.current) setTimeout(listen, 150);
+    armPresent(2000); // after the introduction it starts presenting, it does not wait to be asked
   };
   const beginListening = () => {
     micRef.current = true; mutedRef.current = false; quiet.current = 0; setMicMuted(false); setMicOn(true); setVoiceNote(""); setBlocked(null);

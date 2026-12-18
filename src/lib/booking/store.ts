@@ -1,5 +1,7 @@
 // Calendar Booking — file-backed persistence (.data/booking-store.json, override with BOOKING_STORE_PATH).
 
+import { emitAgentEvent } from "@/lib/agents/proactivity/events";
+import { currentWorkspace } from "@/lib/workspace-context";
 import { ambientDoc, collectElsewhere } from "@/lib/workspace-context";
 import { emailConfigured, MAX_EMAIL_ATTEMPTS, sendEmail, type EmailSender } from "@/lib/mail/send";
 import {
@@ -225,7 +227,7 @@ export const busyTimes = (): Busy[] => busyOf(load());
 export type CreateResult = { ok: true; booking: Booking; calendar: BookingCalendar } | { ok: false; error: string; status: number };
 
 export function createBooking(slug: string, req: BookingRequest, now = Date.now()): CreateResult {
-  return mutate((db): CreateResult => {
+  const made = mutate((db): CreateResult => {
     const cal = db.calendars.find((c) => c.slug === slug);
     if (!cal || !cal.active) return { ok: false, error: "This booking page isn't available.", status: 404 };
     // The requested start must be one of the genuinely open slots — checked together with the write, so two people can't take the same time.
@@ -240,6 +242,8 @@ export function createBooking(slug: string, req: BookingRequest, now = Date.now(
     queueEmails(db, pending ? "created_pending" : "created", b);
     return { ok: true, booking: { ...b }, calendar: { ...cal } };
   });
+  if (made.ok) emitAgentEvent("booking.created", { calendar: made.calendar.title, startAt: made.booking.startAt, status: made.booking.status }, currentWorkspace(), now);
+  return made;
 }
 
 export const getBooking = (id: string): Booking | null => load().bookings.find((b) => b.id === id) ?? null;

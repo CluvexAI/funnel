@@ -54,7 +54,11 @@ export const addVariants = (id: string, add: ThumbnailVariant[], now = Date.now(
 
 /** Edits one variant's design. Needs the caller's revision. */
 export const saveVariantSpec = (id: string, vid: string, spec: ThumbnailSpec, score: VariantScore, baseRev: number, now = Date.now()) =>
-  mutate(id, baseRev, (p) => { const v = p.variants.find((x) => x.id === vid); if (!v) return false; v.spec = spec; v.score = score; delete v.exportUrl; }, now);
+  mutate(id, baseRev, (p) => { const v = p.variants.find((x) => x.id === vid); if (!v) return false; v.spec = spec; v.score = score; delete v.quality; delete v.exportUrl; }, now);
+
+/** Saves a fresh quality check of one variant (its design may also have been improved by the engine). */
+export const setQuality = (id: string, vid: string, next: ThumbnailVariant, now = Date.now()) =>
+  mutate(id, null, (p) => { const v = p.variants.find((x) => x.id === vid); if (!v || !next.quality) return false; v.spec = next.spec; v.quality = next.quality; v.score = next.score; delete v.exportUrl; }, now);
 
 export const setFavourite = (id: string, vid: string, value: boolean, now = Date.now()) =>
   mutate(id, null, (p) => { const v = p.variants.find((x) => x.id === vid); if (!v) return false; v.favourite = value; }, now);

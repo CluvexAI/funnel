@@ -4,6 +4,8 @@
 //
 // Server only.
 
+import { scrubDeep, scrubSensitive } from "./guard";
+import { runAttentionTool } from "./notify/agent-tools";
 import { makeCipher } from "@/lib/security/secrets";
 import { agentApiKey } from "./keys";
 import { callClaude } from "./model";
@@ -11,12 +13,19 @@ import { assertPublicUrl, isPrivateAddress, type ToolDeps } from "./net-guard";
 import { findPlugin } from "./plugins";
 import { modelFetch } from "./provider";
 import { promptForVersion, recordAgentRun } from "./runtime";
+import { currentWorkspace, hasWorkspaceContext, runInWorkspace } from "@/lib/workspace-context";
 import { getAgent, getAgentConnectors, listConnectors, liveVersion, masterPaused, queueApproval } from "./store";
 import { fillBody, fillPath, fillText, hostAllowed, jsonPath } from "./tool-config";
 import { toolDefsFor, type ToolDef } from "./tool-defs";
+import { listMemory, readMemory, saveMemory, searchMemoryAsync, updateMemory } from "./memory";
+import { semanticContext } from "./memory-index";
+import { runSkillTool, SKILL_READ_MAX_CHARS } from "./skills";
+import { runTaskTool } from "./long-tasks/agent-tools";
+import { currentTask, type TaskContext } from "./long-tasks/task-context";
+import { actionKey, getAction, putAction } from "./long-tasks/store";
 import { anthropicToolsFrom, invokeLangChainTool, toLangChainTools } from "./langchain-tools";
 import { langChainToolLoop, toolEngine } from "./langchain-agent";
-import type { Connector, ToolSpec } from "./types";
+import type { ApprovalItem, Connector, ToolSpec } from "./types";
 
 export { assertPublicUrl, isPrivateAddress };
 export type { ToolDeps };
@@ -288,6 +297,21 @@ async function callHttpTool(c: Connector, grant: { access: string; scope: string
 
 // ─── Plugins ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+const pluginFnOf = (c: Connector, fn: string) => (c.config?.pluginId ? findPlugin(c.config.pluginId)?.functions.find((x) => x.name === fn) : undefined);
+
+/**
+ * Makes a tool call that waited for approval, once a person has approved it: the same plugin function with the same arguments the agent asked for,
+ * inside the workspace it was asked in. Called by the approvals screen's route, never by a model. Does nothing for an item that was not approved,
+ * was already made, or has no stored call.
+ */
+export async function runApprovedTool(item: ApprovalItem, deps: ToolDeps = {}): Promise<ToolOutcome> {
+  if (item.status !== "approved" || !item.run) return { ok: false, text: "Nothing to run." };
+  if (item.run.ranAt) return { ok: false, text: "That was already made." };
+  const c = listConnectors().find((x) => x.id === item.run!.connectorId);
+  if (!c || c.type !== "plugin" || !pluginFnOf(c, item.run.fn)?.applyOnApproval) return { ok: false, text: "That tool is no longer available, so the change was not made." };
+  return runInWorkspace(item.run.workspace, () => callPlugin(c, item.run!.fn, item.run!.args, deps));
+}
+
 async function callPlugin(c: Connector, fn: string, args: Record<string, unknown>, deps: ToolDeps): Promise<ToolOutcome> {
   const cfg = c.config ?? {};
   const plugin = cfg.pluginId ? findPlugin(cfg.pluginId) : undefined;
@@ -342,11 +366,62 @@ async function askAgent(c: Connector, args: Record<string, unknown>, deps: ToolD
   try { return { ok: true, text: JSON.stringify(JSON.parse(r.text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""))) }; } catch { return { ok: false, text: "The AI agent did not answer with valid JSON." }; }
 }
 
+/** The words of the user's latest message in an Anthropic conversation. */
+function lastUserText(messages: { role: string; content: unknown }[]): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== "user") continue;
+    if (typeof m.content === "string") return m.content;
+    if (Array.isArray(m.content)) {
+      const t = (m.content as { type?: string; text?: string }[]).filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n");
+      if (t.trim()) return t;
+    }
+  }
+  return "";
+}
+const systemText = (s: unknown): string => (typeof s === "string" ? s : Array.isArray(s) ? (s as { text?: string }[]).map((b) => b?.text ?? "").join("\n") : "");
+const withSystem = (s: unknown, extra: string): unknown => (Array.isArray(s) ? [...s, { type: "text", text: extra }] : typeof s === "string" && s ? `${s}\n\n${extra}` : extra);
+
+/** The five memory tools. Reads and writes touch only this agent's own memory files (see ./memory.ts). */
+async function runMemoryTool(slug: string, fn: string, args: Record<string, unknown>, deps: ToolDeps = {}): Promise<ToolOutcome> {
+  const str = (k: string): string => (typeof args[k] === "string" ? (args[k] as string) : "");
+  const r = fn === "list" ? listMemory(slug)
+    : fn === "read" ? readMemory(slug, str("file"))
+    : fn === "search" ? await searchMemoryAsync(slug, str("query"), Date.now(), deps.embed)
+    : fn === "save" ? saveMemory(slug, str("file"), str("text"))
+    : fn === "update" ? updateMemory(slug, str("file"), str("find"), str("replacement"))
+    : { ok: false as const, text: "That memory tool does not exist." };
+  return { ok: r.ok, text: r.text };
+}
+
+
+/**
+ * The idempotency check for an agent's actions inside a long task. The job keeps a ledger of the changes it made: the same tool with the same arguments in
+ * the same step is done once. After a stop or a retry the step runs again; a change that already went through (or already waits for approval) is NOT
+ * repeated, and one whose result was never recorded (the worker stopped in the middle) is not repeated either, because it may have happened.
+ */
+async function doOnce(job: TaskContext, tool: string, args: Record<string, unknown>, run: () => Promise<ToolOutcome>): Promise<ToolOutcome> {
+  const key = actionKey(job.taskId, job.label, tool, args);
+  const prev = getAction(job.taskId, key);
+  if (prev?.status === "done") return { ok: true, text: `[Already done earlier in this job, so it was not repeated] ${prev.text}` };
+  if (prev?.status === "started") return { ok: false, text: "An earlier try of this exact action began, but its result was never recorded (the worker stopped). It was NOT repeated, because it may already have happened. Check the outcome first, then decide." };
+  putAction(job.taskId, key, { status: "started", tool, text: "", at: Date.now() });
+  try {
+    const out = await run();
+    putAction(job.taskId, key, { status: out.ok || out.queued ? "done" : "failed", tool, text: out.text, at: Date.now() });
+    return out;
+  } catch (e) {
+    putAction(job.taskId, key, { status: "failed", tool, text: e instanceof Error ? e.message : "failed", at: Date.now() });
+    throw e;
+  }
+}
+
 // ─── The gate every call goes through ───────────────────────────────────────────────────────────────────────────────
 
 /** Runs one tool call for this agent. Never throws; a refusal or failure comes back as text for the model. */
 export async function executeTool(slug: string, name: string, input: unknown, deps: ToolDeps = {}): Promise<ToolOutcome> {
-  const args = (input && typeof input === "object" && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
+  // The safeguard: banking details and backend secrets never go into a tool call (a memory note, a web request, a message), whoever or whatever asked for it.
+  const args = scrubDeep((input && typeof input === "object" && !Array.isArray(input) ? input : {}) as Record<string, unknown>);
   const started = Date.now();
   let def: ToolDef | undefined;
   let limit = MAX_RESULT_CHARS;
@@ -355,6 +430,10 @@ export async function executeTool(slug: string, name: string, input: unknown, de
     def = toolDefsFor(slug).find((d) => d.name === name);
     if (!def) outcome = { ok: false, text: `You do not have a tool called ${name}.` };
     else if (masterPaused() || getAgent(slug)?.status === "paused") outcome = { ok: false, text: "This agent is paused, so it cannot use tools." };
+    else if (def.kind === "skill") { limit = SKILL_READ_MAX_CHARS + 200; outcome = runSkillTool(slug, def.fn, args); } // a skill from the shared library, enabled for this agent: text to read, nothing is run
+    else if (def.kind === "attention") outcome = runAttentionTool(slug, args); // the agent says it needs a person: built in, no connector
+    else if (def.kind === "task") outcome = runTaskTool(slug, def.fn, args); // the agent's own long-task queue: built in, no connector
+    else if (def.kind === "memory") outcome = await runMemoryTool(slug, def.fn, args, deps); // the agent's own memory files: no connector, no approval
     else {
       const grant = getAgentConnectors(slug).find((g) => g.connectorId === def!.connectorId)!;
       const c = listConnectors().find((x) => x.id === def!.connectorId)!;
@@ -362,21 +441,33 @@ export async function executeTool(slug: string, name: string, input: unknown, de
       const ctx: ToolDeps = { ...deps, trail: deps.trail ?? [slug], depth: deps.depth ?? 0 };
       // What counts as "changing something": an MCP tool or plugin function not marked read-only, any HTTP method other than GET, never an internal agent's answer.
       const changes = def.kind === "mcp" || def.kind === "plugin" ? !def.readOnly : def.kind === "agent" ? false : (c.config?.path ? c.config.method || "GET" : String(args.method ?? "GET")).toUpperCase() !== "GET";
+      // A plugin change marked "apply on approval" always waits for a person, whatever the grant says, and is made later by runApprovedTool.
+      const deferred = def.kind === "plugin" && !!pluginFnOf(c, def.fn)?.applyOnApproval;
       if (changes && grant.access !== "write") outcome = { ok: false, text: "This tool can change things, and it is read-only for this agent." };
-      else if (changes && def.approval === "human") {
-        const item = queueApproval(slug, `tool:${def.name}`, `${def.connectorName}: ${JSON.stringify(args).slice(0, 600)}`);
-        outcome = { ok: false, queued: true, text: `This call changes something, so it needs a person's approval. It has been queued (${item.id}) and has NOT been done.` };
-      } else if (def.kind === "mcp") outcome = await callMcpTool(c, def.fn, args, ctx);
-      else if (def.kind === "agent") outcome = await askAgent(c, args, ctx);
-      else if (def.kind === "plugin") outcome = await callPlugin(c, def.fn, args, ctx);
-      else outcome = await callHttpTool(c, grant, args, ctx);
+      else if (deferred && !hasWorkspaceContext()) outcome = { ok: false, text: "This call is not running for a workspace, so a change cannot be queued for it." };
+      else {
+        const d = def;
+        const run = async (): Promise<ToolOutcome> => {
+          if (changes && (d.approval === "human" || deferred)) {
+            const item = queueApproval(slug, `tool:${d.name}`, `${d.connectorName}: ${JSON.stringify(args).slice(0, 600)}`, Date.now(), deferred ? { connectorId: c.id, fn: d.fn, args, workspace: currentWorkspace() } : undefined);
+            return { ok: false, queued: true, text: `This call changes something, so it needs a person's approval. It has been queued (${item.id}) and has NOT been done.` };
+          }
+          if (d.kind === "mcp") return callMcpTool(c, d.fn, args, ctx);
+          if (d.kind === "agent") return askAgent(c, args, ctx);
+          if (d.kind === "plugin") return callPlugin(c, d.fn, args, ctx);
+          return callHttpTool(c, grant, args, ctx);
+        };
+        // Inside a long task, a call that changes something is done at most once per step: if the step runs again after a stop or a retry, it is not repeated.
+        const job = currentTask();
+        outcome = changes && job ? await doOnce(job, d.name, args, run) : await run();
+      }
     }
   } catch (e) {
     outcome = { ok: false, text: e instanceof Error ? e.message : "The tool failed." };
   }
-  outcome = { ...outcome, text: outcome.text.slice(0, Math.max(limit, 1000) + 60) };
+  outcome = { ...outcome, text: scrubSensitive(outcome.text).slice(0, Math.max(limit, 1000) + 60) }; // and none comes back from one into the model
   try {
-    recordAgentRun(slug, { input: `Tool ${name} ${JSON.stringify(args).slice(0, 300)}`, output: outcome.text.slice(0, 400), ok: outcome.ok, engine: "rules", outcome: outcome.queued ? "tool call queued" : "tool call", latencyMs: (deps.now?.() ?? Date.now()) - started, source: "run" });
+    if (def?.kind !== "memory" && def?.kind !== "skill" && def?.kind !== "task" && def?.kind !== "attention") recordAgentRun(slug, { input: `Tool ${name} ${JSON.stringify(args).slice(0, 300)}`, output: outcome.text.slice(0, 400), ok: outcome.ok, engine: "rules", outcome: outcome.queued ? "tool call queued" : "tool call", latencyMs: (deps.now?.() ?? Date.now()) - started, source: "run" });
   } catch { /* logging never stops a tool */ }
   return outcome;
 }
@@ -394,6 +485,10 @@ export async function claudeToolLoop(slug: string, input: Parameters<typeof fetc
   if (!defs.length) return null;
   const f = deps.fetchImpl ?? fetch;
   let messages = body.messages as Msg[];
+  // What the agent's memory says that is close in MEANING to what was just asked (by embeddings), added to its instructions for this call. The
+  // prompt already holds the keyword matches; this adds the rest. Nothing is added when meaning search is off or has nothing close.
+  const extra = await semanticContext(slug, lastUserText(messages), systemText(body.system), { embed: deps.embed });
+  if (extra) body = { ...body, system: withSystem(body.system, extra) };
   let tokensIn = 0, tokensOut = 0, calls = 0;
   // Every tool is offered and called as a LangChain tool; each call still goes through executeTool (the gate).
   const gate = (name: string, args: Record<string, unknown>) => executeTool(slug, name, args, { ...deps, trail: deps.trail ?? [slug], depth: deps.depth ?? 0, conversation: messages });

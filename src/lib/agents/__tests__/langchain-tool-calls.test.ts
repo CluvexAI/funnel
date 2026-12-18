@@ -30,7 +30,7 @@ describe("LangChain tools on an agent", () => {
     const stats = plugin("lc-text-stats", "Stats");
     const g = store.setAgentTools(A, [{ connectorId: conv.id, access: "read", scope: "" }, { connectorId: stats.id, access: "read", scope: "" }], admin);
     if (!g.ok) throw new Error(g.error);
-    const names = defs.toolDefsFor(A).map((d) => d.name);
+    const names = defs.connectorToolDefsFor(A).map((d) => d.name);
     expect(names).toEqual(["converter__convert", "stats__measure"]);
 
     const requests: Record<string, unknown>[] = [];
@@ -44,7 +44,7 @@ describe("LangChain tools on an agent", () => {
     const res = await tools.claudeToolLoop(A, "https://api.anthropic.com/v1/messages", { method: "POST" }, { model: "m", max_tokens: 100, system: "s", messages: [{ role: "user", content: "convert" }] }, { fetchImpl: model, lookup });
     expect(((await res!.json()) as { content: { text: string }[] }).content[0].text).toBe("done");
 
-    const offered = requests[0].tools as { name: string; input_schema: { required?: string[]; properties: Record<string, unknown> } }[];
+    const offered = (requests[0].tools as { name: string; input_schema: { required?: string[]; properties: Record<string, unknown> } }[]).filter((t) => !t.name.startsWith("memory_") && t.name !== "flag_attention");
     expect(offered.map((t) => t.name)).toEqual(names);
     expect(offered[0].input_schema.required).toEqual(["value", "from", "to"]);
     const back = JSON.stringify((requests[1].messages as unknown[]).at(-1));

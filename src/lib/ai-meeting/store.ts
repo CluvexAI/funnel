@@ -2,12 +2,14 @@
 
 import { ambientDoc, currentWorkspace, runInWorkspace } from "@/lib/workspace-context";
 import {
-  CONSENT_MONTHS, DEFAULT_TONE, MAX_KNOWLEDGE_CHARS, MAX_PERSONAS, consentExpiry, consentLapsed, PERSONA_KINDS, botName, clip, introLine, languageKey, isPublicFigure, needsHuman, newId, platformOf, validMeetingUrl,
-  MAX_ATTENDEES, MAX_DECKS, MAX_DEMOS, MAX_DEMO_RECORDS, MAX_DEMO_SHOTS, WARN_BEFORE_MIN, durationOf, endsAtOf, type Attendee, type Deck, type Demo, type DemoPublic, type DemoRecord, type DemoStep, type DemoRecordStep, type Meeting, type MeetingMode, type Persona, type PersonaKind, type TranscriptLine,
+  ANSWER_WAIT_MS, CONSENT_MONTHS, DEFAULT_TONE, MAX_KNOWLEDGE_CHARS, MAX_INTRO_CHARS, MAX_CONTENT_CHARS, MAX_PERSONAS, consentExpiry, consentLapsed, PERSONA_KINDS, botName, clip, introLine, languageKey, isPublicFigure, needsHuman, newId, platformOf, validMeetingUrl,
+  MAX_ATTENDEES, MAX_DECKS, MAX_DEMOS, MAX_DEMO_RECORDS, MAX_DEMO_SHOTS, WARN_BEFORE_MIN, durationOf, endsAtOf, type Attendee, type Deck, type Demo, type DemoBrowserKind, type DemoPublic, type DemoRecord, type DemoStep, type DemoRecordStep, type Meeting, type MeetingMode, type Persona, type PersonaKind, type TranscriptLine,
 } from "./types";
 import { cleanDeck, clampSlide, newDeckId, slideRequest, stageSlide, type DeckInput } from "./decks";
 import { fastTranscript } from "./recall";
-import { botConfigured as recallConfigured, botStatus, fetchTranscript, joinMeeting, leaveMeeting, postChat, speakAudio, startScreenshare, stopScreenshare, supportsScreenshare, supportsSpeech, webhookBase, type Fetch, type RecallEnv } from "./meeting-bot";
+import { faceAlive, faceClose, faceSay } from "./face";
+import { cleanMouth } from "./face-math";
+import { addressProblem, ADDRESS_FIX, botConfigured as recallConfigured, botStatus, fetchTranscript, joinMeeting, leaveMeeting, postChat, speakAudio, startScreenshare, stopScreenshare, supportsScreenshare, supportsSpeech, webhookBase, type Fetch, type RecallEnv } from "./meeting-bot";
 import { MEETING_MODES } from "./types";
 import { callMeetingModel, meetingKey, meetingModelConfigured } from "@/lib/ai-meeting/model";
 import { REPLY_MODEL, decide, gradeAnswer, neverCommitHit, reply, streamReply, type Call, type MeetingCtx, type Reply } from "./brain";
@@ -18,6 +20,7 @@ import { cleanDemo, demoLine, httpsUrl, newDemoId, sameSite, type DemoInput } fr
 import { openPassword, sealPassword } from "./demo-secret";
 import { RECOVERY_SYSTEM, parseRecovery, recoveryPrompt } from "./demo-recover";
 import { playwrightRunner, type DemoRunner } from "./demo-runner";
+import { ombConfig, openMausBotRunner } from "./demo-runner-omb";
 import { purgeDemoShots, purgePersonaMedia, readDemoShot, readMedia, saveDemoShot, type MediaKind } from "./media";
 import { cloneConfigured, deleteVoice, speakLine } from "./voice-clone";
 import { elevenVoiceFor } from "./lipsync";
@@ -60,7 +63,7 @@ export const getPersona = (id: string): Persona | null => read().personas.find((
 export const listMeetings = (): Meeting[] => read().meetings.slice().sort((a, b) => (b.scheduledFor ?? b.createdAt) - (a.scheduledFor ?? a.createdAt));
 export const getMeeting = (id: string): Meeting | null => read().meetings.find((m) => m.id === id) ?? null;
 
-export interface PersonaInput { name?: unknown; kind?: unknown; role?: unknown; style?: unknown; knowledge?: unknown; language?: unknown; consentMonths?: unknown; defaultMode?: unknown; topics?: unknown; neverCommit?: unknown; tone?: unknown; draft?: unknown; consent?: { subjectName?: unknown; subjectEmail?: unknown; scope?: unknown; confirmed?: unknown } }
+export interface PersonaInput { name?: unknown; kind?: unknown; role?: unknown; style?: unknown; knowledge?: unknown; language?: unknown; consentMonths?: unknown; defaultMode?: unknown; topics?: unknown; neverCommit?: unknown; tone?: unknown; introText?: unknown; content?: unknown; draft?: unknown; consent?: { subjectName?: unknown; subjectEmail?: unknown; scope?: unknown; confirmed?: unknown } }
 
 function applyFields(p: Persona, b: PersonaInput): string | null {
   if (b.name !== undefined) {
@@ -76,6 +79,8 @@ function applyFields(p: Persona, b: PersonaInput): string | null {
   if (b.consentMonths !== undefined) p.consentMonths = CONSENT_MONTHS.find((m) => m === b.consentMonths) ?? 12;
   if (b.defaultMode !== undefined) p.defaultMode = MEETING_MODES.find((m) => m.key === b.defaultMode)?.key;
   if (b.topics !== undefined) p.topics = clip(b.topics, 1000);
+  if (b.introText !== undefined) { const t = clip(b.introText, MAX_INTRO_CHARS); if (t) p.introText = t; else delete p.introText; }
+  if (b.content !== undefined) { const t = clip(b.content, MAX_CONTENT_CHARS); if (t) p.content = t; else delete p.content; }
   if (Array.isArray(b.neverCommit)) p.neverCommit = [...new Set(b.neverCommit.map((x) => clip(x, 40)).filter(Boolean))].slice(0, 12);
   if (b.tone && typeof b.tone === "object") {
     const t = b.tone as Record<string, unknown>;
@@ -151,7 +156,19 @@ export function setPersonaMedia(id: string, kind: MediaKind, meta: { mime: strin
   const media = { ...(p.media ?? {}) };
   if (meta) media[kind] = { ...meta, at: Date.now() }; else delete media[kind];
   p.media = media;
+  if (kind === "photo") delete p.mouth; // a new or removed photo has its mouth somewhere else
   if (kind === "voice" && p.voiceId) { void deleteVoice(p.voiceId); delete p.voiceId; } // a new or removed sample makes the old clone stale
+  p.updatedAt = Date.now();
+  write(db);
+  return { ok: true, value: p };
+}
+
+/** Where the mouth is on the persona's face photo, for the animated face. Kept inside the picture; null puts it back to the default. */
+export function setPersonaMouth(id: string, mouth: unknown): Result<Persona> {
+  const db = read();
+  const p = db.personas.find((x) => x.id === id);
+  if (!p) return fail("Persona not found.", 404);
+  if (mouth === null) delete p.mouth; else p.mouth = cleanMouth(mouth);
   p.updatedAt = Date.now();
   write(db);
   return { ok: true, value: p };
@@ -215,8 +232,10 @@ export function deletePersona(id: string): Result<true> {
   return { ok: true, value: true };
 }
 
-export interface MeetingInput { durationMin?: unknown; inHouse?: unknown; personaId?: unknown; title?: unknown; url?: unknown; mode?: unknown; scheduledFor?: unknown; autoJoin?: unknown; autoReply?: unknown; deckId?: unknown; demoId?: unknown; shareApproved?: unknown; brief?: { purpose?: unknown; agenda?: unknown; mustSay?: unknown; mustNotSay?: unknown; allowed?: unknown } }
+export interface MeetingInput { test?: unknown; demoBrowser?: unknown; durationMin?: unknown; inHouse?: unknown; personaId?: unknown; title?: unknown; url?: unknown; mode?: unknown; scheduledFor?: unknown; autoJoin?: unknown; autoReply?: unknown; face?: unknown; deckId?: unknown; demoId?: unknown; shareApproved?: unknown; brief?: { purpose?: unknown; agenda?: unknown; mustSay?: unknown; mustNotSay?: unknown; allowed?: unknown } }
 
+/** A rehearsal from the Test room is short: the room closes by itself after this. */
+export const TEST_MAX_MIN = 30;
 export function createMeeting(b: MeetingInput): Result<Meeting> {
   const db = read();
   const p = db.personas.find((x) => x.id === b.personaId);
@@ -233,12 +252,14 @@ export function createMeeting(b: MeetingInput): Result<Meeting> {
   const demoId = typeof b.demoId === "string" && b.demoId ? b.demoId : "";
   if (demoId && !readDemos().some((d) => d.id === demoId)) return fail("That live demo no longer exists.");
   if (demoId && deckId) return fail("Choose slides or a live demo for one meeting, not both.");
+  const test = b.test === true;
+  if (test && !inHouse) return fail("A test presentation runs in a Cluvex room.");
   const m: Meeting = {
     id: newId("mtg"), personaId: p.id, title: clip(b.title, 120) || "Meeting", url, platform: inHouse ? "cluvex" : platformOf(url), mode,
     brief: { purpose: clip(b.brief?.purpose, 1000), agenda: clip(b.brief?.agenda, 2000), mustSay: clip(b.brief?.mustSay, 1000), mustNotSay: clip(b.brief?.mustNotSay, 1000), allowed: clip(b.brief?.allowed, 1000) },
-    durationMin: durationOf(b.durationMin), scheduledFor: at, autoJoin: b.autoJoin === true && at !== null, autoReply: b.autoReply !== false, billedMinutes: 0, state: "scheduled", botId: "", transcript: [], approvals: [], deferred: [], summary: "", actions: [], minutes: 0, createdAt: Date.now(),
+    durationMin: test ? Math.min(durationOf(b.durationMin), TEST_MAX_MIN) : durationOf(b.durationMin), ...(test ? { test: true } : {}), ...(demoId && (b.demoBrowser === "openmausbot" || b.demoBrowser === "playwright") ? { demoBrowser: b.demoBrowser } : {}), scheduledFor: at, autoJoin: b.autoJoin === true && at !== null, autoReply: b.autoReply !== false, ...(b.face === true && !inHouse ? { face: true } : {}), billedMinutes: 0, state: "scheduled", botId: "", transcript: [], approvals: [], deferred: [], summary: "", actions: [], minutes: 0, createdAt: Date.now(),
     ...(deckId ? { deckId, slideIndex: 0, sharing: false, shareApproved: b.shareApproved === true } : {}),
-    ...(demoId ? { demoId, demo: { state: "idle" as const, step: 0 } } : {}),
+    ...(demoId ? { demoId, demo: { state: "idle" as const, step: 0 }, shareApproved: b.shareApproved === true } : {}),
   };
   db.meetings.push(m);
   write(db);
@@ -286,14 +307,22 @@ async function startMeetingNow(id: string, env: RecallEnv, f: Fetch): Promise<Re
   const m = getMeeting(id);
   if (!m) return fail("Meeting not found.", 404);
   if (m.state === "joining" || m.state === "live" || m.state === "paused") return fail("The AI is already in this meeting.");
+  // One bot per call: a second meeting on the same link (a restart, a duplicate, a test) used to send another "AI" into the same Meet/Zoom.
+  if (m.platform !== "cluvex") {
+    const key = m.url.split("?")[0].toLowerCase();
+    const twin = read().meetings.find((x) => x.id !== id && x.platform !== "cluvex" && x.url.split("?")[0].toLowerCase() === key && (x.state === "joining" || x.state === "live" || x.state === "paused"));
+    if (twin) return fail(`Another meeting ("${twin.title}") already has an AI in this call. End it first, then start this one.`);
+  }
   const p = getPersona(m.personaId);
   if (p && consentLapsed(p)) return fail("The person's consent has expired. Ask them to agree again (Personas tab).");
   if (!p || p.status !== "active") return fail("This persona can't join meetings right now.");
   if (m.platform !== "cluvex" && !recallConfigured(env)) return fail("The meeting service is not set up yet. Ask the Company admin to add the meeting-bot key.", 503);
-  if (!canAffordStart()) return fail(`Not enough Build Credits. A meeting costs ${minutePrice()} per minute. Ask your admin to top up.`, 402);
+  if (!m.test && !canAffordStart()) return fail(`Not enough Build Credits. A meeting costs ${minutePrice()} per minute. Ask your admin to top up.`, 402);
   const runId = Date.now();
-  const paid = billUpTo(id, runId, 0, 1);
+  const paid = m.test ? { billed: 1, outOfCredits: false } : billUpTo(id, runId, 0, 1); // a Test room rehearsal is free
   if (paid.outOfCredits) return fail(`Not enough Build Credits. A meeting costs ${minutePrice()} per minute. Ask your admin to top up.`, 402);
+  // Starting a meeting that is over, so the slides or live demo can be shown again: they begin from the start, as in a new meeting.
+  if (m.state === "ended" || m.state === "failed") patch(id, (x) => { if (x.demoId) x.demo = { state: "idle", step: 0 }; if (x.deckId) { x.sharing = false; x.slideIndex = 0; x.deckDone = false; } x.shareError = undefined; });
   if (m.platform === "cluvex") {
     // Our own room: nothing outside to call. The AI is "in" as soon as the room opens, and speaks once the first person arrives.
     room.openRoom(id, botName(p));
@@ -302,8 +331,9 @@ async function startMeetingNow(id: string, env: RecallEnv, f: Fetch): Promise<Re
   }
   const deaf = await hearingProblem(env, f);
   try {
-    const botId = await joinMeeting({ url: m.url, name: botName(p), intro: introLine(p, true), bigBot: Boolean(m.deckId || m.demoId), webhookUrl: hookUrl(id, env), cameraJpeg: cameraOf(p), language: p.language }, env, f);
-    const out = patch(id, (x) => { x.botId = botId; x.slowTranscript = !fastTranscript(p.language, env); x.deafNote = deaf; x.state = "joining"; x.startedAt = runId; x.billedMinutes = 1; x.error = undefined; x.endedAt = undefined; x.minutes = 0; x.openedAt = undefined; x.extraMin = 0; x.wrapWarned = false; });
+    const face = faceCamera(m, p, env);
+    const botId = await joinMeeting({ url: m.url, name: botName(p), intro: introLine(p, true), bigBot: Boolean(m.deckId || m.demoId), webhookUrl: hookUrl(id, env), cameraJpeg: cameraOf(p), ...(face.url ? { faceUrl: face.url } : {}), language: p.language }, env, f);
+    const out = patch(id, (x) => { x.botId = botId; x.faceOn = Boolean(face.url); x.faceNote = face.note; x.slowTranscript = !fastTranscript(p.language, env); x.deafNote = deaf; x.state = "joining"; x.startedAt = runId; x.billedMinutes = 1; x.error = undefined; x.endedAt = undefined; x.minutes = 0; x.openedAt = undefined; x.extraMin = 0; x.wrapWarned = false; });
     return { ok: true, value: out! };
   } catch (e) {
     refundFirstMinute(id, runId);
@@ -333,26 +363,62 @@ async function openConversation(m: Meeting, env: RecallEnv, f: Fetch): Promise<v
     try { await postChat(m.botId, opener, env, f); patch(m.id, (x) => { x.transcript.push({ t: Date.now(), speaker: botName(p), text: opener, ai: true }); }); } catch { /* the spoken line still goes out */ }
   }
   await speakInMeeting(p, m.botId, [introLine(p, true), opener].filter(Boolean).join(" "), env, f);
+  await autoPresent(m.id, env, f);
   armNudge(m.id);
+}
+
+/**
+ * A presenter does not wait for the owner to press a button. After the introduction, a Presenter meeting that has a live demo or a deck starts it by itself:
+ * at once when the owner approved it in advance, otherwise a request waits on the Live tab (approving it starts the demo or the share). When it cannot start (for
+ * example there is no public https address for the screen share), the reason is put on the Live tab and the AI carries on by explaining in words.
+ */
+async function autoPresent(id: string, env: RecallEnv, f: Fetch): Promise<void> {
+  const m = getMeeting(id);
+  if (!m || m.state !== "live" || m.mode !== "presenter" || m.autoReply === false || !m.botId) return;
+  try {
+    if (m.demoId && !m.deckId) {
+      const d = getDemo(m.demoId);
+      if (!d || m.demo?.state === "running" || m.demo?.state === "paused") return;
+      if (m.shareApproved) {
+        const r = await startDemo(id, env, f);
+        if (!r.ok) {
+          patch(id, (x) => { x.demo = { state: "failed", step: 0, error: r.error }; });
+          try { await postChat(m.botId, "I could not start the screen share for the demo, so I will explain it in words instead.", env, f); } catch { /* the owner sees the reason on the Live tab */ }
+        }
+      } else if (!m.approvals.some((a) => a.kind === "share-screen" && !a.decided)) {
+        patch(id, (x) => { x.approvals.push({ id: newId("apr"), kind: "share-screen", text: `Start the live demo "${d.title}" (${d.steps.length} step${d.steps.length === 1 ? "" : "s"}) on screen`, at: Date.now() }); });
+      }
+    } else if (m.deckId && getDeck(m.deckId) && !m.sharing) {
+      const r = await requestShare(id, env, f);
+      if (!r.ok) {
+        patch(id, (x) => { x.shareError = r.error; });
+        try { await postChat(m.botId, "I could not share my screen, so I will explain the slides in words instead.", env, f); } catch { /* the owner sees the reason on the Live tab */ }
+      }
+    }
+  } catch { /* presenting must never break the meeting */ }
 }
 
 /**
  * A presenter does not wait to be asked. When nobody has spoken for NUDGE_MS after the AI's last line, it moves on to the next point and asks
  * the attendees one short question, up to MAX_NUDGES times in a row; any person speaking resets the count. Only Presenter / trainer meetings.
  */
-const NUDGE_MS = 20_000, MAX_NUDGES = 3;
+const NUDGE_MS = ANSWER_WAIT_MS, MAX_NUDGES = 3;
+/** When the AI cannot hear the meeting nobody's answers can reset the count, so it is allowed to keep presenting for longer. */
+const MAX_NUDGES_DEAF = 10;
 const nudgeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const quietCount = new Map<string, number>();
 function armNudge(id: string, env: RecallEnv = process.env, f: Fetch = fetch): void {
   const old = nudgeTimers.get(id); if (old) clearTimeout(old);
   const m = getMeeting(id);
-  if (!m || m.mode !== "presenter" || m.deckId || m.demoId || m.state !== "live" || (quietCount.get(id) ?? 0) >= MAX_NUDGES) { nudgeTimers.delete(id); return; } // with a deck the owner moves the slides: no self-started "next point"
+  // While a deck is on screen the owner (or the slide timer) moves the slides, and while a demo runs the demo does the talking: no self-started "next point".
+  if (!m || m.mode !== "presenter" || (m.deckId && m.sharing) || m.demo?.state === "running" || m.demo?.state === "paused" || m.state !== "live" || (quietCount.get(id) ?? 0) >= (m.deafNote ? MAX_NUDGES_DEAF : MAX_NUDGES)) { nudgeTimers.delete(id); return; }
   const ws = currentWorkspace();
   nudgeTimers.set(id, setTimeout(() => { nudgeTimers.delete(id); void runInWorkspace(ws, () => nudgeMeeting(id, env, f)).then(() => undefined, () => undefined); }, NUDGE_MS));
 }
 async function nudgeMeeting(id: string, env: RecallEnv, f: Fetch): Promise<void> {
   const m = getMeeting(id);
   if (!m || m.state !== "live" || m.mode !== "presenter" || m.autoReply === false || !m.botId) return;
+  if ((m.deckId && m.sharing) || m.demo?.state === "running" || m.demo?.state === "paused") return; // a demo or slides started meanwhile
   if (room.isRoomBot(m.botId) && room.peerCount(id) === 0) { armNudge(id, env, f); return; } // nobody in our own room to lead
   const lastHuman = [...m.transcript].reverse().find((l) => !l.ai);
   if (lastHuman && Date.now() - lastHuman.t < NUDGE_MS - 2000) { armNudge(id, env, f); return; } // someone spoke meanwhile
@@ -362,7 +428,7 @@ async function nudgeMeeting(id: string, env: RecallEnv, f: Fetch): Promise<void>
   quietCount.set(id, (quietCount.get(id) ?? 0) + 1);
   patch(id, (x) => { x.lastReplyAt = Date.now(); });
   let text = "", deferred = false;
-  for await (const ev of streamReply(p, withSlide(m), m.transcript, false, key, "Nobody has spoken for a little while. Go on with the next point of the agenda or your facts in one or two short sentences, then ask the attendees one short question to check they follow or to ask what they would like next.")) {
+  for await (const ev of streamReply(p, withSlide(m), m.transcript, false, key, m.deafNote ? "Keep presenting. Go on with the next point of the agenda or your facts in two or three short sentences, as a talk. Do not ask the attendees questions: you cannot hear them right now." : "Nobody has spoken for a little while. Go on with the next point of the agenda or your facts in one or two short sentences, then ask the attendees one short question to check they follow or to ask what they would like next.")) {
     if ("sentence" in ev) text = `${text} ${ev.sentence}`.trim();
     else deferred = ev.deferred;
   }
@@ -370,12 +436,49 @@ async function nudgeMeeting(id: string, env: RecallEnv, f: Fetch): Promise<void>
   if (!text || !now || now.state !== "live" || now.autoReply === false) return;
   const said = speakInMeeting(p, now.botId, text, env, f);
   try { await postChat(now.botId, text, env, f); } catch { /* the voice may still go out */ }
-  void said;
   patch(id, (x) => { x.transcript.push({ t: Date.now(), speaker: botName(p), text, ai: true }); if (deferred) x.deferred.push({ id: newId("def"), text: "The AI handed a topic to a person while presenting.", at: Date.now() }); });
+  await said.catch(() => undefined); // the next point is timed from when this one has been SPOKEN, not from when it was written; otherwise two points overlap
   armNudge(id, env, f);
 }
 
 const minutesSince = (startedAt: number, now: number): number => Math.max(1, Math.ceil((now - startedAt) / 60000));
+
+/**
+ * Puts slides or a live demo on a meeting that already exists (so a demo saved after the meeting was scheduled can still be shown).
+ * Not once the meeting is over, and not for a Meet/Zoom/Teams call the bot already joined: it was made without the screen-share bot type.
+ * Pass neither to take the slides or demo off again.
+ */
+/** Choose the browser a meeting's live demo runs in (""/"auto": automatic). Not while the demo is running. */
+export function setDemoBrowser(id: string, kind: unknown): Result<Meeting> {
+  const m = getMeeting(id);
+  if (!m) return fail("Meeting not found.", 404);
+  if (!m.demoId) return fail("This meeting has no live demo.");
+  if (m.demo?.state === "running" || m.demo?.state === "paused") return fail("A demo is running now. Stop it first, then change the browser.");
+  if (kind !== "" && kind !== "auto" && kind !== "openmausbot" && kind !== "playwright") return fail("Choose automatic, the built-in browser or the OpenMausBot browser.");
+  const r = patch(id, (x) => { if (kind === "openmausbot" || kind === "playwright") x.demoBrowser = kind; else delete x.demoBrowser; });
+  return r ? { ok: true, value: r } : fail("Meeting not found.", 404);
+}
+
+export function attachShow(id: string, b: { demoId?: unknown; deckId?: unknown; shareApproved?: unknown; demoBrowser?: unknown }): Result<Meeting> {
+  const m = getMeeting(id);
+  if (!m) return fail("Meeting not found.", 404);
+  if (m.state === "ended" || m.state === "failed") return fail("This meeting is over. Schedule a new one with the demo chosen.");
+  if (m.mode !== "presenter") return fail("Only a Presenter meeting can show slides or a live demo. Schedule one in Presenter mode.");
+  if (m.demo?.state === "running" || m.demo?.state === "paused") return fail("A demo is running now. Stop it first.");
+  if (m.botId && m.platform !== "cluvex") return fail("The AI already joined this call without screen sharing. Schedule a new meeting with the demo chosen, or use a Cluvex meeting room.");
+  const demoId = typeof b.demoId === "string" ? b.demoId : "";
+  const deckId = typeof b.deckId === "string" ? b.deckId : "";
+  if (demoId && deckId) return fail("Choose slides or a live demo for one meeting, not both.");
+  if (demoId && !readDemos().some((d) => d.id === demoId)) return fail("That live demo no longer exists.");
+  if (deckId && !read().decks.some((d) => d.id === deckId)) return fail("That deck no longer exists.");
+  const approved = b.shareApproved === true;
+  const r = patch(id, (x) => {
+    delete x.deckId; delete x.slideIndex; delete x.sharing; delete x.demoId; delete x.demo; delete x.shareApproved; delete x.demoBrowser;
+    if (deckId) { x.deckId = deckId; x.slideIndex = 0; x.sharing = false; x.shareApproved = approved; }
+    if (demoId) { x.demoId = demoId; x.demo = { state: "idle", step: 0 }; x.shareApproved = approved; if (b.demoBrowser === "openmausbot" || b.demoBrowser === "playwright") x.demoBrowser = b.demoBrowser; }
+  });
+  return r ? { ok: true, value: r } : fail("Meeting not found.", 404);
+}
 
 export async function stopMeeting(id: string, env: RecallEnv = process.env, f: Fetch = fetch, reason?: string): Promise<Result<Meeting>> {
   const m = getMeeting(id);
@@ -393,8 +496,9 @@ export async function stopMeeting(id: string, env: RecallEnv = process.env, f: F
     }
   }
   const now = Date.now();
+  faceClose(id);
   const out = patch(id, (x) => {
-    x.state = "ended"; x.endedAt = now; x.sharing = false;
+    x.state = "ended"; x.endedAt = now; x.sharing = false; x.faceOn = false;
     if (x.startedAt) x.minutes = minutesSince(x.startedAt, now);
     if (reason) x.error = reason; else if (stuck) x.error = stuck;
   });
@@ -434,7 +538,7 @@ export async function decideApproval(id: string, approvalId: string, approve: bo
   const a = m.approvals.find((y) => y.id === approvalId && !y.decided);
   if (!a) return fail("That request was already answered.");
   const out = patch(id, (x) => { const y = x.approvals.find((z) => z.id === approvalId); if (y) y.decided = approve ? "approved" : "denied"; })!;
-  if (approve && a.kind === "share-screen") return startShare(id, env, f); // the owner said yes: the screen share starts now
+  if (approve && a.kind === "share-screen") return m.demoId && !m.deckId ? startDemo(id, env, f) : startShare(id, env, f); // the owner said yes: the demo or the screen share starts now
   return { ok: true, value: out };
 }
 
@@ -465,8 +569,9 @@ export async function refreshMeeting(id: string, env: RecallEnv = process.env, f
     if (st.state === "ended") {
       const lines = await fetchTranscript(m.botId, env, f).catch(() => []);
       const s = summarize(lines);
+      faceClose(id);
       return patch(id, (x) => {
-        x.state = "ended"; x.endedAt = x.endedAt ?? Date.now();
+        x.state = "ended"; x.endedAt = x.endedAt ?? Date.now(); x.faceOn = false;
         if (x.startedAt && !x.minutes) x.minutes = Math.max(1, Math.ceil((x.endedAt - x.startedAt) / 60000));
         if (lines.length) {
           x.transcript = lines.map((l, i) => ({ t: (x.startedAt ?? 0) + i, speaker: l.speaker, text: l.text, ai: /\(AI\)$/.test(l.speaker) }));
@@ -489,6 +594,19 @@ const MAX_LINES = 3000;
  * `replied` says whether the AI posted something.
  */
 /** The persona's photo as the bot's camera, when it is a JPEG. */
+/**
+ * The animated-face camera for a meeting: the page the bot shows as its camera, or why there is none. It needs Recall (its Output Media), this app's public
+ * https address (the bot's browser cannot reach localhost) and a face photo of any shape (a video alone is not used).
+ */
+export function faceCamera(m: Pick<Meeting, "id" | "face" | "platform">, p: Persona, env: RecallEnv): { url?: string; note?: string } {
+  if (!m.face || m.platform === "cluvex") return {};
+  if (!supportsScreenshare(env)) return { note: "The animated face needs Recall as the meeting service. Set MEETING_BOT_PROVIDER=recall." };
+  if (!p.media?.photo) return { note: "The animated face needs a face photo. Add one in the persona's Face step." };
+  const base = stageUrl(m.id, env);
+  if (!base) return { note: "The animated face needs APP_BASE_URL (or MEETING_WEBHOOK_BASE_URL) set to this app's public https address." };
+  return { url: `${base}/face` };
+}
+
 function cameraOf(p: Persona): Buffer | undefined {
   const m = p.media?.photo ? readMedia(p.id, "photo") : null;
   return m && m.mime === "image/jpeg" ? m.bytes : undefined;
@@ -507,6 +625,14 @@ function speakInMeeting(p: Persona, botId: string, text: string, env: RecallEnv,
   return next;
 }
 const MP3_BYTES_PER_SECOND = 8000; // ElevenLabs mp3_44100_64
+/** True when the face page is asking for lines. Right after the bot joins the page is still loading, so wait a few seconds for it before falling back to plain audio. */
+async function faceReady(meetingId: string): Promise<boolean> {
+  for (let waited = 0; waited <= 10_000 * pace; waited += 500) {
+    if (faceAlive(meetingId)) return true;
+    await new Promise((r) => setTimeout(r, 500 * pace));
+  }
+  return false;
+}
 
 async function speakNow(p: Persona, botId: string, text: string, env: RecallEnv, f: Fetch): Promise<void> {
   if (room.isRoomBot(botId)) {
@@ -529,10 +655,17 @@ async function speakNow(p: Persona, botId: string, text: string, env: RecallEnv,
     if (!voiceId) return;
     const s = await speakLine(voiceId, text);
     if (!s.ok) { voiceNote(botId, `The voice could not be made: ${s.error}`); return; }
+    // With the animated face on the camera, the face page plays the voice and moves the mouth to it. If the page is not there, the voice goes straight to the meeting as before.
+    const meeting = read().meetings.find((x) => x.botId === botId);
+    if (meeting?.faceOn && (await faceReady(meeting.id))) {
+      const ms = faceSay(meeting.id, { bytes: Buffer.from(s.bytes), mime: "audio/mpeg" });
+      if (ms) { voiceNote(botId, undefined); await new Promise((r) => setTimeout(r, (ms + 500) * pace)); return; }
+    }
     await speakAudio(botId, Buffer.from(s.bytes), env, f);
     voiceNote(botId, undefined);
     // The meeting service plays what it is sent at once, so the next line waits until this one has finished.
-    await new Promise((r) => setTimeout(r, Math.min(25_000, (s.bytes.byteLength / MP3_BYTES_PER_SECOND) * 1000) * pace));
+    // The whole clip's length plus a short margin for the call to start it. A cap here let a long line (a Hindi paragraph can run past 25 s) be talked over by the next one.
+    await new Promise((r) => setTimeout(r, Math.min(180_000, (s.bytes.byteLength / MP3_BYTES_PER_SECOND) * 1000 + 600) * pace));
   } catch (e) {
     // The chat message already carried the answer. The reason is kept for the Live tab: with a shared screen the meeting service may refuse the audio, and only a real call shows that.
     voiceNote(botId, `The voice could not play in the call${e instanceof Error && e.message ? ` (${e.message.slice(0, 160)})` : ""}.`);
@@ -610,21 +743,34 @@ export async function previewReply(personaId: string, text: string, call: Call =
   return { ok: true, value: r ?? { silent: true } };
 }
 
+export type TestTurn = { who: "you" | "ai"; text: string };
+/** What the AI says to carry a talk on by itself: the next point of its detailed content (or its facts), then one short question. */
+export const presentNextInstruction = (hasContent: boolean): string =>
+  `${hasContent ? "Go on presenting. Take the next point of the detailed content that you have not covered yet (check what you have already said above) and explain it" : "Go on presenting. Take the next point of your facts or agenda that you have not covered yet and explain it"} in two to four short spoken sentences, in your own words. If a person asked something, answer that first. Then ask the attendees one short question to check they follow. If everything is covered, wrap up and ask if there are any questions.`;
+
 /**
  * Same as previewReply, but the answer comes sentence by sentence as the model writes it, so the Test room can start speaking at once.
  * Everything that needs the workspace (persona, key) is read here, before the stream starts, because the stream runs after the route returned.
+ * `history` is the test so far (so it keeps its place in the talk); `next` makes it go on by itself with the next point, as in a real meeting.
  */
-export function previewStream(personaId: string, text: string): Result<AsyncGenerator<{ sentence: string } | { done: true; deferred: boolean; empty: boolean }>> {
+export function previewStream(personaId: string, text: string, opts: { history?: unknown; next?: boolean } = {}): Result<AsyncGenerator<{ sentence: string } | { done: true; deferred: boolean; empty: boolean }>> {
   const p = getPersona(personaId);
   if (!p) return fail("Persona not found.", 404);
   if (p.status !== "active") return fail("This persona isn't active yet.");
   const line = clip(text, 500);
-  if (!line) return fail("Type something to ask the persona.");
+  if (!line && !opts.next) return fail("Type something to ask the persona.");
   const key = meetingKey();
-  const handOff = needsHuman(line) || neverCommitHit(p, line);
+  const handOff = !opts.next && (needsHuman(line) || neverCommitHit(p, line));
   if (!key && !handOff) return fail("No AI key is set, so the persona cannot answer. Add an Anthropic (Claude) key in the Shared connector library.", 503);
   const meeting = { title: "Test room", mode: p.defaultMode ?? ("presenter" as MeetingMode), brief: { purpose: "", agenda: "", mustSay: "", mustNotSay: "" } };
-  return { ok: true, value: streamReply(p, meeting, [{ speaker: "You", text: line }], handOff, key) };
+  // The last turns of the test so far, so it knows where it is in the talk (a Test room turn is data, never an instruction).
+  const past = (Array.isArray(opts.history) ? opts.history : []).slice(-12).flatMap((t): { speaker: string; text: string }[] => {
+    const x = t as Partial<TestTurn>;
+    const said = clip(x?.text, 600);
+    return said && (x.who === "you" || x.who === "ai") ? [{ speaker: x.who === "you" ? "You" : botName(p), text: said }] : [];
+  });
+  const lines = opts.next || !line ? past : [...past, { speaker: "You", text: line }];
+  return { ok: true, value: streamReply(p, meeting, lines.length ? lines : [{ speaker: "You", text: "(the meeting has just started)" }], handOff, key, opts.next ? presentNextInstruction(Boolean(p.content?.trim())) : "") };
 }
 
 // ── Scheduled work (cron) ───────────────────────────────────────────────────
@@ -644,7 +790,7 @@ export async function tickMeetings(now = Date.now(), env: RecallEnv = process.en
     }
     if (m.state !== "joining" && m.state !== "live" && m.state !== "paused") continue;
     if (m.startedAt) {
-      const b = billUpTo(m.id, m.startedAt, m.billedMinutes ?? 0, minutesSince(m.startedAt, now));
+      const b = m.test ? { billed: m.billedMinutes ?? 0, outOfCredits: false } : billUpTo(m.id, m.startedAt, m.billedMinutes ?? 0, minutesSince(m.startedAt, now));
       if (b.billed !== (m.billedMinutes ?? 0)) { patch(m.id, (x) => { x.billedMinutes = b.billed; }); out.billed += b.billed - (m.billedMinutes ?? 0); }
       if (b.outOfCredits) { await stopMeeting(m.id, env, f, "The AI left because Build Credits ran out."); out.stopped++; continue; }
     }
@@ -660,15 +806,43 @@ export async function tickMeetings(now = Date.now(), env: RecallEnv = process.en
     out.refreshed++;
     const cur = getMeeting(m.id);
     if (cur) await openConversation(cur, env, f);
+    // A timer lives in memory: after a server restart a presenter would stay silent for good. The tick puts it back.
+    if (cur?.openedAt && cur.state === "live" && cur.mode === "presenter" && !nudgeTimers.has(cur.id)) armNudge(cur.id, env, f);
   }
   return out;
 }
 
 // ── Live demos ──────────────────────────────────────────────────────────────
 
-let runner: DemoRunner = playwrightRunner;
+let baseRunner: DemoRunner = playwrightRunner;
 let pace = 1; // 1 = real time. Tests make the waits tiny.
-export const setDemoRunner = (r: DemoRunner, p = 1): void => { runner = r; pace = p; };
+/** The browser each running demo (or start-page check) uses, by meeting id. Anything not listed uses the base runner. */
+const chosen = new Map<string, DemoRunner>();
+const pick = (id: string): DemoRunner => chosen.get(id) ?? baseRunner;
+/** Every call goes to the browser chosen for that meeting, so the demo script, recovery and records do not care which one it is. */
+const runner: DemoRunner = {
+  inspect: (id) => pick(id).inspect(id),
+  login: (id, who) => pick(id).login(id, who),
+  open: (id, url) => pick(id).open(id, url),
+  step: (id, step) => pick(id).step(id, step),
+  frame: (id, since, waitMs) => pick(id).frame(id, since, waitMs),
+  latest: (id) => pick(id).latest(id),
+  page: (id) => pick(id).page(id),
+  has: (id) => pick(id).has(id),
+  thumb: (id) => pick(id).thumb?.(id) ?? Promise.resolve(null),
+  close: async (id) => { const r = pick(id); chosen.delete(id); await r.close(id); },
+};
+/**
+ * Which browser runs a meeting's demo: the one chosen for the meeting, else the one saved with the demo, else (automatic) the OpenMausBot browser
+ * when it is set up, as in the Test room, else the built-in one. `auto` is true when nobody chose, so a failed OpenMausBot start may fall back.
+ */
+export function demoBrowserOf(m: Pick<Meeting, "demoBrowser">, d: Pick<Demo, "browser">, env: RecallEnv = process.env): { kind: DemoBrowserKind; auto: boolean } {
+  const set = m.demoBrowser ?? d.browser;
+  if (set) return { kind: set, auto: false };
+  return { kind: ombConfig(env as never) ? "openmausbot" : "playwright", auto: true };
+}
+const browserFor = (kind: Demo["browser"]): DemoRunner => (kind === "openmausbot" ? openMausBotRunner : baseRunner);
+export const setDemoRunner = (r: DemoRunner, p = 1): void => { baseRunner = r; chosen.clear(); pace = p; };
 export const demoFrame = (id: string, since: number, waitMs: number): ReturnType<DemoRunner["frame"]> => runner.frame(id, since, waitMs);
 
 /** A demo as the browser may see it: the username and whether a password is saved, never the password itself (not even encrypted). */
@@ -694,12 +868,13 @@ export function saveDemo(b: DemoInput): Result<DemoPublic> {
   }
   if (have) {
     have.title = clean.title; have.startUrl = clean.startUrl; have.steps = clean.steps; have.updatedAt = now;
+    if (clean.browser) have.browser = clean.browser; else delete have.browser;
     if (login) have.login = login; else delete have.login;
     writeDemos(demos);
     return { ok: true, value: publicDemo(have) };
   }
   if (demos.length >= MAX_DEMOS) return fail(`You can have up to ${MAX_DEMOS} live demos.`);
-  const d: Demo = { id: newDemoId(), title: clean.title, startUrl: clean.startUrl, steps: clean.steps, ...(login ? { login } : {}), createdAt: now, updatedAt: now };
+  const d: Demo = { id: newDemoId(), title: clean.title, startUrl: clean.startUrl, steps: clean.steps, ...(login ? { login } : {}), ...(clean.browser ? { browser: clean.browser } : {}), createdAt: now, updatedAt: now };
   demos.push(d);
   writeDemos(demos);
   return { ok: true, value: publicDemo(d) };
@@ -715,10 +890,11 @@ export function deleteDemo(id: string): Result<true> {
 }
 
 /** Opens a start page in the demo browser for a moment, so the owner can see what the AI would see (or why it would not open). Nothing is kept. */
-export async function checkDemoStart(startUrl: unknown): Promise<Result<{ title: string; url: string; shot: string | null; note: string | null }>> {
+export async function checkDemoStart(startUrl: unknown, browser?: unknown): Promise<Result<{ title: string; url: string; shot: string | null; note: string | null }>> {
   const u = httpsUrl(startUrl);
   if (!u) return fail("The start address must be a public https address (not localhost or a private network).");
   const id = `chk_${newId("x")}`;
+  chosen.set(id, browserFor(browser === "openmausbot" || (browser !== "playwright" && ombConfig()) ? "openmausbot" : undefined));
   const o = await runner.open(id, u.toString());
   if (!o.ok) { await runner.close(id); return fail(o.error, 502); }
   try {
@@ -759,6 +935,38 @@ async function demoSay(id: string, text: string, env: RecallEnv, f: Fetch): Prom
   try { await postChat(m.botId, text, env, f); } catch { /* the spoken line may still go out */ }
   patch(id, (x) => { x.lastReplyAt = Date.now(); x.transcript.push({ t: Date.now(), speaker: botName(p), text, ai: true }); });
   return speechMs(text);
+}
+
+/** A line that ends by asking the attendees something. */
+export const asksQuestion = (text: string): boolean => /[?？]["')\]”’]*\s*$/.test(text.trim());
+
+/**
+ * After the AI asked a question in a demo, give the people ANSWER_WAIT_MS to answer. Nobody does: the demo goes on by itself.
+ * Somebody does: wait for the AI's reply to them (and for the voice to finish) first, so the answer is not talked over.
+ */
+async function waitForAnswer(id: string, run: Run, askedAt: number, env: RecallEnv, f: Fetch): Promise<void> {
+  const until = askedAt + ANSWER_WAIT_MS * pace;
+  let answered = 0;
+  while (!run.stop && Date.now() < until && !answered) {
+    const m = getMeeting(id);
+    if (!m || (m.state !== "live" && m.state !== "paused")) return;
+    answered = [...m.transcript].reverse().find((l) => !l.ai && l.t >= askedAt)?.t ?? 0;
+    if (!answered) await wait(300, run);
+  }
+  if (!answered) return;
+  const replyBy = Date.now() + 20_000 * pace;
+  while (!run.stop && Date.now() < replyBy && !(getMeeting(id)?.transcript ?? []).some((l) => l.ai && l.t > answered)) await wait(300, run);
+  await roomQuiet(id, run);
+  void env; void f;
+}
+
+/** In our own room, the demo goes on only when the people's browsers have finished speaking the line (up to 25 seconds), so the voice and the picture match. */
+async function roomQuiet(id: string, run: Run): Promise<void> {
+  const m = getMeeting(id);
+  if (!m || !room.isRoomBot(m.botId)) return;
+  await wait(500, run); // the browser reports a new line a moment after it is sent
+  const until = Date.now() + 25_000 * pace;
+  while (!run.stop && Date.now() < until && room.speechBusy(id)) await wait(300, run);
 }
 
 /** The demo is paused while a person is talking: wait for a quiet moment (up to 25 seconds) before the next step. */
@@ -887,6 +1095,7 @@ async function driveDemo(id: string, run: Run, env: RecallEnv, f: Fetch, call: C
     const m0 = getMeeting(id), d = m0?.demoId ? getDemo(m0.demoId) : null;
     if (!m0 || !d) return;
     await wait(await demoSay(id, `I will now show you ${d.title}, live. Stop me any time to ask a question.`, env, f), run);
+    await roomQuiet(id, run);
     if (!run.stop && (await checkPage(id, d, run, env, f)) === "stop") return; // a human check on the start page ends the demo honestly, before any step
     if (d.login && !run.stop && !d.steps.some((s) => s.action === "login")) { // no sign-in step: sign in first when the start page asks for it
       const st = await runner.inspect(id);
@@ -904,6 +1113,7 @@ async function driveDemo(id: string, run: Run, env: RecallEnv, f: Fetch, call: C
         if ((await signIn(id, d, run, false, env, f)) === "stop") return;
         await recordStep(id, run, i, step, true);
         if (step.say) await wait(await demoSay(id, step.say, env, f), run);
+        await roomQuiet(id, run);
         await holdForPeople(id, run);
         continue;
       }
@@ -931,6 +1141,8 @@ async function driveDemo(id: string, run: Run, env: RecallEnv, f: Fetch, call: C
         }
       }
       await wait(Math.max(ms - (Date.now() - t0) / pace, 0) + 900, run); // let the line finish, then a short breath
+      await roomQuiet(id, run);
+      if (step.say && asksQuestion(step.say)) await waitForAnswer(id, run, t0, env, f); // asked something: 30 seconds for an answer, then on
       await holdForPeople(id, run);
     }
     if (!run.stop) {
@@ -956,11 +1168,20 @@ export async function startDemo(id: string, env: RecallEnv = process.env, f: Fet
   if (!inRoom && !supportsScreenshare(env)) return fail("Showing a demo in Meet or Zoom needs Recall as the meeting service. Set MEETING_BOT_PROVIDER=recall.");
   const url = inRoom ? "room" : stageUrl(id, env);
   if (!url) return fail(SHARE_WHY);
-  const o = await runner.open(id, d.startUrl);
-  if (!o.ok) { patch(id, (x) => { x.demo = { state: "failed", step: 0, error: o.error }; }); return fail(o.error, 502); }
+  if (!inRoom) { const bad = await addressProblem(url, f); if (bad) { const msg = `${bad} ${ADDRESS_FIX}`; patch(id, (x) => { x.demo = { state: "failed", step: 0, error: msg }; }); return fail(msg, 502); } }
+  const which = demoBrowserOf(m, d, env);
+  chosen.set(id, browserFor(which.kind));
+  let o = await runner.open(id, d.startUrl);
+  let fellBack = false;
+  if (!o.ok && which.auto && which.kind === "openmausbot") { // nobody chose a browser and OpenMausBot is not answering: use the built-in one rather than fail
+    await runner.close(id); fellBack = true;
+    chosen.set(id, browserFor("playwright"));
+    o = await runner.open(id, d.startUrl);
+  }
+  if (!o.ok) { chosen.delete(id); patch(id, (x) => { x.demo = { state: "failed", step: 0, error: o.error }; }); return fail(o.error, 502); }
   try { await startScreenshare(m.botId, url, env, f); }
   catch (e) { await runner.close(id); const msg = e instanceof Error ? e.message : "Could not start the screen share."; patch(id, (x) => { x.demo = { state: "failed", step: 0, error: msg }; }); return fail(msg, 502); }
-  const out = patch(id, (x) => { x.demo = { state: "running", step: 0 }; })!;
+  const out = patch(id, (x) => { x.demo = { state: "running", step: 0, ...(fellBack ? { info: "The OpenMausBot browser is not running, so the built-in browser shows this demo." } : {}) }; })!;
   pushDemo(id);
   const runNo = m.demoRunNo ?? 0;
   patch(id, (x) => { x.demoRunNo = runNo + 1; });
@@ -1088,6 +1309,7 @@ export async function startShare(id: string, env: RecallEnv = process.env, f: Fe
   if (!inRoom && !supportsScreenshare(env)) return fail("Sharing slides needs Recall as the meeting service. Set MEETING_BOT_PROVIDER=recall.");
   const url = inRoom ? "room" : stageUrl(id, env);
   if (!url) return fail(SHARE_WHY);
+  if (!inRoom) { const bad = await addressProblem(url, f); if (bad) { const msg = `${bad} ${ADDRESS_FIX}`; patch(id, (x) => { x.shareError = msg; }); return fail(msg, 502); } }
   try { await startScreenshare(m.botId, url, env, f); }
   catch (e) { const msg = e instanceof Error ? e.message : "Could not start the screen share."; patch(id, (x) => { x.shareError = msg; }); return fail(msg, 502); }
   const started: Result<Meeting> = { ok: true, value: patch(id, (x) => { x.sharing = true; x.shareError = undefined; x.slideIndex = clampSlide(getDeck(x.deckId!)!, x.slideIndex ?? 0); x.furthestSlide = Math.max(x.furthestSlide ?? 0, x.slideIndex); x.transcript.push({ t: Date.now(), speaker: "AI", text: "Started sharing the slides.", ai: true }); })! };
@@ -1261,7 +1483,7 @@ function withSlide<T extends Pick<Meeting, "deckId" | "sharing" | "slideIndex"> 
  * then moves on and narrates the next slide; the last slide ends with a closing question. A person speaking holds it back (the AI answers first),
  * and nothing an attendee says or types can move a slide: only this timer and the owner's buttons do. Answers off, pause or leaving stop it.
  */
-const DECK_QUESTION_MS = 12_000, DECK_AFTER_ANSWER_MS = 10_000, DECK_HOLD_MS = 8_000, SPEECH_WPS = 2.6;
+const DECK_QUESTION_MS = ANSWER_WAIT_MS, DECK_AFTER_ANSWER_MS = 10_000, DECK_HOLD_MS = 8_000, SPEECH_WPS = 2.6;
 const deckTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const stopDeckTimer = (id: string): void => { const t = deckTimers.get(id); if (t) clearTimeout(t); deckTimers.delete(id); };
 export function armDeck(id: string, env: RecallEnv = process.env, f: Fetch = fetch, waitMs?: number): void {

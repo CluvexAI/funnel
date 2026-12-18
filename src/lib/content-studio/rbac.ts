@@ -22,7 +22,9 @@ export type CsPermission =
   | "kill_switch"
   | "brand.edit"
   | "settings.edit"
-  | "research.run";
+  | "research.run"
+  | "flyer.view"
+  | "flyer.edit";
 
 export const MATRIX: Record<CsRole, CsPermission[]> = {
   owner: [
@@ -38,6 +40,8 @@ export const MATRIX: Record<CsRole, CsPermission[]> = {
     "brand.edit",
     "settings.edit",
     "research.run",
+    "flyer.view",
+    "flyer.edit",
   ],
   manager: [
     "studio.view",
@@ -48,8 +52,10 @@ export const MATRIX: Record<CsRole, CsPermission[]> = {
     "media.upload",
     "publish.manage",
     "research.run",
+    "flyer.view",
+    "flyer.edit",
   ],
-  viewer: ["studio.view"],
+  viewer: ["studio.view", "flyer.view"],
 };
 
 export function roleHas(role: CsRole, permission: CsPermission): boolean {

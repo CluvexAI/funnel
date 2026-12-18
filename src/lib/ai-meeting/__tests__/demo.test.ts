@@ -133,6 +133,41 @@ describe("a live demo in a Cluvex room", () => {
     await store.stopDemo(id, ENV, net.f);
     expect((await room.poll(id, j.peer, 0, 0)).events.filter((e) => e.kind === "demo").pop()).toMatchObject({ demo: null });
   });
+  it("still finishes when a browser in the room says it is speaking and never says it has stopped", async () => {
+    const { r, log } = fakeRunner();
+    const { store, room, id, net } = await setup(r);
+    const j = room.join(id, "Sam");
+    if (!j.ok) throw new Error("join");
+    room.setSpeech(id, true); // stuck: no "done" report ever comes
+    await store.startDemo(id, ENV, net.f);
+    await until(() => store.getMeeting(id)!.demo?.state === "done", 8000);
+    expect(store.getMeeting(id)!.demo?.state).toBe("done"); // the wait for the voice is capped, so the demo is never held for ever
+    expect(log.filter((l) => l.startsWith("step")).length).toBe(2);
+  });
+  it("asks for 30 seconds to answer a question, and goes on at once when somebody answers, after the AI has replied", async () => {
+    const { r, log } = fakeRunner();
+    const { store, room, id, net } = await setup(r, [{ action: "say", say: "Does that make sense so far?" }, { action: "click", target: "Reports", say: "Now the reports." }]);
+    const j = room.join(id, "Sam");
+    if (!j.ok) throw new Error("join");
+    await store.startDemo(id, ENV, net.f);
+    await until(() => store.getMeeting(id)!.transcript.some((l) => l.text === "Does that make sense so far?"));
+    expect(log.some((l) => l.startsWith("step click"))).toBe(false); // it has asked, and is waiting
+    store.roomLine(id, "Sam", "Yes, go on please", false);
+    await until(() => store.getMeeting(id)!.demo?.state === "done", 8000);
+    expect(store.getMeeting(id)!.demo?.state).toBe("done");
+    expect(log.some((l) => l.startsWith("step click"))).toBe(true);
+  });
+  it("tells a question from a statement", async () => {
+    const { asksQuestion } = await import("../store");
+    expect(asksQuestion("Does that make sense?")).toBe(true);
+    expect(asksQuestion('Do you see it? ')).toBe(true);
+    expect(asksQuestion("क्या आप समझ गए?")).toBe(true);
+    expect(asksQuestion('He said "is it ready?"')).toBe(true);
+    expect(asksQuestion("Now the reports.")).toBe(false);
+    expect(asksQuestion("Ask me anything? Then we go on.")).toBe(false);
+    const { ANSWER_WAIT_MS } = await import("../types");
+    expect(ANSWER_WAIT_MS).toBe(30_000);
+  });
   it("stops after three failed steps with a spoken apology, and closes the browser", async () => {
     const { r, log } = fakeRunner((s) => s.action !== "say");
     const { store, id, net } = await setup(r, [{ action: "click", target: "A" }, { action: "click", target: "B" }, { action: "click", target: "C" }, { action: "click", target: "D" }]);

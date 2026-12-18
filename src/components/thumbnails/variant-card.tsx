@@ -2,13 +2,14 @@
 
 import { ANGLE_LABEL, type ThumbnailVariant } from "@/lib/thumbnails/types";
 import { LAYOUTS } from "@/lib/thumbnails/presets";
+import { QualityReportPanel } from "./quality-report";
 import { ThumbView } from "./thumb-view";
 
 const tone = (n: number) => (n >= 85 ? "#22C55E" : n >= 65 ? "#EAB308" : "#EF4444");
 
-export function VariantCard({ v, picked, busy, onPick, onEdit, onFavourite, onRegenerate, onDuplicate, onColours, onRemove, onExport }: {
+export function VariantCard({ v, picked, busy, onPick, onEdit, onFavourite, onRegenerate, onDuplicate, onColours, onRemove, onExport, onCheck }: {
   v: ThumbnailVariant; picked: boolean; busy: boolean;
-  onPick: () => void; onEdit: () => void; onFavourite: () => void; onRegenerate: () => void; onDuplicate: () => void; onColours: () => void; onRemove: () => void; onExport: (f: "jpg" | "png") => void;
+  onPick: () => void; onEdit: () => void; onFavourite: () => void; onRegenerate: () => void; onDuplicate: () => void; onColours: () => void; onRemove: () => void; onExport: (f: "jpg" | "png") => void; onCheck: () => void;
 }) {
   const tall = (v.spec.aspect ?? "16:9") !== "16:9";
   return (
@@ -26,6 +27,10 @@ export function VariantCard({ v, picked, busy, onPick, onEdit, onFavourite, onRe
         {tall ? <span className="tg-chip">{v.spec.aspect}</span> : null}
         <span className="tg-chip" title={v.origin === "model" ? "The words were written by the AI model." : "The words were written by the built-in rules."}>{v.origin === "model" ? "AI words" : "Rule words"}</span>
       </div>
+      <details style={{ fontSize: "0.78rem" }}>
+        <summary style={{ cursor: "pointer", color: "var(--text-secondary)" }}>{v.quality ? `Quality report: ${v.quality.total}/100, ${v.quality.decision === "approve" ? "approved" : v.quality.decision === "improve" ? "improve" : "regenerate"}` : "Quality report"}</summary>
+        <div style={{ paddingTop: 6 }}><QualityReportPanel v={v} busy={busy} onCheck={onCheck} /></div>
+      </details>
       {v.score.checks.length ? <ul style={{ margin: 0, paddingLeft: "1.1rem", fontSize: "0.76rem", color: "var(--text-secondary)" }}>{v.score.checks.slice(0, 2).map((c) => <li key={c.id}>{c.tip}</li>)}</ul> : null}
       {v.note ? <p style={{ margin: 0, fontSize: "0.74rem", color: "var(--warning, #EAB308)" }}>{v.note}</p> : null}
       <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>

@@ -1,9 +1,15 @@
 // What the admin screens load: the registry rows and one agent's whole profile, built from the store. Secrets never appear here:
 // a connector shows only whether its environment variable is set.
 
+import { getAgentNotify, inboxOf } from "./notify/store";
+import { listTasks, queuePosition } from "./long-tasks/store";
+import { listWorkers } from "./long-tasks/workers";
+import { getConfig as getProactiveConfig, listWakes, modelWakesToday, peekEvents } from "./proactivity/store";
+import { EVENT_CATALOG, MAX_HEARTBEAT_MIN, MAX_MODEL_WAKES_PER_DAY, MIN_HEARTBEAT_MIN } from "./proactivity/types";
 import { pluginManifests } from "./plugins";
 import { listAudit } from "@/lib/admin/audit";
 import { promptForVersion } from "./runtime";
+import { indexStatus } from "./memory-index";
 import { checkAgent } from "./conformance";
 import { PARAM_SCHEMAS } from "./params";
 import { wiringFor } from "./wiring";
@@ -12,7 +18,7 @@ import { listOutputs } from "./output-store";
 import { isOverlayAgent } from "./use";
 import { lastPassRate, outcomeCounts, statsByVersion, versionStats } from "./stats";
 import {
-  allRuns, draftVersion, getAgent, getAgentConnectors, getGuardrails, getDuties, getOutputSpec, getGlobalPolicy, getMemory, getPolicy, getTiers, listAgents, listApprovals, listConnectors, listFiles, listReviews, listRuns,
+  allRuns, getTaskAccess, draftVersion, getAgent, getAgentConnectors, getAgentSkills, listSkills, getGuardrails, getDuties, getOutputSpec, getGlobalPolicy, getMemory, getPolicy, getTiers, listAgents, listApprovals, listConnectors, listFiles, listReviews, listRuns,
   listSchedules, listSuggestions, listTestRuns, listTests, listVersions, liveVersion, masterPaused, spendThisMonth, capStatus, getSettings, allSchedules, spendThisMonthAll,
 } from "./store";
 import { CLASS_LABEL, type Agent, type Connector } from "./types";
@@ -96,6 +102,14 @@ export function profilePayload(slug: string, now = Date.now()) {
     otherAgents: listAgents().filter((x) => x.slug !== slug).map((x) => ({ slug: x.slug, name: x.name, cls: x.cls })),
     agentConnectors: getAgentConnectors(slug),
     memory: getMemory(slug),
+    memoryIndex: indexStatus(slug),
+    longTasks: listTasks(slug).map((t) => ({ ...t, queuePosition: t.status === "queued" ? queuePosition(t.id, Date.now()) : 0 })),
+    taskAccess: getTaskAccess(slug),
+    notify: { config: getAgentNotify(slug), inbox: inboxOf(slug, 30) },
+    proactivity: { config: getProactiveConfig(slug), wakes: listWakes(slug).slice(0, 30), pendingEvents: peekEvents(slug).length, catalog: EVENT_CATALOG, minutes: { min: MIN_HEARTBEAT_MIN, max: MAX_HEARTBEAT_MIN }, modelWakesToday: modelWakesToday(slug, Date.now()), modelWakesPerDay: MAX_MODEL_WAKES_PER_DAY },
+    workers: listWorkers(),
+    skillLibrary: listSkills(),
+    agentSkills: getAgentSkills(slug).map((s) => s.name),
     schedules: listSchedules(slug),
     tests: listTests(slug),
     testRuns: listTestRuns(slug, 10),

@@ -299,6 +299,8 @@ export interface CsAlert {
   readAt: number | null;
 }
 
+import type { FlyerProject, SavedOffer } from "./flyer/types";
+
 export interface CsDb {
   version: number;
   brandProfiles: BrandProfile[];
@@ -313,6 +315,9 @@ export interface CsDb {
   audit: CsAuditEntry[];
   settings: CsSettings[];
   alerts: CsAlert[];
+  /** Flyer Studio: flyers and saved offers, per portal (see flyer/). */
+  flyers: FlyerProject[];
+  flyerOffers: SavedOffer[];
   /** Idempotency replay guard for mutation endpoints. */
   idempotency: Record<string, true>;
 }

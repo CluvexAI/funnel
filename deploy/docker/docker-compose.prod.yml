@@ -18,6 +18,8 @@ services:
       # DOGRAH_API_URL / DOGRAH_UI_URL / OPEN_HIGGSFIELD_URL in .env.production.
       DOGRAH_AUTOSTART: "0"
       AI_VIDEO_AUTOSTART: "0"
+    # Chromium (AI Meeting live demos) needs more than Docker's 64 MB default shared memory.
+    shm_size: "1gb"
     # Only reachable from the host: Caddy (or nginx) on the host terminates HTTPS and proxies to it.
     ports:
       - "127.0.0.1:3000:3000"

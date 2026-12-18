@@ -10,7 +10,7 @@ export const POST = ownerRoute(async (request: NextRequest) => {
   await connection();
   const j = await readJson(request);
   if ("blocked" in j) return j.blocked;
-  const r = previewStream(str(j.body.personaId), str(j.body.text));
+  const r = previewStream(str(j.body.personaId), str(j.body.text), { history: j.body.history, next: j.body.next === true });
   if (!r.ok) return failure({ error: r.error, code: "invalid", status: r.status ?? 400 });
   const enc = new TextEncoder();
   const gen = r.value;

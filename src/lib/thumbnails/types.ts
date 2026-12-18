@@ -93,6 +93,40 @@ export interface ThumbnailSpec {
   logo: string; // "" = none, otherwise an /api/uploads/... or /api/sync/... path
 }
 
+// ── Quality evaluation: the 100-point report one variant gets from the Quality Assurance Engine (quality.ts) ──
+export const QUALITY_CATEGORIES = ["visual", "marketing", "text", "subject", "technical", "brand"] as const;
+export type QualityCategory = (typeof QUALITY_CATEGORIES)[number];
+/** Points each category is worth. They add up to 100. */
+export const CATEGORY_MAX: Record<QualityCategory, number> = { visual: 25, marketing: 25, text: 15, subject: 15, technical: 10, brand: 10 };
+export const CATEGORY_LABEL: Record<QualityCategory, string> = { visual: "Visual quality", marketing: "Marketing potential", text: "Typography", subject: "Subject quality", technical: "Technical quality", brand: "Branding" };
+export type QualityGrade = "excellent" | "good" | "average" | "poor";
+export type QualityDecision = "approve" | "improve" | "regenerate";
+export const GRADE_LABEL: Record<QualityGrade, string> = { excellent: "Excellent: ready to publish", good: "Good: minor improvements", average: "Average: needs optimisation", poor: "Poor: regenerate" };
+export interface QualityParam {
+  id: string; category: QualityCategory; label: string; max: number;
+  /** Points earned. Null when this check does not apply or could not be made (it is left out of the category score). */
+  score: number | null;
+  /** measured: from the rendered picture or the layout. estimated: rules on the words and design. model: an AI model read the words. */
+  source: "measured" | "estimated" | "model";
+  note?: string;
+}
+export interface QualityDefect { id: string; category: QualityCategory; label: string; severity: "minor" | "major" | "critical"; tip: string }
+export interface QualityReport {
+  total: number; grade: QualityGrade; decision: QualityDecision;
+  categories: Record<QualityCategory, { score: number; max: number }>;
+  params: QualityParam[]; defects: QualityDefect[]; suggestions: string[];
+  /** Whether the rendered picture was measured (sharpness, contrast, size). False when it could not be rendered. */
+  measured: boolean;
+  reviewedBy: "model" | "rules";
+  /** What the engine changed by itself before this report. */
+  autoFixes: string[];
+  /** Totals of earlier checks of this variant, oldest first. */
+  history: number[];
+  checkedAt: number;
+}
+/** The marketing score is an estimate of creative quality from the picture and the words. It cannot predict real clicks. */
+export const CTR_NOTE = "Marketing potential is an estimate of creative quality, not a prediction of clicks. Confirm it with real impressions, click rate and A/B tests once the thumbnail is live.";
+
 export interface VariantScore { total: number; checks: { id: string; level: "ok" | "warn" | "fail"; tip: string }[] }
 
 export interface ThumbnailVariant {
@@ -104,6 +138,8 @@ export interface ThumbnailVariant {
   note: string;
   reason: string;
   score: VariantScore;
+  /** The full quality report. Missing on older variants and cleared when the design is edited (check again to refresh it). */
+  quality?: QualityReport;
   favourite: boolean;
   exportUrl?: string;
   createdAt: number;

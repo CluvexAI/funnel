@@ -7,6 +7,7 @@
 // acknowledges in the same save. That keeps one writer for the CRM and means a visitor's lead is stored in
 // InsForge the moment it is submitted, even when nobody has the console open.
 
+import { emitAgentEvent } from "@/lib/agents/proactivity/events";
 import { randomBytes } from "node:crypto";
 import { workspaceOfPage } from "@/lib/sync/store";
 import { resellerWorkspaces } from "@/lib/workspace";
@@ -154,6 +155,8 @@ function appendCaptureIn(ws: string | null, input: Record<string, unknown>, now:
   // Real, masked social proof for the page this came from ("Asha K. just signed up").
   const meta = (input.sourceMeta ?? {}) as { url?: string };
   recordRecent(pageKeyFor(input.sourcePageId, meta.url), String(input.name), now);
+  // Agents that asked to be woken for new leads are told (a short, cleaned pointer; never the phone or email).
+  emitAgentEvent("lead.captured", { name: input.name, city: input.city, category: input.category, source: meta.url }, ws, now);
   return { ok: true };
 }
 
@@ -174,6 +177,9 @@ export function appendInternal(ws: string | null, raw: unknown, now = Date.now()
   if (items.length >= MAX_INBOX) return { ok: false, status: 503, error: "Too many items are waiting. Try again shortly." };
   items.push({ id: `evt_${randomBytes(9).toString("base64url")}`, receivedAt: now, input: {}, event });
   writeInbox(items, ws);
+  const biz = (event as { business?: { name?: string; city?: string; category?: string } }).business ?? {};
+  if (event.kind === "audit_lead") emitAgentEvent("audit.completed", { name: biz.name, city: biz.city, category: biz.category, score: (event as { score?: number | null }).score }, ws, now);
+  else if (event.kind === "lead_won") emitAgentEvent("client.won", { name: biz.name, city: biz.city }, ws, now);
   return { ok: true, deduped: false };
 }
 

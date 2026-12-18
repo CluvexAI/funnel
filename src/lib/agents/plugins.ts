@@ -3,6 +3,7 @@
 
 import { assertPublicUrl, type ToolDeps } from "./net-guard";
 import { LC_CATALOG, jsonSchemaOf, runLcTool } from "./langchain-catalog";
+import { APP_PLUGINS, PROVIDER_PLUGINS } from "./plugins-extra";
 
 export interface PluginSetting { key: string; label: string; hint?: string; type: "text" | "number" | "boolean" | "select"; options?: string[]; default?: string }
 export interface PluginFn {
@@ -10,6 +11,8 @@ export interface PluginFn {
   description: string;
   inputSchema: Record<string, unknown>;
   readOnly: boolean;
+  /** A change that is NOT made when the agent asks: it waits for a person to approve it, and is made (by this same function, with the same arguments) when they do. */
+  applyOnApproval?: boolean;
   run: (args: Record<string, unknown>, config: Record<string, string>, deps: ToolDeps) => Promise<string>;
 }
 export interface PluginManifest {
@@ -105,7 +108,7 @@ const LANGCHAIN: PluginManifest[] = LC_CATALOG.map((e) => ({
   functions: [{ name: e.fn, description: e.fnDescription, readOnly: true, inputSchema: jsonSchemaOf(e.schema), run: (a, cfg, deps) => runLcTool(e, a, cfg, deps) }],
 }));
 
-export const PLUGINS: PluginManifest[] = [...BUILT_IN, ...LANGCHAIN];
+export const PLUGINS: PluginManifest[] = [...BUILT_IN, ...PROVIDER_PLUGINS, ...APP_PLUGINS, ...LANGCHAIN];
 
 export const findPlugin = (id: string): PluginManifest | undefined => PLUGINS.find((p) => p.id === id);
 

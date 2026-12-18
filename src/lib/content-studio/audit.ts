@@ -42,7 +42,14 @@ export type CsAuditAction =
   | "pause_all.on"
   | "pause_all.off"
   | "analytics.synced"
-  | "learnings.updated";
+  | "learnings.updated"
+  | "flyer.created"
+  | "flyer.updated"
+  | "flyer.generated"
+  | "flyer.regenerated"
+  | "flyer.exported"
+  | "flyer.attached"
+  | "flyer.deleted";
 
 export interface CsAuditInput {
   portalId: string;

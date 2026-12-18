@@ -4,6 +4,7 @@
 // the AI's events (see lib/ai-meeting/room.ts). Everything a person types or says is shown as plain text, never as HTML.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BlockedAlert } from "@/components/ai-meeting/blocked-alert";
+import { langOfText, sentencePieces } from "@/lib/ai-meeting/speech-text";
 import type { BlockedKind } from "@/lib/ai-meeting/browser";
 import type { DemoView, RoomEvent, SlideView } from "@/lib/ai-meeting/room";
 
@@ -16,6 +17,16 @@ type SpeechRec = { lang: string; continuous: boolean; interimResults: boolean; o
 const panel: React.CSSProperties = { background: "#14141c", border: "1px solid #2a2a38", borderRadius: 12 };
 const btn: React.CSSProperties = { background: "#232333", color: "#f4f4f8", border: "1px solid #3a3a4e", borderRadius: 10, padding: "8px 14px", cursor: "pointer", font: "inherit" };
 
+/** The voices of this browser; they can load a moment after the page does. */
+function loadVoices(synth: SpeechSynthesis): Promise<SpeechSynthesisVoice[]> {
+  const have = synth.getVoices();
+  if (have.length) return Promise.resolve(have);
+  return new Promise((resolve) => {
+    const done = () => { synth.removeEventListener("voiceschanged", done); resolve(synth.getVoices()); };
+    synth.addEventListener("voiceschanged", done);
+    setTimeout(done, 1500);
+  });
+}
 function Video({ stream, muted, mirror, cover }: { stream: MediaStream | null; muted?: boolean; mirror?: boolean; cover?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => { const v = ref.current; if (v && v.srcObject !== stream) { v.srcObject = stream; if (stream) void v.play().catch(() => undefined); } }, [stream]);
@@ -43,6 +54,7 @@ export function RoomPage({ id, token }: { id: string; token: string }) {
   const [camOn, setCamOn] = useState(true);
   const [sharing, setSharing] = useState(false);
   const [blocked, setBlocked] = useState<BlockedKind | null>(null);
+  const [voiceNote, setVoiceNote] = useState("");
   const [note, setNote] = useState("");
   const [, bump] = useState(0);
   const [local, setLocal] = useState<MediaStream | null>(null);
@@ -72,27 +84,60 @@ export function RoomPage({ id, token }: { id: string; token: string }) {
   }, [base]);
 
   // ── The AI's voice: its audio when it has one, else this browser's own voice. One line at a time, and the microphone's transcriber waits meanwhile. ──
+  // Browser speech is known to stop without ever saying it has finished (long text, a background tab, a missing voice). Every line therefore
+  // has a time limit, is read in short pieces, and the room tells the server when it is speaking, so a stuck line can never silence the rest.
+  const utterRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const reportSpeech = useCallback((busy: boolean) => { void post("speech", { peer: me.current.peer, busy }); }, [post]);
+  const playClip = useCallback((id: string): Promise<void> => new Promise((resolve) => {
+    const a = new Audio(`${base}/clip?id=${encodeURIComponent(id)}`);
+    let over = false;
+    let dog: ReturnType<typeof setTimeout> | null = null;
+    const fin = () => { if (over) return; over = true; if (dog) clearTimeout(dog); resolve(); };
+    const arm = (ms: number) => { if (dog) clearTimeout(dog); dog = setTimeout(() => { try { a.pause(); } catch { /* gone */ } fin(); }, ms); };
+    arm(45_000);
+    a.onloadedmetadata = () => arm((Number.isFinite(a.duration) ? a.duration : 30) * 1000 + 5000);
+    a.onended = fin; a.onerror = fin;
+    a.play().catch((e) => { if (e instanceof DOMException && e.name === "NotAllowedError") setBlocked("audio"); fin(); });
+  }), [base]);
+  const speakText = useCallback(async (text: string): Promise<void> => {
+    const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
+    if (!synth) return;
+    const lang = langOfText(text, me.current.lang);
+    const voices = await loadVoices(synth);
+    const want = lang.slice(0, 2).toLowerCase();
+    const voice = voices.find((x) => x.lang.toLowerCase().replace("_", "-").startsWith(want));
+    if (!voice && want !== "en") setVoiceNote(`This browser has no ${want === "hi" ? "Hindi" : lang} voice installed, so the AI may be silent. Install one in your system's language settings, or give the persona its own voice.`);
+    else setVoiceNote("");
+    for (const piece of sentencePieces(text)) {
+      await new Promise<void>((resolve) => {
+        const u = new SpeechSynthesisUtterance(piece);
+        utterRef.current = u; // some browsers drop an utterance (and its end event) once it is garbage collected
+        u.lang = voice ? voice.lang : lang;
+        if (voice) u.voice = voice;
+        let over = false;
+        const fin = () => { if (over) return; over = true; clearTimeout(dog); resolve(); };
+        const dog = setTimeout(() => { try { synth.cancel(); } catch { /* gone */ } fin(); }, Math.max(6000, piece.length * 120 + 4000));
+        u.onend = fin; u.onerror = fin;
+        try { if (synth.speaking || synth.pending) synth.cancel(); synth.resume(); synth.speak(u); } catch { fin(); }
+      });
+    }
+  }, []);
   const playNext = useCallback(async () => {
     if (aiBusy.current) return;
     const item = aiQueue.current.shift();
-    if (!item) { setAiSpeaking(false); return; }
-    aiBusy.current = true; setAiSpeaking(true); rec.current?.abort();
-    const done = () => { aiBusy.current = false; void playNext(); };
-    if (item.clip) {
-      const a = new Audio(`${base}/clip?id=${encodeURIComponent(item.clip)}`);
-      a.onended = done; a.onerror = done;
-      a.play().catch((e) => { if (e instanceof DOMException && e.name === "NotAllowedError") setBlocked("audio"); done(); });
-      return;
-    }
-    const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
-    if (!synth) { done(); return; }
-    const u = new SpeechSynthesisUtterance(item.text);
-    u.lang = me.current.lang;
-    const v = synth.getVoices().find((x) => x.lang.toLowerCase().startsWith(me.current.lang.slice(0, 2).toLowerCase()));
-    if (v) u.voice = v;
-    u.onend = done; u.onerror = done;
-    synth.resume(); synth.speak(u);
-  }, [base]);
+    if (!item) { setAiSpeaking(false); reportSpeech(false); return; }
+    aiBusy.current = true; setAiSpeaking(true); reportSpeech(true); rec.current?.abort();
+    try {
+      await Promise.race([item.clip ? playClip(item.clip) : speakText(item.text), new Promise<void>((r) => setTimeout(r, 90_000))]);
+    } catch { /* one bad line must not stop the next */ }
+    aiBusy.current = false;
+    void playNext();
+  }, [playClip, speakText, reportSpeech]);
+  useEffect(() => { // while it is speaking, tell the server every few seconds, so a demo waits for the voice
+    if (!aiSpeaking) return;
+    const t = setInterval(() => reportSpeech(true), 10_000);
+    return () => clearInterval(t);
+  }, [aiSpeaking, reportSpeech]);
 
   // ── Calls between people ──
   const sendSignal = useCallback((to: string, data: unknown) => { void post("signal", { peer: me.current.peer, to, data }); }, [post]);
@@ -400,6 +445,7 @@ export function RoomPage({ id, token }: { id: string; token: string }) {
           {access === "waiting" ? <div role="status" style={{ fontSize: 14, color: "#fbbf24" }}>{waitingToJoin ? "Waiting for the host to start the meeting. You will be let in as soon as it starts, so stay on this page." : "The host has not started this meeting yet. Enter your name and press Join: you will be let in as soon as it starts."}</div> : null}
           {err ? <div role="alert" style={{ color: "#f87171", fontSize: 14 }}>{err}</div> : null}
           {blocked ? <BlockedAlert kind={blocked} onClose={() => setBlocked(null)} /> : null}
+          {voiceNote ? <div role="status" style={{ fontSize: 12, color: "#fbbf24", padding: "4px 0" }}>{voiceNote}</div> : null}
           <button type="submit" disabled={phase === "joining" || waitingToJoin} style={{ ...btn, background: "#4f46e5", borderColor: "#4f46e5" }}>{phase === "joining" ? "Joining…" : waitingToJoin ? "Waiting for the host…" : "Join"}</button>
         </form>
       </main>

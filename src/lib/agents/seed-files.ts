@@ -94,7 +94,7 @@ JSON only: {"suggestions": [five strings]} for suggest, {"offer": string} for im
     contract: ["20", "3", "sunrise", "ocean", "bold", "fresh", "night", "1200", "628"],
     files: [
       skill("ad-image-creative", "How the ad image is drawn from the brief Create Ad writes, and what an administrator can change.", `
-# Ad image creative (rules, no model)
+# Ad image creative (fixed rules decide; Claude explains)
 
 This employee draws; it does not write. The browser renders the brief from Create Ad as a 1200 by 628 offer graphic (the 1.91:1 link-ad ratio).
 
@@ -555,7 +555,7 @@ Flag a scene that is vague, has nothing moving, has more than one action, asks f
     contract: ["learning", "scale", "hold", "improve", "pause", "500", "30", "1.2", "0.5", "20"],
     files: [
       skill("roas-employee", "How the Sales / ROAS employee judges each running campaign against the owner's goal and what it may propose.", `
-# Sales / ROAS employee (rules, no model)
+# Sales / ROAS employee (fixed rules decide; Claude explains)
 
 Compares each active campaign with the owner's target ROAS over the last 14 days and proposes the next step. Every proposal is an ordinary recommendation the owner approves.
 

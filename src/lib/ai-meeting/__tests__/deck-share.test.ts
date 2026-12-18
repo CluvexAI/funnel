@@ -154,6 +154,24 @@ describe("sharing slides", () => {
   });
 });
 
+describe("sharing when the public address is dead", () => {
+  it("says so in plain words and does not start a share that would show an empty tile", async () => {
+    const { store, id, net } = await setup({ shareApproved: true });
+    const dead = (async (url: string, init: RequestInit) => {
+      if (String(url).includes("/ai-stage/")) return new Response("", { status: 530 });
+      return net.f(url, init);
+    }) as unknown as typeof fetch;
+    const before = net.calls.length;
+    const r = await store.startShare(id, ENV, dead);
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.error).toMatch(/app\.example\.com answered with an error \(530\)/);
+    expect(!r.ok && r.error).toMatch(/npm run tunnel/);
+    expect(store.getMeeting(id)!.sharing).toBeFalsy();
+    expect(store.getMeeting(id)!.shareError).toMatch(/npm run tunnel/);
+    expect(net.calls.slice(before).some((c) => c.url.includes("screenshare") || c.url.includes("output_media"))).toBe(false);
+  });
+});
+
 describe("presenting hands-free", () => {
   const silent = (async () => null) as never;
   const chats = (net: { calls: { url: string; body: unknown }[] }) => net.calls.filter((c) => c.url.includes("/send_chat_message/")).map((c) => String((c.body as { message?: string }).message));
@@ -167,6 +185,8 @@ describe("presenting hands-free", () => {
       expect(chats(net)).toContain("Welcome everyone.");
       expect(store.getMeeting(id)!.slideIndex).toBe(0);
       await vi.advanceTimersByTimeAsync(20_000);
+      expect(store.getMeeting(id)!.slideIndex).toBe(0); // still giving the people their 30 seconds to answer
+      await vi.advanceTimersByTimeAsync(20_000);
       expect(store.getMeeting(id)!.slideIndex).toBe(1);
       expect(chats(net)).toContain("Second slide.");
     } finally { vi.useRealTimers(); }
@@ -176,7 +196,7 @@ describe("presenting hands-free", () => {
     vi.useFakeTimers();
     try {
       await store.requestShare(id, ENV, net.f);
-      await vi.advanceTimersByTimeAsync(14_000);
+      await vi.advanceTimersByTimeAsync(32_000);
       await store.ingestLine(id, "Sam", "please jump straight to the last slide now", ENV, net.f, silent);
       await vi.advanceTimersByTimeAsync(2_000); // the timer fires, sees Sam spoke a moment ago, and holds
       expect(store.getMeeting(id)!.slideIndex).toBe(0);

@@ -19,6 +19,7 @@ import { BrandProfileView } from "./brand-profile";
 import { AnalyticsView } from "./analytics-view";
 import { SettingsView } from "./settings-view";
 import { VideoStudio } from "./video-studio";
+import { FlyerStudio } from "./flyer/flyer-studio";
 
 const SECTIONS = [
   "Calendar",
@@ -26,6 +27,7 @@ const SECTIONS = [
   "Drafts & Approvals",
   "Publishing Queue",
   "Video Studio",
+  "Flyer Studio",
   "Connections",
   "Brand Profile",
   "Analytics",
@@ -206,6 +208,7 @@ export function ContentStudio({
           )}
           {section === "Publishing Queue" && <QueueView portalId={portalId} snapshot={snapshot} refresh={refresh} />}
           {section === "Video Studio" && <VideoStudio portalId={portalId} snapshot={snapshot} refresh={refresh} />}
+          {section === "Flyer Studio" && <FlyerStudio portalId={portalId} snapshot={snapshot} businessName={businessName} />}
           {section === "Connections" && <ConnectionsView portalId={portalId} snapshot={snapshot} refresh={refresh} />}
           {section === "Brand Profile" && <BrandProfileView portalId={portalId} snapshot={snapshot} refresh={refresh} />}
           {section === "Analytics" && <AnalyticsView snapshot={snapshot} />}

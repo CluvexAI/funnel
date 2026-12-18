@@ -129,6 +129,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/control/plans", icon: "settings", label: "Plans and limits" },
   { href: "/control/support", icon: "headset", label: "Support inbox" },
   { href: "/control/notifications", icon: "bell", label: "Notifications" },
+  { href: "/control/openmausbot", icon: "ads", label: "OpenMausBot" },
   { href: "/control/agents", icon: "ads", label: "AI agents" },
   { href: "/control/omniroute", icon: "ads", label: "OmniRoute" },
   { href: "/control/tracking", icon: "ads", label: "Lead tracking" },

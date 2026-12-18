@@ -4,6 +4,7 @@
 // lib/client-portals/store.ts: one read → mutate → write cycle per call.
 
 import { docIO } from "@/lib/insforge/doc-store";
+import type { FlyerProject, SavedOffer } from "./flyer/types";
 import type {
   BrandProfile,
   CalendarItem,
@@ -36,6 +37,8 @@ export function emptyCsDb(): CsDb {
     audit: [],
     settings: [],
     alerts: [],
+    flyers: [],
+    flyerOffers: [],
     idempotency: {},
   };
 }
@@ -63,6 +66,8 @@ function sanitize(raw: unknown): CsDb {
     audit: arr<CsAuditEntry>(src.audit),
     settings: arr<CsSettings>(src.settings),
     alerts: arr<CsAlert>(src.alerts),
+    flyers: arr<FlyerProject>(src.flyers),
+    flyerOffers: arr<SavedOffer>(src.flyerOffers),
     idempotency:
       src.idempotency && typeof src.idempotency === "object" ? (src.idempotency as Record<string, true>) : {},
   };

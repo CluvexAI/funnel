@@ -81,7 +81,7 @@ describe("an external app endpoint", () => {
   it("fills the template, signs in by each auth type, shapes the answer, and keeps to its allowed hosts", async () => {
     const c = connector({ type: "app", name: "Order lookup", baseUrl: "https://api.shop.example/v1", notes: "Finds an order", secretRef: "TEST_BEARER", config: { authType: "bearer", path: "/orders/{{id}}", method: "GET", queryParams: [{ name: "expand", value: "{{what}}" }], headers: [{ name: "X-Tenant", value: "t-{{id}}" }], responsePath: "$.order.status", responseMaxChars: 50 } });
     grant(A, [{ connectorId: c.id, access: "read", scope: "" }]);
-    const d = defs.toolDefsFor(A)[0];
+    const d = defs.connectorToolDefsFor(A)[0];
     expect(d.name).toBe("order_lookup");
     expect(d.inputSchema).toMatchObject({ required: ["id", "what"] });
     expect(d.readOnly).toBe(true);
@@ -103,7 +103,7 @@ describe("an external app endpoint", () => {
       const c2 = connector({ type: "app", name: `V ${JSON.stringify(auth)}`.slice(0, 40), baseUrl: "https://api.shop.example/v1", secretRef: "TEST_BEARER", config: { path: "/ping", ...auth } });
       grant(A, [{ connectorId: c2.id, access: "read", scope: "" }]);
       seen.length = 0;
-      await tools.executeTool(A, defs.toolDefsFor(A)[0].name, {}, { fetchImpl, lookup });
+      await tools.executeTool(A, defs.connectorToolDefsFor(A)[0].name, {}, { fetchImpl, lookup });
       expect(pick(seen[0]), JSON.stringify(auth)).toBe(want);
     }
 
@@ -149,7 +149,7 @@ describe("an external app endpoint", () => {
 
 describe("plugins", () => {
   it("lists manifests, and runs the calculator, date and web reader", async () => {
-    expect(plugins.pluginManifests().map((p) => p.id)).toEqual(["datetime", "calculator", "web-reader", "lc-wikipedia", "lc-weather", "lc-unit-converter", "lc-text-stats"]);
+    expect(plugins.pluginManifests().map((p) => p.id)).toEqual(["datetime", "calculator", "web-reader", "web-search", "places-lookup", "seo-metrics", "cluvex-crm", "lc-wikipedia", "lc-weather", "lc-unit-converter", "lc-text-stats"]);
     expect(plugins.calculate("(1200 * 0.18) + 50")).toBe(266);
     expect(plugins.calculate("2^3^2")).toBe(512);
     expect(() => plugins.calculate("process.exit()")).toThrow();
@@ -159,7 +159,7 @@ describe("plugins", () => {
     const clock = connector({ type: "plugin", name: "Clock", config: { pluginId: "datetime", pluginFunction: "days_between" } });
     const reader = connector({ type: "plugin", name: "Reader", config: { pluginId: "web-reader", config: { allowedHosts: "example.com", maxChars: "200" } } });
     grant(A, [calc, clock, reader].map((c) => ({ connectorId: c.id, access: "read", scope: "" })));
-    expect(defs.toolDefsFor(A).map((d) => d.name)).toEqual(["calc__calculate", "clock__days_between", "reader__read_page"]);
+    expect(defs.connectorToolDefsFor(A).map((d) => d.name)).toEqual(["calc__calculate", "clock__days_between", "reader__read_page"]);
     expect(await tools.executeTool(A, "calc__calculate", { expression: "10/3" })).toMatchObject({ ok: true, text: "3.3" });
     expect(await tools.executeTool(A, "clock__days_between", { from: "2026-01-01", to: "2026-01-31" })).toMatchObject({ ok: true, text: "30" });
     expect((await tools.executeTool(A, "calc__calculate", { expression: "abc" })).ok).toBe(false);
@@ -205,7 +205,7 @@ describe("MCP over SSE, and stdio", () => {
     expect(c.config?.transport).toBe("stdio");
     expect((await tools.testToolConnector(c, { lookup })).message).toMatch(/cannot start programs/);
     grant(A, [{ connectorId: c.id, access: "read", scope: "" }]);
-    expect(defs.toolDefsFor(A)).toEqual([]);
+    expect(defs.connectorToolDefsFor(A)).toEqual([]);
     store.setAgentTools(A, [], admin);
   });
 });
@@ -216,7 +216,7 @@ describe("an internal AI agent as a tool", () => {
   it("maps arguments into the other agent's input, passes the chosen context, and can return JSON", async () => {
     const c = connector({ type: "agent", name: "Offer writer", target: B, notes: "Writes offers", config: { inputMapping: "Write an offer for {{business}} in {{city}}.", passContext: "summary", returnMode: "json" } });
     grant(A, [{ connectorId: c.id, access: "read", scope: "" }]);
-    const d = defs.toolDefsFor(A)[0];
+    const d = defs.connectorToolDefsFor(A)[0];
     expect(d.inputSchema).toMatchObject({ required: ["business", "city"] });
     let seen = "";
     const fetchImpl = (async (_u: unknown, init?: RequestInit) => { seen = String(init?.body); return json({ content: [{ type: "text", text: '```json\n{"offer":"10% off"}\n```' }], usage: { input_tokens: 1, output_tokens: 1 } }); }) as unknown as typeof fetch;
@@ -243,12 +243,12 @@ describe("an internal AI agent as a tool", () => {
   it("stops at the depth limit and refuses an agent that is already in the chain", async () => {
     const c = connector({ type: "agent", name: "Promoter", target: B, config: { maxDepth: 1 } });
     grant(A, [{ connectorId: c.id, access: "read", scope: "" }]);
-    const name = defs.toolDefsFor(A)[0].name;
+    const name = defs.connectorToolDefsFor(A)[0].name;
     expect((await tools.executeTool(A, name, { task: "x" }, { fetchImpl: reply("ok") })).ok).toBe(true);
     expect((await tools.executeTool(A, name, { task: "x" }, { fetchImpl: reply("ok"), depth: 1 })).text).toMatch(/depth limit/);
     const c2 = connector({ type: "agent", name: "Promoter 2", target: B, config: { maxDepth: 3 } });
     grant(A, [{ connectorId: c2.id, access: "read", scope: "" }]);
-    expect((await tools.executeTool(A, defs.toolDefsFor(A)[0].name, { task: "x" }, { fetchImpl: reply("ok"), trail: [A, B] })).text).toMatch(/would loop/);
+    expect((await tools.executeTool(A, defs.connectorToolDefsFor(A)[0].name, { task: "x" }, { fetchImpl: reply("ok"), trail: [A, B] })).text).toMatch(/would loop/);
     store.setAgentTools(A, [], admin);
   });
 });

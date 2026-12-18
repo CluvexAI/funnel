@@ -1,5 +1,5 @@
 // AI Meeting: scripted live demos. Pure checks and cleaning (no browser here), so they can be tested and used on both sides.
-import { MAX_DEMO_STEPS, MAX_LOGIN_FIELD, DEMO_ACTIONS, clip, newId, type Demo, type DemoAction, type DemoStep } from "./types";
+import { MAX_DEMO_STEPS, MAX_LOGIN_FIELD, DEMO_ACTIONS, clip, newId, type Demo, type DemoAction, type DemoBrowserKind, type DemoStep } from "./types";
 
 export const newDemoId = (): string => newId("demo");
 export const newStepId = (): string => newId("st");
@@ -34,16 +34,18 @@ export const siteOf = (host: string): string => { const p = host.toLowerCase().s
 export const sameSite = (a: string, b: string): boolean => siteOf(a) === siteOf(b);
 
 export interface DemoLoginInput { username?: unknown; password?: unknown; clear?: unknown }
-export interface DemoInput { id?: unknown; title?: unknown; startUrl?: unknown; steps?: unknown; login?: DemoLoginInput }
+export interface DemoInput { id?: unknown; title?: unknown; startUrl?: unknown; steps?: unknown; login?: DemoLoginInput; browser?: unknown }
 /** What the owner asked for the sign-in: keep what is saved, remove it, or save these (a blank password with a username keeps the saved password). */
 export type LoginChange = { kind: "keep" } | { kind: "clear" } | { kind: "set"; username: string; password: string | null };
-export type CleanDemo = { ok: true; title: string; startUrl: string; steps: DemoStep[]; login: LoginChange } | { ok: false; error: string };
+export type CleanDemo = { ok: true; title: string; startUrl: string; steps: DemoStep[]; login: LoginChange; browser?: DemoBrowserKind } | { ok: false; error: string };
 const plain = (v: unknown): string => (typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f]/g, "").slice(0, MAX_LOGIN_FIELD + 1);
 
 /** Trims and checks a demo. A step that cannot work is refused with a plain reason, so a bad script never reaches a live meeting. */
 export function cleanDemo(b: DemoInput, env: Record<string, string | undefined> = process.env, saved: { username: string } | null = null): CleanDemo {
   const title = clip(b.title, 120);
   if (!title) return { ok: false, error: "Give the demo a name." };
+  if (b.browser !== undefined && b.browser !== "auto" && b.browser !== "playwright" && b.browser !== "openmausbot") return { ok: false, error: "Choose automatic, the built-in browser or the OpenMausBot browser." };
+  const browser: DemoBrowserKind | undefined = b.browser === "openmausbot" || b.browser === "playwright" ? b.browser : undefined; // "auto" or nothing: decided when the demo runs
   const start = httpsUrl(b.startUrl, env);
   if (!start) return { ok: false, error: "The start address must be a public https address (not localhost or a private network)." };
   let login: LoginChange = { kind: "keep" };
@@ -85,7 +87,7 @@ export function cleanDemo(b: DemoInput, env: Record<string, string | undefined> 
     if (say) step.say = say; // an "Only say" step is its words, so they must be kept
     steps.push(step);
   }
-  return { ok: true, title, startUrl: start.toString(), steps, login };
+  return { ok: true, title, startUrl: start.toString(), steps, login, browser };
 }
 
 /** Short text for the model: what step the demo is on. */

@@ -7,4 +7,10 @@ export async function register() {
   // AI Meeting: send the bot into scheduled meetings when they are due (every 30 seconds).
   const { startMeetingScheduler } = await import("./lib/ai-meeting/scheduler");
   startMeetingScheduler();
+  // AI agents: background workers for long-running tasks (the queue lives in the document store; a task a stopped worker held is taken over by another).
+  const { startWorkerPool } = await import("./lib/agents/long-tasks/pool");
+  startWorkerPool();
+  // AI agents: wake on a heartbeat or an application event, decide whether it is worth their attention, and queue the work.
+  const { startProactivityScheduler } = await import("./lib/agents/proactivity/scheduler");
+  startProactivityScheduler();
 }

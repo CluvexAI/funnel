@@ -2,6 +2,8 @@
 //   GET   -> the whole profile: versions, files, guardrails, tiers, connectors, memory, schedules, tests, runs, performance, suggestions, reviews
 //   POST {action, ...} — see the switch below. Edits save to a DRAFT version and go live only on "publish"; every action is audited.
 
+import { importSkillPack } from "@/lib/agents/skill-packs";
+import { saveAgentNotify } from "@/lib/agents/notify/store";
 import { connection } from "next/server";
 import type { NextRequest } from "next/server";
 import { done, failure, readJson, str } from "@/lib/auth/http";
@@ -13,15 +15,24 @@ import { hasParamSchema, validateParams } from "@/lib/agents/params";
 import { removeAgentKey, saveAgentKey, saveConnectorWithKey, setAgentProvider } from "@/lib/agents/keys";
 import { findPlugin } from "@/lib/agents/plugins";
 import { hostAllowed, sanitizeToolConfig } from "@/lib/agents/tool-config";
-import { assertPublicUrl, STDIO_UNAVAILABLE, testToolConnector } from "@/lib/agents/tools";
+import { assertPublicUrl, runApprovedTool, STDIO_UNAVAILABLE, testToolConnector } from "@/lib/agents/tools";
 import { approveSuggestion, learnFromData, rejectSuggestion } from "@/lib/agents/improve";
+import { reviewAgentMemory } from "@/lib/agents/memory-review";
+import { syncIndex } from "@/lib/agents/memory-index";
+import { controlTask, createTask, getTask } from "@/lib/agents/long-tasks/store";
+import { startInBackground } from "@/lib/agents/long-tasks/worker";
+import { poolRunning } from "@/lib/agents/long-tasks/pool";
+import { recordAudit } from "@/lib/admin/audit";
+import { saveConfig } from "@/lib/agents/proactivity/store";
+import { wakeNow } from "@/lib/agents/proactivity/wake";
+import { calendarSignals } from "@/lib/agents/proactivity/signals";
 import { runTestSuite } from "@/lib/agents/testing";
 import { askAgent } from "@/lib/agents/ask";
 import { clearOutputs, deleteOutput, saveRunOutput } from "@/lib/agents/output-store";
 import { OUTPUT_FORMATS, type OutputFormat } from "@/lib/agents/outputs";
 import { listRuns } from "@/lib/agents/store";
 import {
-  annotateRun, copyFiles, decideApproval, deleteFile, deleteSchedule, deleteTest, discardDraft, getAgent, publishDraft, rollbackTo, saveDraft, saveSchedule, saveTest, setAgentStatus,
+  setTaskAccess, annotateRun, copyFiles, decideApproval, setApprovalResult, deleteFile, deleteSkill, saveSkill, setAgentSkills, deleteSchedule, deleteTest, discardDraft, getAgent, publishDraft, rollbackTo, saveDraft, saveSchedule, saveTest, setAgentStatus,
   getAgentConnectors, getOutputSpec, setOutputSpec, resetDuties, resetPolicy, listConnectors, setAgentTools, setConnectorTools, setAgentConnectors, setDuties, setGuardrails, setMemory, setPolicy, setTiers, updateAgentSettings, upsertFile,
 } from "@/lib/agents/store";
 import { FILE_KINDS, isToolType, type FileKind } from "@/lib/agents/types";
@@ -167,11 +178,74 @@ export const POST = adminRoute(async (request: NextRequest, actor: Actor, ctx: C
     case "reset-rules": { const out = resetPolicy(slug, actor); return ok(out, out.ok ? { policy: out.policy } : {}); }
     case "save-tiers": return ok(setTiers(slug, b.tiers, actor));
     case "save-connectors": return ok(setAgentConnectors(slug, b.connectors, actor));
-    case "save-memory": return ok(setMemory(slug, { pastChatSearch: b.pastChatSearch as boolean, memoryGeneration: b.memoryGeneration as boolean, maxKb: b.maxKb as number, retentionDays: b.retentionDays as number }, actor));
+    case "save-memory": return ok(setMemory(slug, { pastChatSearch: b.pastChatSearch as boolean, memoryGeneration: b.memoryGeneration as boolean, maxKb: b.maxKb as number, retentionDays: b.retentionDays as number, agentWrites: b.agentWrites as boolean, dailyLog: b.dailyLog as boolean, semanticSearch: b.semanticSearch as boolean }, actor));
+
+    case "review-memory": {
+      // Reads the agent's changed daily files now (without waiting for the next scheduled review) and keeps what is worth keeping.
+      const out = await reviewAgentMemory(slug, { force: true });
+      return out.ok ? done({ message: out.message, promoted: out.promoted }) : refuse({ ok: false, error: out.message, status: 500 });
+    }
+
+    // ── The shared skill library ──
+    case "save-skill": {
+      const out = saveSkill({ name: b.name, description: b.description, instructions: b.instructions, files: b.files }, actor);
+      return out.ok ? done({ skill: out.skill }) : refuse(out);
+    }
+    case "delete-skill": return ok(deleteSkill(str(b.name), actor));
+    case "import-skill-pack": {
+      // A ready-made pack from the code's own list (never a path or address from the request), optionally switched on for this agent.
+      const out = importSkillPack(str(b.pack), actor, b.enable === true ? slug : undefined);
+      return out.ok ? done({ added: out.added, enabledFor: out.enabledFor }) : failure({ error: out.error, code: out.status === 404 ? "missing" : "invalid", status: out.status });
+    }
+    case "set-agent-skills": return ok(setAgentSkills(slug, b.skills, actor));
+
+    case "rebuild-memory-index": {
+      // Embeds every memory line again (a new embedding model, or a fresh start), up to 200 lines per press; press again if some are still to do.
+      const out = await syncIndex(slug, { rebuild: true });
+      return out.ok ? done({ message: out.message }) : refuse({ ok: false, error: out.message, status: 502 });
+    }
+
+    // ── Long tasks (runs for minutes or days; saved step by step and resumed after a stop) ──
+    case "start-long-task": {
+      const a = getAgent(slug)!;
+      if (a.cls === "C") return failure({ error: "This agent runs on rules and has no model, so it cannot work on a long task.", code: "refused", status: 400 });
+      const hours = Number(b.timeoutHours);
+      const out = createTask(slug, { title: str(b.title), goal: str(b.goal) }, actor.email, Date.now(), {
+        source: "admin", priority: b.priority === "high" ? 1 : 0, idempotencyKey: str(b.idempotencyKey), ...(Number.isFinite(hours) && hours > 0 ? { timeoutMs: Math.round(hours * 3_600_000) } : {}),
+      });
+      if (!out.ok) return failure({ error: out.error, code: "invalid", status: 400 });
+      if (out.duplicate) return done({ id: out.task.id, duplicate: true });
+      recordAudit({ actorId: actor.id, actorEmail: actor.email, action: "agent.start-long-task", targetType: "agent", targetId: slug, reason: out.task.title, details: { taskId: out.task.id } });
+      if (!poolRunning()) startInBackground(out.task.id); // with workers running, one of them takes it from the queue
+      return done({ id: out.task.id });
+    }
+    // ── Proactivity: when the agent wakes up on its own, and what it looks at ──
+    case "save-proactivity": {
+      const out = saveConfig(slug, { enabled: b.enabled, standing: b.standing, heartbeat: b.heartbeat as never, events: b.events as never }, actor);
+      return ok(out);
+    }
+    case "save-notify": return ok(saveAgentNotify(slug, { enabled: b.enabled, minPriority: b.minPriority }));
+    case "wake-now": {
+      const w = await wakeNow(slug);
+      return done({ wake: w });
+    }
+    case "preview-signals": return done({ signals: calendarSignals(Date.now()) });
+    case "set-task-access": return ok(setTaskAccess(slug, b.on === true, actor));
+    case "control-long-task": {
+      const t = getTask(str(b.id));
+      if (!t || t.agent !== slug) return failure({ error: "That task does not exist for this agent.", code: "missing", status: 404 });
+      const action = str(b.control);
+      if (action !== "pause" && action !== "resume" && action !== "cancel" && action !== "retry") return failure({ error: "Unknown task action.", code: "invalid", status: 400 });
+      const out = controlTask(t.id, action, Date.now());
+      if (!out.ok) return failure({ error: out.error, code: "refused", status: 400 });
+      recordAudit({ actorId: actor.id, actorEmail: actor.email, action: `agent.${action}-long-task`, targetType: "agent", targetId: slug, reason: t.title, details: { taskId: t.id } });
+      if ((action === "resume" || action === "retry") && !poolRunning()) startInBackground(t.id);
+      return done({});
+    }
 
     // ── Scheduling ──
     case "save-schedule": {
-      const out = saveSchedule(slug, { id: b.id, cron: b.cron, task: b.task, label: b.label, enabled: b.enabled }, actor, isValidCron);
+      const out = saveSchedule(slug, { id: b.id, cron: b.cron, task: b.task, label: b.label, enabled: b.enabled, goal: b.goal }, actor, isValidCron);
       return out.ok ? done({ schedule: out.schedule }) : refuse(out);
     }
     case "delete-schedule": return ok(deleteSchedule(slug, str(b.id), actor));
@@ -212,7 +286,13 @@ export const POST = adminRoute(async (request: NextRequest, actor: Actor, ctx: C
       const decision = str(b.decision);
       if (decision !== "approved" && decision !== "rejected") return failure({ error: "Unknown decision.", code: "invalid", status: 400 });
       const out = decideApproval(str(b.id), decision, actor, str(b.note));
-      return out.ok ? done({ item: out.item }) : refuse(out);
+      if (!out.ok) return refuse(out);
+      // An approved tool call that was waiting is made now, in the workspace it was asked in, and what came of it is written on the item.
+      if (decision === "approved" && out.item.run && !out.item.run.ranAt) {
+        const made = await runApprovedTool(out.item);
+        return done({ item: setApprovalResult(out.item.id, made.ok ? `Done: ${made.text}` : `Not done: ${made.text}`) ?? out.item });
+      }
+      return done({ item: out.item });
     }
     case "rate-run": return ok(annotateRun(str(b.id), { rating: b.rating, edited: b.edited, outcome: b.outcome }));
 

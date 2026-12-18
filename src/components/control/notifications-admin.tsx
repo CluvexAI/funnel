@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { DataTable, PageHead, act, fmtTime, td, tdStrong, useApi } from "@/components/control/ui";
+import { AgentNotifications } from "./agent-notifications";
 import type { SentRow } from "@/lib/notifications/store";
 
 // Admin: write a notification, choose who gets it, and see what was sent and how many resellers have read it.
@@ -39,6 +40,7 @@ export function NotificationsAdminScreen() {
     <>
       <PageHead title="Notifications" subtitle="Send updates and alerts to resellers. They see them behind the bell at the top right of their dashboard." />
       {error ? <div className="card" role="alert">{error}</div> : null}
+      <AgentNotifications />
       <div className="card" style={{ marginBottom: "1.25rem", display: "grid", gap: "0.8rem" }}>
         <h2 style={{ fontSize: "0.95rem", fontWeight: 700, margin: 0 }}>New notification</h2>
         <label style={{ display: "grid", gap: "0.3rem", fontSize: "0.75rem", fontWeight: 700 }}>Title

@@ -4,6 +4,7 @@
 //
 // The gate sits IN FRONT of the existing Policy Gate / action log / undo, which keep running unchanged.
 
+import { SAFEGUARD } from "./guard";
 import { createHash } from "node:crypto";
 import { costUsd } from "./model";
 import { renderGlobalPolicy, renderPolicy } from "./policy";
@@ -14,7 +15,10 @@ import {
   queueApproval, recordRun, capStatus, getOutputSpec,
 } from "./store";
 import { saveRunOutput } from "./output-store";
-import { EMPTY_ROLE, type Agent, type AgentFile, type AgentRun, type AgentVersion, type Guardrails, type LoadedAgentConfig, type Tier, type TierOutcome } from "./types";
+import { logDaily } from "./memory";
+import { condenseFile, formatHit, retrieve } from "./memory-retrieve";
+import { renderSkills, skillSummaries } from "./skills";
+import { DAILY_IN_PROMPT, EMPTY_ROLE, MEMORY_PART_PATHS, RETRIEVED_MAX_CHARS, RETRIEVED_MAX_HITS, STABLE_IN_PROMPT_KB, isDailyPath, memoryPartIsEmpty, type Agent, type AgentFile, type AgentRun, type AgentVersion, type Guardrails, type LoadedAgentConfig, type Tier, type TierOutcome } from "./types";
 
 /** In tests with no store path set, the runtime stays out of the way (agents keep their built-in prompts). */
 export const runtimeEnabled = (): boolean => !(process.env.VITEST && !process.env.AGENT_CONFIG_STORE_PATH);
@@ -46,6 +50,8 @@ export interface PromptParts {
   maxMemoryKb: number;
   /** This agent's own rules (renderPolicy output). Placed after the role and instructions, before guardrails and files. */
   policy?: string;
+  /** The skills from the shared library that are enabled for this agent: only their names and descriptions go in the prompt. */
+  skills?: { name: string; description: string }[];
 }
 
 /**
@@ -87,7 +93,34 @@ export function assemblePrompt(p: PromptParts, task = ""): string {
   for (const f of p.files.filter((x) => x.kind === "project_context")) out.push(`# Project context: ${f.path}\n${f.content.trim()}`);
   const memory = one("memory_md");
   if (memory) out.push(`# MEMORY.md\n${memory.content.trim().slice(0, p.maxMemoryKb * 1024)}`);
+  // The designed memory files: the user profile and long-term memory in the standard order, then any the admin added. The daily files (the detailed
+  // history) are not loaded whole: what matches the request comes in as "Relevant memory" below. Untouched files (starting text only) are left out.
+  let partBudget = p.maxMemoryKb * 1024;
+  const parts = p.files.filter((x) => x.kind === "memory_part");
+  const order = (f: AgentFile): number => { const i = MEMORY_PART_PATHS.indexOf(f.path); return i < 0 ? MEMORY_PART_PATHS.length : i; };
+  const daily = parts.filter((f) => isDailyPath(f.path)).sort((a, b) => b.path.localeCompare(a.path)).slice(0, DAILY_IN_PROMPT).reverse();
+  const stable = parts.filter((f) => !isDailyPath(f.path)).sort((a, b) => order(a) - order(b) || a.path.localeCompare(b.path));
+  const loaded = new Set<string>(); // files whose every line is in the prompt: the retrieval below looks only at the rest
+  for (const f of [...stable, ...daily]) {
+    if (memoryPartIsEmpty(f.content) || partBudget <= 0) continue;
+    // A big file is not loaded whole: its lines that match this request and its newest ones, up to a size; the rest is found by search.
+    const big = f.content.length > STABLE_IN_PROMPT_KB * 1024;
+    const cut = big ? condenseFile(f, task, Math.min(partBudget, STABLE_IN_PROMPT_KB * 1024)) : null;
+    const text = (cut ? cut.text : f.content.trim()).slice(0, partBudget);
+    partBudget -= text.length;
+    out.push(`# Memory: ${f.path}${cut && cut.omitted ? ` (${cut.omitted} older lines are not shown: use memory_search)` : ""}\n${text}`);
+    if (!cut || !cut.omitted) loaded.add(f.path);
+  }
+  // Everything else saved in memory (older days, the lines left out above) is searched for what matches THIS request, and only that comes along.
+  if (task.trim() && partBudget > 0) {
+    const rest = parts.filter((f) => !loaded.has(f.path) && !memoryPartIsEmpty(f.content));
+    const shown = out.join("\n");
+    const hits = retrieve(rest, task, { limit: RETRIEVED_MAX_HITS + 6, maxChars: Math.min(RETRIEVED_MAX_CHARS, partBudget) + 2000 }).filter((h) => !shown.includes(h.text)).slice(0, RETRIEVED_MAX_HITS);
+    if (hits.length) out.push(`# Relevant memory (found for this request; more is in memory_search)\n${hits.map(formatHit).map((l) => `- ${l}`).join("\n")}`);
+  }
 
+  const library = renderSkills(p.skills ?? []);
+  if (library) out.push(library);
   const skills = p.files.filter((f) => f.kind === "skill");
   const entry = skills.find((f) => f.path === "SKILL.md");
   if (entry) out.push(`# Skill: SKILL.md\n${entry.content.trim()}`);
@@ -98,6 +131,7 @@ export function assemblePrompt(p: PromptParts, task = ""): string {
     if (f.size <= budget) { out.push(`# Skill reference: ${f.path}\n${f.content.trim()}`); budget -= f.size; } else named.push(f.path);
   }
   if (named.length) out.push(`Further skill files exist but are not loaded (over the size budget): ${named.join(", ")}`);
+  out.push(SAFEGUARD); // last, so it is the final word the model reads; in code, so it is not an admin setting
   return out.join("\n\n");
 }
 
@@ -114,7 +148,7 @@ function filesFor(slug: string, version: AgentVersion): AgentFile[] {
 
 /** The prompt exactly as the agent would run it for a given version (live or draft) — used by the test runner and the preview. */
 export function promptForVersion(slug: string, version: AgentVersion, task = ""): string {
-  return assemblePrompt({ version, guardrails: getGuardrails(slug), files: filesFor(slug, version), maxMemoryKb: getMemory(slug).maxKb, policy: guidanceFor(slug) }, task);
+  return assemblePrompt({ version, guardrails: getGuardrails(slug), files: filesFor(slug, version), maxMemoryKb: getMemory(slug).maxKb, skills: skillSummaries(slug), policy: guidanceFor(slug) }, task);
 }
 
 /** Identifies everything that shapes a loaded config, so a change to ANY of it (connectors, tiers, memory settings too) is picked up on the next run. */
@@ -138,7 +172,8 @@ export function resolveAgent(slug: string, opts: { task?: string; now?: number }
     const files = filesFor(slug, version);
     const guardrails = getGuardrails(slug);
     const memory = getMemory(slug);
-    const hash = configHash(agent, version, files, guardrails, [getAgentConnectors(slug), getTiers(slug), memory, listConnectors().map((c) => `${c.id}:${c.type}`)]);
+    const skills = skillSummaries(slug);
+    const hash = configHash(agent, version, files, guardrails, [getAgentConnectors(slug), getTiers(slug), memory, listConnectors().map((c) => `${c.id}:${c.type}`), skills]);
     const task = opts.task ?? "";
     const key = `${slug}:${hash}:${task}`;
     const hit = cache.get(key);
@@ -147,8 +182,8 @@ export function resolveAgent(slug: string, opts: { task?: string; now?: number }
     const library = listConnectors();
     const config: LoadedAgentConfig = {
       agent, version,
-      systemPrompt: assemblePrompt({ version, guardrails, files, maxMemoryKb: memory.maxKb, policy }, task),
-      supplement: assemblePrompt({ version: { ...version, role: { ...EMPTY_ROLE }, instructions: "" }, guardrails, files, maxMemoryKb: memory.maxKb, policy }, task),
+      systemPrompt: assemblePrompt({ version, guardrails, files, maxMemoryKb: memory.maxKb, policy, skills }, task),
+      supplement: assemblePrompt({ version: { ...version, role: { ...EMPTY_ROLE }, instructions: "" }, guardrails, files, maxMemoryKb: memory.maxKb, policy, skills }, task),
       model: version.model, maxTokens: version.maxTokens, guardrails, tiers: getTiers(slug), memory,
       // Only the connectors this agent may use, at the access level set.
       connectors: getAgentConnectors(slug).flatMap((c) => { const l = library.find((x) => x.id === c.connectorId); return l ? [{ ...c, type: l.type, name: l.name }] : []; }),
@@ -245,6 +280,12 @@ export function recordAgentRun(slug: string, r: RunInfo): AgentRun | null {
       outcome: r.outcome ?? "", source: r.source ?? "run",
       ...(r.backupModel ? { backupModel: r.backupModel, failoverReason: (r.failoverReason ?? "").slice(0, 40) } : {}),
     });
+    // Everything that happens is written to today's daily memory file, so the agent (and its owner) can look back at recent conversations and activity.
+    // Tool calls, scheduled tasks and test-suite runs are not conversations, and are left out.
+    const o = r.outcome ?? "";
+    if ((r.source ?? "run") === "run" ? !/^(tool call|scheduled task)/.test(o) : o === "ask") {
+      logDaily(slug, { at: run.at, input: r.input.replace(/^Ask:\s*/, ""), output: r.output, ok: r.ok, kind: o === "ask" ? "Chat" : "Run" });
+    }
     // The agent's Output option: also keep this run's answer as a file (the whole answer, not the clipped copy in the run log).
     if (r.ok && (r.source ?? "run") === "run") {
       try {

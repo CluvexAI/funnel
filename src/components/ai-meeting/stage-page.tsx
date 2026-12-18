@@ -10,12 +10,15 @@ export function StagePage({ id, token }: { id: string; token: string }) {
   const [gone, setGone] = useState(false);
 
   useEffect(() => {
-    let stop = false;
+    let stop = false, misses = 0;
     const tick = async () => {
       try {
         const r = await fetch(`/api/ai-stage/${encodeURIComponent(id)}/${encodeURIComponent(token)}`, { cache: "no-store" });
         if (stop) return;
-        if (!r.ok) { setGone(true); return; }
+        // Only a signed-out link (404) for several checks in a row is "expired". A slow page, a tunnel hiccup or a 5xx is just tried again.
+        if (r.status === 404) { if (++misses >= 5) setGone(true); return; }
+        if (!r.ok) return;
+        misses = 0; setGone(false);
         const j = (await r.json()) as { live: boolean; slide: View["slide"]; demo?: View["demo"] };
         setView({ live: j.live, slide: j.slide, demo: j.demo ?? null });
       } catch { /* try again on the next tick */ }

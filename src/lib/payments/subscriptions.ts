@@ -7,6 +7,7 @@
 // session / capture, or a signed webhook), the amount is compared with the order, and each order activates at most once.
 // Server only.
 
+import { emitAgentEvent } from "@/lib/agents/proactivity/events";
 import { randomBytes } from "node:crypto";
 import { markPaid, getAccount } from "@/lib/admin/workspaces";
 import { getPayee } from "@/lib/credits/store";
@@ -428,7 +429,9 @@ export function completeSubscriptionOrder(orderId: string, paid: { gateway: Gate
   if (claimed.kind === "cancelled") return { ok: false, error: "That order was cancelled.", status: 409 };
   if (claimed.kind === "reused") return { ok: false, error: "That payment was already used for another order.", status: 409 };
   if (claimed.kind === "already") return { ok: true, order: claimed.order, already: true };
-  return { ok: true, order: applyOrder(claimed.order, now, actor), already: false };
+  const applied = applyOrder(claimed.order, now, actor);
+  emitAgentEvent("payment.received", { gateway: paid.gateway, orderId: claimed.order.id }, null, now);
+  return { ok: true, order: applied, already: false };
 }
 
 /** Activates the subscription for a paid order. On failure the order stays paid with `applyError`, and an admin can re-apply it. */

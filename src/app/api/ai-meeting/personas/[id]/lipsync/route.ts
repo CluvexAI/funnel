@@ -22,7 +22,7 @@ export const POST = ownerRoute(async (request: NextRequest, { params }: Ctx) => 
   if (!p) return failure({ error: "Not found.", code: "not_found", status: 404 });
   if (!lipsyncConfigured()) return bad("Lip-sync is not set up: KIE_API_KEY (or MUAPI_API_KEY) is missing on the server.", 503);
   if (p.status !== "active" || consentLapsed(p)) return bad("This persona is not active, or the person's consent has lapsed.");
-  if (!cloneConfigured()) return bad("Lip-sync needs an ElevenLabs key in the Shared connector library to make the voice.");
+  if (!cloneConfigured()) return bad("Lip-sync needs a voice service to make the voice: an ElevenLabs key in the Shared connector library, or Voice Studio (VOICESTUDIO_URL).");
   const voiceId = await elevenVoiceFor(p);
   if (!voiceId) return bad("Lip-sync needs the cloned voice or a ready-made voice. Choose one in the persona's Voice step: the browser voice makes no audio file.");
   const video = readMedia(id, "video");

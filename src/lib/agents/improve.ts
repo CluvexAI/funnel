@@ -10,6 +10,7 @@ import { callClaude, costUsd, type ModelResult } from "./model";
 import { agentApiKey, agentCanCall } from "./keys";
 import { modelFetch } from "./provider";
 import { contentHash, parseSkillHeader, validateAgentFile } from "./files";
+import { redact } from "./redact";
 import {
   addSuggestion, getAgent, listFiles, listRuns, listSuggestions, listTestRuns, liveVersion, draftVersion, recordTestRun, saveDraft, setSuggestionDecision,
   capStatus, stageFileChange, SYSTEM_ACTOR, type Actor,
@@ -17,21 +18,12 @@ import {
 import type { AgentFile, AgentRun, FileKind, RoleSpec, Suggestion, SuggestionTarget } from "./types";
 
 /** Files the improvement job may propose changes to. */
-export const IMPROVABLE_KINDS: FileKind[] = ["skill", "sop", "project_context", "memory_md"];
+export const IMPROVABLE_KINDS: FileKind[] = ["skill", "sop", "project_context", "memory_md", "memory_part"];
 export const ROLE_FIELDS: (keyof RoleSpec)[] = ["responsibilities", "inputs", "outputStandard", "stopRules", "handoffs"];
 
 // ─── Redaction ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Removes what must never reach the improvement model: emails, phone numbers, keys / tokens, card-like numbers, long ids and URLs with tokens. */
-export function redact(text: string): string {
-  return text
-    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[email]")
-    .replace(/\b(?:sk|pk|rk|key|tok|token|secret|bearer)[-_ ]?[A-Za-z0-9_\-]{16,}\b/gi, "[secret]")
-    .replace(/\b[A-Za-z0-9_\-]{32,}\b/g, "[id]")
-    .replace(/https?:\/\/[^\s"']*[?&](?:token|key|secret|sig|signature|access_token)=[^\s"']*/gi, "[url]")
-    .replace(/\b(?:\d[ -]?){13,19}\b/g, "[number]")
-    .replace(/(?:\+?\d[\d\s().-]{8,}\d)/g, "[phone]");
-}
+export { redact };
 
 // ─── Evidence ─────────────────────────────────────────────────────────────────────────────────────────────────────
 

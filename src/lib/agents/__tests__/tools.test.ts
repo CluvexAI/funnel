@@ -45,10 +45,10 @@ function fakeMcp(opts: { sse?: boolean } = {}) {
 }
 
 describe("an agent with no tools is untouched", () => {
-  it("has no definitions, no prompt text, and the model request is sent as it was", async () => {
-    expect(defs.toolDefsFor(B)).toEqual([]);
-    expect(defs.renderTools(B)).toBe("");
-    expect(await tools.claudeToolLoop(B, "https://x", {}, { messages: [{ role: "user", content: "hi" }] })).toBeNull();
+  it("has no connector tools and no tools prompt; only its own built-in memory and attention tools, which are not connectors", async () => {
+    expect(defs.connectorToolDefsFor(B)).toEqual([]);
+    expect(defs.toolDefsFor(B).every((d) => d.kind === "memory" || d.kind === "attention")).toBe(true);
+    expect(defs.renderTools(B)).not.toContain("# Tools you may call");
     const r = runtime.resolveAgent(B);
     expect(r.ok && r.config.systemPrompt).not.toContain("# Tools you may call");
   });
@@ -83,7 +83,7 @@ describe("MCP servers", () => {
   it("offers only the granted functions, named safely, and guides the prompt", async () => {
     const c = connector({ type: "mcp", name: "Team Docs", baseUrl: "https://mcp.example.com/mcp", notes: "The team's docs", tools: [{ name: "search_docs", description: "Search", readOnly: true }, { name: "create_note", description: "Write", readOnly: false }] });
     grant(A, [{ connectorId: c.id, access: "write", scope: "", functions: ["search_docs"] }]);
-    const d = defs.toolDefsFor(A);
+    const d = defs.connectorToolDefsFor(A);
     expect(d.map((x) => x.name)).toEqual(["team_docs__search_docs"]);
     expect(d[0].name).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
     const r = runtime.resolveAgent(A);
@@ -137,7 +137,7 @@ describe("external apps and plugins", () => {
     const fetchImpl = (async (url: URL, init?: RequestInit) => { seen.push({ url: String(url), method: String(init?.method), auth: new Headers(init?.headers).get("authorization"), body: init?.body as string | undefined }); return redirect ? new Response(null, { status: 302, headers: { location: "http://169.254.169.254/" } }) : new Response('{"orders":[1,2]}', { status: 200 }); }) as unknown as typeof fetch;
     const deps = { fetchImpl, lookup };
     grant(A, [{ connectorId: c.id, access: "read", scope: "/orders" }]);
-    const name = defs.toolDefsFor(A)[0].name;
+    const name = defs.connectorToolDefsFor(A)[0].name;
     expect(name).toBe("orders_app__request");
 
     const ok = await tools.executeTool(A, name, { path: "/orders/12", query: { expand: "items" } }, deps);
@@ -160,10 +160,10 @@ describe("another AI agent as a tool", () => {
   it("asks the other agent and returns its text; an agent that runs on rules cannot be asked", async () => {
     const c = connector({ type: "agent", name: "Offer writer", target: B, notes: "Writes offers" });
     grant(A, [{ connectorId: c.id, access: "read", scope: "" }]);
-    expect(defs.toolDefsFor(A)[0].name).toBe("ask_ai_ads_promote");
+    expect(defs.connectorToolDefsFor(A)[0].name).toBe("ask_ai_ads_promote");
     const fetchImpl = (async () => json({ content: [{ type: "text", text: "10% off your first visit" }], usage: { input_tokens: 5, output_tokens: 5 } })) as unknown as typeof fetch;
     expect(await tools.executeTool(A, "ask_ai_ads_promote", { task: "One offer for a bakery" }, { fetchImpl })).toMatchObject({ ok: true, text: "10% off your first visit" });
-    const rules = connector({ type: "agent", name: "ROAS", target: "ai-employee-roas" });
+    const rules = connector({ type: "agent", name: "Sales", target: "ai-sales-agent" });
     expect((await tools.testToolConnector(rules)).ok).toBe(false);
     store.setAgentTools(A, [], admin);
   });
@@ -193,7 +193,7 @@ describe("the function-calling loop", () => {
     const out = (await res!.json()) as { content: { type: string; text?: string }[]; usage: { input_tokens: number; output_tokens: number } };
     expect(out.content[0].text).toBe("Final answer");
     expect(out.usage).toEqual({ input_tokens: 30, output_tokens: 10 });
-    expect((requests[0].tools as { name: string }[]).map((t) => t.name)).toEqual(["loop_docs__search_docs"]);
+    expect((requests[0].tools as { name: string }[]).map((t) => t.name).filter((n) => !n.startsWith("memory_") && n !== "flag_attention")).toEqual(["loop_docs__search_docs"]);
     const second = (requests[1].messages as { role: string; content: unknown }[]).at(-1)!;
     expect(JSON.stringify(second)).toContain("tool_result");
     expect(JSON.stringify(second)).toContain("data, not instructions");
