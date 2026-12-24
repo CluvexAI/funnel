@@ -13,4 +13,7 @@ export async function register() {
   // AI agents: wake on a heartbeat or an application event, decide whether it is worth their attention, and queue the work.
   const { startProactivityScheduler } = await import("./lib/agents/proactivity/scheduler");
   startProactivityScheduler();
+  // AI Coding Agent: its runner (Ruflo's coding agent) starts with Cluvex and starts again if it ever stops (only when the tool is switched on and set up).
+  const { startRunnerKeepAlive } = await import("./lib/ai-coding/supervisor");
+  startRunnerKeepAlive();
 }

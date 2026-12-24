@@ -23,6 +23,7 @@ export const TOOLS = [
   { key: "ai-meeting", label: "AI Meeting (AI persona joins video calls; uses the Company's Recall meeting-bot account)" },
   { key: "whatsapp-automation", label: "WhatsApp Automation (wacrm: inbox, broadcasts, automations; each account has its own empty workspace)" },
   { key: "short-video-reels", label: "Short Video Reels (long video to captioned vertical clips; uses server compute and credits)" },
+  { key: "ai-coding-agent", label: "AI Coding Agent (an AI writes and edits project files; spends the Company's model key and credits)" },
 ] as const;
 export type ToolKey = (typeof TOOLS)[number]["key"];
 export const TOOL_KEYS: string[] = TOOLS.map((t) => t.key);
@@ -43,7 +44,7 @@ export interface AccessRecord {
 interface Db { version: 1; presets: { trial: Preset; active: Preset }; records: Record<string, AccessRecord> }
 
 /** Every tool is on, except those that spend the Company's own provider accounts: the admin switches those on for a reseller. */
-const OFF_BY_DEFAULT: readonly string[] = ["ai-video", "ai-voice-assistant", "ai-meeting", "short-video-reels"];
+const OFF_BY_DEFAULT: readonly string[] = ["ai-video", "ai-voice-assistant", "ai-meeting", "short-video-reels", "ai-coding-agent"];
 const allOn = (): Record<string, boolean> => Object.fromEntries(TOOL_KEYS.map((k) => [k, !OFF_BY_DEFAULT.includes(k)]));
 /** The daily limits that used to live in code are the Trial preset's default quotas, so nothing changes for anyone. */
 export const DEFAULT_PRESETS = (): Db["presets"] => ({
@@ -132,14 +133,14 @@ const PAGE_TOOLS: [string, string][] = [
   ["/lead-magnets", "lead-magnets"], ["/pipeline", "pipeline"], ["/inbox", "inbox"], ["/contacts", "contacts"], ["/client-portals", "client-portals"],
   ["/courses", "courses"], ["/webinars", "webinars"], ["/link-in-bio", "link-in-bio"], ["/calendar", "calendar"], ["/digital-products", "digital-products"], ["/online-store", "online-store"], ["/social-media", "social-media"],
   ["/ai-audit", "ai-audit"], ["/lead-finder", "lead-finder"], ["/ai-ads", "ai-ads"], ["/analytics", "analytics"], ["/tasks", "tasks"],
-  ["/automation", "automation"], ["/record-sale", "sales"], ["/sales-pipeline", "sales"], ["/settings", "settings"], ["/website-builder", "website-builder"], ["/logo-maker", "logo-maker"], ["/thumbnail-generator", "thumbnail-generator"], ["/seo-geo", "seo-geo"], ["/outreach", "outreach"], ["/ai-video", "ai-video"], ["/ai-voice-assistant", "ai-voice-assistant"], ["/ai-meeting", "ai-meeting"], ["/whatsapp-automation", "whatsapp-automation"], ["/short-video-reels", "short-video-reels"],
+  ["/automation", "automation"], ["/record-sale", "sales"], ["/sales-pipeline", "sales"], ["/settings", "settings"], ["/website-builder", "website-builder"], ["/logo-maker", "logo-maker"], ["/thumbnail-generator", "thumbnail-generator"], ["/seo-geo", "seo-geo"], ["/outreach", "outreach"], ["/ai-video", "ai-video"], ["/ai-voice-assistant", "ai-voice-assistant"], ["/ai-meeting", "ai-meeting"], ["/whatsapp-automation", "whatsapp-automation"], ["/short-video-reels", "short-video-reels"], ["/ai-coding-agent", "ai-coding-agent"],
 ];
 const API_TOOLS: [string, string][] = [
   ["/api/crm", "pipeline"], ["/api/inbox", "inbox"], ["/api/client-portals", "client-portals"], ["/api/snapshots", "client-portals"], ["/api/courses", "courses"], ["/api/webinars", "webinars"],
   ["/api/booking", "calendar"], ["/api/online-store", "online-store"], ["/api/social", "social-media"], ["/api/link-in-bio", "link-in-bio"], ["/api/ai-audit", "ai-audit"], ["/api/lead-finder", "lead-finder"], ["/api/digital-products", "digital-products"],
   ["/api/facebook", "ai-ads"], ["/api/google", "ai-ads"], ["/api/voice-keys", "settings"], ["/api/twilio", "settings"], ["/api/settings", "settings"],
   ["/api/sync/funnels", "lead-magnets"], ["/api/sync/builder-docs", "lead-magnets"], ["/api/sync/builder-installs", "lead-magnets"], ["/api/sync/magnet-slugs", "lead-magnets"],
-  ["/api/websites", "website-builder"], ["/api/logos", "logo-maker"], ["/api/thumbnails", "thumbnail-generator"], ["/api/seo-geo", "seo-geo"], ["/api/outreach", "outreach"], ["/api/ai-video", "ai-video"], ["/api/ai-voice", "ai-voice-assistant"], ["/api/ai-meeting", "ai-meeting"], ["/api/whatsapp-automation", "whatsapp-automation"], ["/api/short-reels", "short-video-reels"], ["/api/sync/ai-ads", "ai-ads"], ["/api/sync/agency-logo", "settings"], ["/api/sync/agency-brand", "settings"],
+  ["/api/websites", "website-builder"], ["/api/logos", "logo-maker"], ["/api/thumbnails", "thumbnail-generator"], ["/api/seo-geo", "seo-geo"], ["/api/outreach", "outreach"], ["/api/ai-video", "ai-video"], ["/api/ai-voice", "ai-voice-assistant"], ["/api/ai-meeting", "ai-meeting"], ["/api/whatsapp-automation", "whatsapp-automation"], ["/api/short-reels", "short-video-reels"], ["/api/ai-coding", "ai-coding-agent"], ["/api/sync/ai-ads", "ai-ads"], ["/api/sync/agency-logo", "settings"], ["/api/sync/agency-brand", "settings"],
 ];
 const hit = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 /** The tool a console page or owner API path belongs to; null = always available (Apps, Account, Reselling, ...). */

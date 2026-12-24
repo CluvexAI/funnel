@@ -18,12 +18,13 @@ import { toolsBlockedReason } from "@/lib/workspace-guard";
 import { OUTREACH_CREDITS_MESSAGE, accessRefusal, heldKind } from "@/lib/admin/access";
 import { CLIENT_DENIED_PAGES } from "@/lib/white-label/tools";
 import { clientMayOpenPage } from "@/lib/white-label/page-gate";
+import { PREVIEW_PREFIX, previewOrigin } from "@/lib/ai-coding/live-preview";
 
 /** Console (owner/admin) pages. Everything else is public: storefronts, checkout, booking, course player, webhooks. */
 const CONSOLE_PREFIXES = [
   "/ai-ads", "/analytics", "/automation", "/calendar", "/client-portals", "/contacts", "/courses",
   "/inbox", "/lead-magnets", "/pipeline", "/reselling", "/settings", "/tasks", "/webinars", "/account",
-  "/lead-finder", "/ai-audit", "/sales-pipeline", "/record-sale", "/digital-products", "/online-store", "/social-media", "/short-video-reels", "/link-in-bio", "/coming-soon", "/apps", "/control", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/ai-video", "/ai-voice-assistant", "/ai-meeting", "/whatsapp-automation", "/outreach",
+  "/lead-finder", "/ai-audit", "/sales-pipeline", "/record-sale", "/digital-products", "/online-store", "/social-media", "/short-video-reels", "/link-in-bio", "/coming-soon", "/apps", "/control", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/ai-video", "/ai-voice-assistant", "/ai-meeting", "/whatsapp-automation", "/outreach", "/ai-coding-agent",
 ];
 /** What non-admin accounts may open. Admins may open every console page. */
 export const KIND_HOME: Record<string, { home: string; allow: string[] }> = {
@@ -37,7 +38,7 @@ export const KIND_HOME: Record<string, { home: string; allow: string[] }> = {
     allow: [
       "/", "/apps", "/reselling", "/account", "/coming-soon", "/lead-magnets", "/pipeline", "/inbox", "/contacts", "/client-portals",
       "/courses", "/webinars", "/link-in-bio", "/calendar", "/digital-products", "/online-store", "/social-media", "/ai-audit", "/lead-finder", "/ai-ads", "/analytics",
-      "/tasks", "/automation", "/record-sale", "/sales-pipeline", "/settings", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/ai-video", "/ai-voice-assistant", "/ai-meeting", "/whatsapp-automation", "/short-video-reels", "/outreach",
+      "/tasks", "/automation", "/record-sale", "/sales-pipeline", "/settings", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/ai-video", "/ai-voice-assistant", "/ai-meeting", "/whatsapp-automation", "/short-video-reels", "/outreach", "/ai-coding-agent",
     ],
   },
   client: { home: "/account", allow: ["/account"] },
@@ -235,6 +236,12 @@ export function proxy(request: NextRequest): NextResponse | undefined {
 }
 
 function route(request: NextRequest): NextResponse | undefined {
+  // The AI Coding live preview has its own hostname, and that hostname serves nothing but previews: no console, no API,
+  // no sign-in, so a project's scripts have nothing of ours to reach.
+  const previewHost = previewOrigin()?.host;
+  if (previewHost && (request.headers.get("host") ?? "").toLowerCase() === previewHost) {
+    return request.nextUrl.pathname.startsWith(PREVIEW_PREFIX) ? NextResponse.next() : new NextResponse("Not found", { status: 404 });
+  }
   const blocked = gateAgencyApi(request) ?? gateBlockedStore(request);
   if (blocked) return blocked;
   const host = (request.headers.get("host") ?? "").toLowerCase();

@@ -132,6 +132,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/control/openmausbot", icon: "ads", label: "OpenMausBot" },
   { href: "/control/agents", icon: "ads", label: "AI agents" },
   { href: "/control/omniroute", icon: "ads", label: "OmniRoute" },
+  { href: "/control/ruflo", icon: "ads", label: "Ruflo" },
   { href: "/control/tracking", icon: "ads", label: "Lead tracking" },
   { href: "/control/audit", icon: "shield", label: "Audit log" },
 ];
