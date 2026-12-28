@@ -25,6 +25,13 @@ export interface QuickJob {
   /** Ledger key of the charge (null for the agency, which is not metered). */
   creditKey: string | null;
   credits: number;
+  /** Made with a Character ID (characters/run.ts): which character, and what for. */
+  characterId?: string;
+  step?: "sheet" | "scene" | "angle" | "clip" | "voiced";
+  /** A voiced clip is two Kie tasks: "speech" (the line spoken in the chosen voice), then "video" (the picture lip-synced to it). */
+  phase?: "speech" | "video";
+  /** A voiced clip: the picture (an upload of this workspace) the video is made from. */
+  voicePic?: string;
   /** Made for a Long video scene: not shown in the Quick Studio list. */
   hidden?: boolean;
   createdAt: number;

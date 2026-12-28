@@ -5,6 +5,7 @@
 
 import { promises as dns } from "node:dns";
 import { EMAIL_RE, domainOf, type EmailStatus } from "./model";
+import { checkWithService, type ServiceCheck } from "./email-verifier";
 
 export type MxLookup = (domain: string) => Promise<boolean | null>;
 
@@ -25,12 +26,21 @@ export const dnsMx: MxLookup = async (domain) => {
 
 export interface Verdict { status: EmailStatus; note: string }
 
-export async function verifyEmail(email: string, mx: MxLookup = dnsMx): Promise<Verdict> {
+export async function verifyEmail(email: string, mx: MxLookup = dnsMx, service: ServiceCheck = checkWithService): Promise<Verdict> {
   const e = email.trim().toLowerCase();
   if (!EMAIL_RE.test(e) || e.includes("..")) return { status: "invalid", note: "Not a valid address format." };
   const [local] = e.split("@");
   const domain = domainOf(e);
   if (DISPOSABLE.has(domain)) return { status: "invalid", note: "Throwaway mailbox provider." };
+  // The local email-verifier service (when it is running) knows far more throwaway domains and spots typos like gmial.com.
+  const svc = await service(e);
+  if (svc) {
+    const hint = svc.suggestion ? ` Did you mean ${svc.suggestion}?` : "";
+    if (!svc.syntax) return { status: "invalid", note: `Not a valid address format.${hint}` };
+    if (svc.disposable) return { status: "invalid", note: "Throwaway mailbox provider." };
+    if (!svc.mx) return { status: "invalid", note: `${domain} has no mail servers.${hint}` };
+    if (svc.role) return { status: "risky", note: "Shared role address (nobody in particular reads it)." };
+  }
   const has = await mx(domain);
   if (has === false) return { status: "invalid", note: `${domain} has no mail servers.` };
   if (ROLE.has(local)) return { status: "risky", note: "Shared role address (nobody in particular reads it)." };

@@ -2,7 +2,7 @@
 // (start scene clips a few at a time, collect finished ones, retry a failed clip once), and join the clips when every scene is made. Server only.
 
 import { kieConfigured } from "@/lib/ai-images/kie";
-import { KIE_I2V_MODEL, KIE_I2V_MODELS, KIE_VIDEO_MODEL, KIE_VIDEO_MODELS } from "@/lib/ai-images/kie-models";
+import { KIE_CHARACTER_VIDEO, KIE_I2V_MODEL, KIE_I2V_MODELS, KIE_VIDEO_MODEL, KIE_VIDEO_MODELS } from "@/lib/ai-images/kie-models";
 import { creditsFor } from "@/lib/credits/meter";
 import { recordUploadOwner } from "@/lib/uploads/owners";
 import { newStoredName } from "@/lib/uploads/rules";
@@ -10,11 +10,16 @@ import { saveUploadBytes } from "@/lib/uploads/storage";
 import { localFileOf } from "@/lib/content-studio/video-edit";
 import type { WorkspaceId } from "@/lib/workspace";
 import { getImage } from "./images";
-import { removeJob } from "./jobs";
 import { joinClips } from "./join";
 import { addLong, getLong, mutateLong, newLongId, newSceneId, type LongVideo, type Scene } from "./long-store";
 import { planScenes, sizeLong } from "./long-plan";
 import { advanceJob, priceFor, startJob } from "./run";
+import { getJob, removeJob } from "./jobs";
+import { getCharacter } from "../characters/store";
+import { LONG_CLIP_SECONDS, MAX_SCRIPT_CLIPS, scenePrompt, splitScript } from "../characters/prompts";
+import { characterPrices } from "../characters/run";
+import { composeUgc } from "../ugc/compose";
+import { creatorPicturePrompt, estimateUgc } from "../ugc/plan";
 
 /** Scene clips made at the same time by one project. */
 export const LONG_CONCURRENCY = 3;
@@ -82,6 +87,31 @@ export function createFromImages(ws: WorkspaceId, input: { images?: unknown; pro
   return { ok: true, project };
 }
 
+/**
+ * A long video where a Character ID says a script: the script is split into lines (one per clip), one talking-head picture is made from the character, and every clip
+ * animates that picture while the character says its line. Started at once by the caller. Costs one picture plus one clip per line.
+ */
+export function createFromScript(ws: WorkspaceId, input: { characterId?: unknown; script?: unknown; seconds?: unknown; title?: unknown; preset?: unknown }, env: Record<string, string | undefined> = process.env): Made {
+  if (!kieConfigured(env)) return { ok: false, status: 503, code: "config", error: "AI video making is not set up yet. Ask your admin." };
+  const ch = getCharacter(input.characterId);
+  if (!ch) return { ok: false, status: 400, code: "invalid", error: "Choose a character." };
+  if (ch.status !== "ready" || !ch.sheetUpload) return { ok: false, status: 400, code: "invalid", error: "Make this character's sheet first." };
+  const seconds = LONG_CLIP_SECONDS.find((s) => s === Number(input.seconds)) ?? 8;
+  const script = clean(input.script, 12_000);
+  if (script.length < 8) return { ok: false, status: 400, code: "invalid", error: "Write what the character says (at least a sentence)." };
+  const lines = splitScript(script, seconds);
+  if (lines.length > MAX_SCRIPT_CLIPS) return { ok: false, status: 400, code: "invalid", error: `That script needs ${lines.length} clips; the most is ${MAX_SCRIPT_CLIPS}. Shorten it or choose longer clips.` };
+  const scenes: Scene[] = lines.map((line) => ({ id: newSceneId(), prompt: line, seconds, status: "pending", tries: 0 }));
+  const prices = characterPrices();
+  const now = Date.now();
+  const project: LongVideo = {
+    id: newLongId(), title: clean(input.title, 80) || `${ch.name}: ${script.slice(0, 40)}`, idea: script.slice(0, 2000), style: "", aspect: "9:16", model: KIE_CHARACTER_VIDEO, status: "draft", scenes,
+    estimate: ws ? prices.image + scenes.length * prices.clip : 0, planner: "builtin", source: "character", characterId: ch.id, join: scenes.length > 1, createdAt: now, updatedAt: now,
+  };
+  addLong(project);
+  return { ok: true, project };
+}
+
 /** Changes a draft's scene texts (and the shared style). Only a draft can be edited: later the clips have been asked for. */
 export function editDraft(id: string, edits: { style?: unknown; scenes?: unknown }): Made {
   const p = getLong(id);
@@ -108,11 +138,15 @@ export function startLong(ws: WorkspaceId, id: string): Made {
   if (p.status === "done") return { ok: false, status: 409, code: "state", error: "This video is finished." };
   const remaining = p.scenes.filter((s) => s.status !== "done").length;
   const have = creditsFor(ws, "ai-video-clip").credits;
-  const needed = ws ? remaining * priceFor("video") : 0;
+  const pictureNeeded = p.characterId && !(p.pictureJobId && getJob(p.pictureJobId)?.status !== "failed") ? characterPrices().image : 0;
+  const needed = !ws ? 0 : p.source === "ugc"
+    ? estimateUgc(p.scenes, { voiced: Boolean(p.ugc?.voice), needPicture: pictureNeeded > 0, prices: characterPrices(), onlyRemaining: true })
+    : remaining * priceFor("video") + pictureNeeded;
   if (have !== null && have < needed) return { ok: false, status: 402, code: "credits", error: `Not enough Build Credits (${have} left, ${needed} needed for ${remaining} scenes). Ask your admin to top up, or make a shorter video.` };
   const saved = mutateLong(id, (q) => {
     q.status = "running";
     delete q.error;
+    if (q.characterId && q.pictureJobId && (!getJob(q.pictureJobId) || getJob(q.pictureJobId)?.status === "failed")) delete q.pictureJobId; // the picture is asked for again
     for (const s of q.scenes) if (s.status === "failed") { s.status = "pending"; s.tries = 0; delete s.error; }
   });
   return saved ? { ok: true, project: saved } : { ok: false, status: 404, code: "not_found", error: "That video was not found." };
@@ -140,6 +174,23 @@ export async function advanceLong(ws: WorkspaceId, id: string, fetcher: typeof f
   if (p0.status !== "running" || advancing.has(id)) return p0;
   advancing.add(id);
   try {
+    // A character video first needs its one talking-head picture. Until it is done no clip is asked for; if it fails the project stops (the credits come back).
+    if (p0.characterId) {
+      const ch = getCharacter(p0.characterId);
+      if (!ch) { mutateLong(id, (q) => { q.status = "failed"; q.error = "The character was deleted."; }); return getLong(id); }
+      const pic = p0.pictureJobId ? await advanceJob(ws, p0.pictureJobId, fetcher, env, now) : null;
+      if (!pic) {
+        const r = await startJob(ws, p0.ugc
+          ? { characterId: ch.id, step: "scene", prompt: creatorPicturePrompt({ gender: ch.gender, hairNote: ch.hairNote, productInHand: p0.ugc.productInHand, product: p0.ugc.product }), aspect: "9:16", ...(p0.ugc.productInHand ? { productRefs: p0.ugc.productRefs } : {}) }
+          : { characterId: ch.id, step: "scene", prompt: scenePrompt(undefined, "", ch.gender, ch.hairNote), aspect: "9:16" }, fetcher, env, { hidden: true });
+        if (r.ok) { mutateLong(id, (q) => { q.pictureJobId = r.job.id; }); return getLong(id); }
+        if (r.code === "busy") return p0;
+        mutateLong(id, (q) => { q.status = "failed"; q.error = `${r.error} Press Retry.`; });
+        return getLong(id);
+      }
+      if (pic.status === "failed") { mutateLong(id, (q) => { q.status = "failed"; q.error = `The picture could not be made: ${pic!.error ?? "try again"} Press Retry.`; }); return getLong(id); }
+      if (pic.status !== "done") return p0;
+    }
     const upd: Update = { scenes: new Map() };
     const set = (sid: string, patch: Partial<Scene>) => upd.scenes.set(sid, { ...(upd.scenes.get(sid) ?? {}), ...patch });
     let running = 0;
@@ -151,11 +202,18 @@ export async function advanceLong(ws: WorkspaceId, id: string, fetcher: typeof f
       else if (job.status === "failed") set(s.id, s.tries < MAX_TRIES ? { status: "pending", error: job.error } : { status: "failed", error: job.error });
       else running++;
     }
+    for (const s of p0.scenes) if (s.kind === "cta" && s.status === "pending") set(s.id, { status: "done" }); // the end card is drawn when the video is finished: no clip, no cost
     for (const s of p0.scenes) {
       if (running >= LONG_CONCURRENCY || upd.fail) break;
       const now0 = { ...s, ...(upd.scenes.get(s.id) ?? {}) };
       if (now0.status !== "pending") continue;
-      const r = await startJob(ws, { kind: "video", prompt: [p0.style, s.prompt].filter(Boolean).join(". "), model: p0.model, aspect: p0.aspect, seconds: s.seconds, ...(s.imageRef ? { imageRef: s.imageRef } : {}) }, fetcher, env, { hidden: true });
+      const r = await startJob(ws, p0.ugc && s.kind === "broll"
+        ? { kind: "video", prompt: s.prompt, model: s.imageRef ? KIE_I2V_MODEL : KIE_VIDEO_MODEL, aspect: "9:16", seconds: s.imageRef ? 5 : 5, ...(s.imageRef ? { imageRef: s.imageRef } : {}) }
+        : p0.ugc?.voice && p0.characterId
+        ? { characterId: p0.characterId, step: "voiced", sourceJobId: p0.pictureJobId, line: s.line ?? s.prompt, voice: p0.ugc.voice }
+        : p0.characterId
+        ? { characterId: p0.characterId, step: "clip", sourceJobId: p0.pictureJobId, seconds: s.seconds, line: s.line ?? s.prompt, sound: true }
+        : { kind: "video", prompt: [p0.style, s.prompt].filter(Boolean).join(". "), model: p0.model, aspect: p0.aspect, seconds: s.seconds, ...(s.imageRef ? { imageRef: s.imageRef } : {}) }, fetcher, env, { hidden: true });
       if (r.ok) { set(s.id, { status: "running", jobId: r.job.id, tries: s.tries + 1, error: undefined }); running++; continue; }
       if (r.code === "busy") break; // other clips are being made: ask again next time
       if (r.code === "credits" || r.code === "config") { upd.fail = r.error; break; }
@@ -189,6 +247,23 @@ export async function runJoin(ws: WorkspaceId, id: string): Promise<void> {
   try {
     const p = getLong(id);
     if (!p) return;
+    if (p.source === "ugc" && p.ugc) {
+      // A UGC ad: captions, the AI tag and the end card are added while the clips are joined, and the captions are saved as an .srt.
+      const scenes = [];
+      for (const s of p.scenes) {
+        if (s.kind === "cta") { scenes.push({ kind: "cta" as const, line: s.line }); continue; }
+        if (!s.url) throw new Error("A scene's clip is missing, so the video could not be joined. Press Retry.");
+        scenes.push({ kind: s.kind ?? "talk", file: await localFileOf(s.url), line: s.line });
+      }
+      const out = await composeUgc({ scenes, captions: p.ugc.captions, brandColor: p.ugc.brandColor, ctaText: p.ugc.cta, aiTag: p.ugc.aiTag });
+      const name = newStoredName("mp4");
+      await saveUploadBytes(name, out.bytes, "video/mp4");
+      recordUploadOwner(name, ws);
+      let srtUrl: string | undefined;
+      if (out.srt.trim()) { const sn = newStoredName("srt"); await saveUploadBytes(sn, Buffer.from(out.srt, "utf8"), "application/x-subrip"); recordUploadOwner(sn, ws); srtUrl = `/api/uploads/${sn}`; }
+      mutateLong(id, (q) => { q.status = "done"; q.url = `/api/uploads/${name}`; q.durationSec = out.durationSec; if (q.ugc && srtUrl) q.ugc.srtUrl = srtUrl; delete q.error; });
+      return;
+    }
     const files: string[] = [];
     for (const s of p.scenes) {
       const url = s.url;
@@ -205,7 +280,7 @@ export async function runJoin(ws: WorkspaceId, id: string): Promise<void> {
     mutateLong(id, (q) => {
       q.status = "failed"; q.error = `${why.slice(0, 200)} Press Retry.`;
       // Make the scenes whose clip file is missing be asked for again; the others are kept.
-      for (const s of q.scenes) if (!s.url) { s.status = "failed"; s.error = "The clip is missing."; }
+      for (const s of q.scenes) if (!s.url && s.kind !== "cta") { s.status = "failed"; s.error = "The clip is missing."; }
     });
   } finally {
     joining.delete(id);

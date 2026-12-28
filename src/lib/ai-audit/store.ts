@@ -11,7 +11,12 @@ import { claimSlug, ownerOf, releaseSlug } from "@/lib/slugs/registry";
 import { engineConfig, mapRows } from "@/lib/lead-finder/engine";
 import { fetchSeo } from "./dataforseo";
 import { checkTechnical, crawlSite, type CrawlResult, type TechnicalResult } from "./crawl";
-import { buildDeep, gmbOnly, type DeepAudit } from "./deep";
+import { buildDeep, gmbOnly, withGmbe, type DeepAudit } from "./deep";
+import { gmbEverywhereChecks } from "./gmbe/audit";
+import { agentOpenProfile } from "./gmbe/live-browser";
+import { buildProfileReport, type ProfileReport } from "./profile-points";
+import { findMoreForAudit } from "./gmbe/find-more";
+import { readPresence } from "./presence-fetch";
 import { gatherSignals, socialCounts, parseVisitorHistory, rankPositions, rankScore, type ManualFigures, type Signals } from "./signals";
 import { runInWorkspace, currentWorkspace } from "@/lib/workspace-context";
 import { readSync } from "@/lib/sync/store";
@@ -47,6 +52,8 @@ export interface Audit {
   sectionNotes?: SectionNotes;
   /** Website crawl, technical, SEO, AI-search and Google profile audit. */
   deep?: DeepAudit;
+  /** The Google profile details, Maps links, other directories, social media and quick website checks, each pointed out and described. */
+  profile?: ProfileReport;
   /** "quick" skips the website crawl and the DataForSEO lookups; it is the cheaper audit. Missing on audits made before the split (they ran everything). */
   depth?: "quick" | "deep";
   /** Time and money the deep parts took (agency view only). */
@@ -76,6 +83,15 @@ export const countAudits = (): number => load().audits.length;
 const STALE_MS = 12 * 60_000;
 
 /** One audit. An analysis that stopped (server restarted mid-way) is marked failed instead of spinning forever. */
+/**
+ * The profile section of an audit: the stored one, or, for an audit made before it existed, built now from what that audit already holds (its Google profile and
+ * social pages). Never stored by this call.
+ */
+export function profileOf(a: Audit): ProfileReport | undefined {
+  if (a.profile) return a.profile;
+  try { return buildProfileReport({ business: { ...a.business, rating: a.signals?.gbp?.rating ?? a.business.rating, reviews: a.signals?.gbp?.reviews ?? a.business.reviews }, gbp: a.signals?.gbp, social: a.signals?.social }); } catch { return undefined; }
+}
+
 export function getAudit(id: string): Audit | undefined {
   const a = load().audits.find((x) => x.id === id);
   if (a && a.status === "analysing" && Date.now() - a.createdAt > STALE_MS) return patchAudit(id, { status: "failed", stage: "The analysis was interrupted. Run it again." }) ?? a;
@@ -184,7 +200,9 @@ async function gatherAll(biz: BusinessInput, ws: string | null, socialUrls: stri
     const m = metricsFor({ website: c.website, rating: c.rating, reviews: c.reviews, rankScore: rankScore(ranks) });
     return { name: c.name, category: c.category, rating: c.rating, reviews: c.reviews, website: c.website, thumbnail: c.thumbnail ?? "", mapsUrl: c.mapsUrl, fame: fameOf(m), metrics: m, insight: "", ranks: ranks.map((r) => ({ keyword: r.keyword, position: r.position })) };
   });
-  return { signals: g.signals, competitors, keywords: g.keywords };
+  // Each rival's homepage: social links and ad tags, for the head-to-head in the report. A slow or closed site just has no figures.
+  const withPresence = await Promise.all(competitors.map(async (c) => (c.website ? { ...c, presence: await readPresence(c.website) } : c)));
+  return { signals: g.signals, competitors: withPresence, keywords: g.keywords };
 }
 
 /** A public share name nobody else uses: "business-city", then with a short suffix if taken. The agency (no workspace) claims under "". */
@@ -227,6 +245,9 @@ async function analyse(id: string, ws: string | null): Promise<void> {
   const deepRun = a0.depth === "deep";
   const t0 = Date.now();
 
+  // The Google profile being audited is on screen in the OpenMausBot browser from the first moment (the browser is opened if it is not). Never holds the audit up for long.
+  await Promise.race([agentOpenProfile(biz), new Promise<void>((r) => setTimeout(r, 10_000))]);
+
   step(0);
   const facts = await checkWebsite(biz);
   const findings = buildFindings(biz, facts);
@@ -252,14 +273,23 @@ async function analyse(id: string, ws: string | null): Promise<void> {
   const signals: Signals = { ...gathered, manual: getAudit(id)?.signals?.manual, ...(seo ? { seo } : {}) };
 
   step(3);
-  const built = buildDeep({ biz, facts, crawl, tech, signals, competitors: found });
+  const base = buildDeep({ biz, facts, crawl, tech, signals, competitors: found });
+  // GMB Everywhere (when this workspace connected it) adds its own findings on the Google profile; it never stops an audit.
+  const gmbe = await gmbEverywhereChecks(biz).catch(() => null);
+  const built = gmbe ? withGmbe(base, gmbe) : base;
   // A quick audit keeps the Google profile audit (that data is already gathered) and leaves the website sections unmeasured.
   const deep = deepRun ? built : gmbOnly(built);
   const metrics = metricsFor({ website: biz.website, rating, reviews, quality: biz.website && facts.reachable ? scores.overall : undefined, rankScore: gathered.ranks && gathered.ranks.length ? rankScore(gathered.ranks) : undefined });
   const fame = fameOf(metrics);
   const loss = estimateLoss(biz.category ?? "", fame);
 
-  step(4, { metrics, fame, loss, signals, deep });
+  // The profile details and links, from what was found (and from GMB Everywhere's answers when it is connected).
+  let profile: ProfileReport | undefined;
+  // What GMB Everywhere's "Find more" shows for the categories, read in the visible browser when it is open (and the browser goes back to the profile afterwards).
+  const cats = signals.gbp?.categories?.length ? signals.gbp.categories : biz.category ? [biz.category] : [];
+  const findMore = await Promise.race([findMoreForAudit(biz, cats), new Promise<undefined>((r) => setTimeout(() => r(undefined), 45_000))]).catch(() => undefined);
+  try { profile = buildProfileReport({ business: { ...biz, rating, reviews }, gbp: signals.gbp, social: signals.social, gmbe: gmbe?.facts, ...(findMore ? { findMore } : {}) }); } catch { /* the report goes on without this part */ }
+  step(4, { metrics, fame, loss, signals, deep, ...(profile ? { profile } : {}) });
   step(5);
   const out = await runAgent({ deep, business: { ...biz, rating, reviews }, scores, findings, metrics, fame, competitors: found, loss, signals, sender: a0.preparedBy || "your digital consultant" });
   const competitors = found.map((c, i) => ({ ...c, insight: out.insights[i] ?? "" }));
@@ -270,6 +300,8 @@ async function analyse(id: string, ws: string | null): Promise<void> {
     : await generateNarrative(biz, findings, scores);
   const slug = claimShareSlug(biz, ws, id);
   patchAudit(id, { competitors, sectionNotes: out.sectionNotes, aiProblem: out.aiProblem ?? "", localFindings: out.localFindings, scripts: out.scripts, proposal: out.proposal, narrative, slug, status: "ready", percent: 100, stage: "Ready", ...(deepRun ? { measured: { crawlMs, seoMs, totalMs: Date.now() - t0, seoCostUsd: seo ? (seo.costUsd ?? null) : null } } : {}) });
+  // Video Sales Letter: when the reseller turned it on, the script is written now (free). Loaded on demand so audits do not depend on it.
+  void import("@/lib/vsl/auto").then((m) => m.onAuditReady(id)).catch(() => undefined);
 }
 
 /** Figures the owner shared (visitors, followers, a viral post). Only these fields, trimmed and range-checked. */

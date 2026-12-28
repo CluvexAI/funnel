@@ -24,6 +24,14 @@ export interface FoundBusiness {
   state?: string;
   pinCode?: string;
   socials?: Partial<Record<"instagram" | "facebook" | "linkedin" | "tiktok" | "youtube" | "x", string>>;
+  /** Directory source only: the business's listing page on that directory, and which directory it came from. */
+  listingUrl?: string;
+  source?: { id: string; label: string };
+  /** Where the business is (engine source only). Used to keep a radius search to the circle. */
+  lat?: number;
+  lon?: number;
+  /** Radius search only: how far it is from the pin, in km. */
+  distanceKm?: number;
   /** Why this is a good prospect, most important first. */
   opportunities: string[];
   /** 0–100: higher = more to sell to. */

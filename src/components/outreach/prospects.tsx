@@ -7,6 +7,23 @@ import { Menu, MenuItem } from "./menu";
 import { ProspectPage } from "./prospect-page";
 import { confirmDialog } from "@/components/ui/dialogs";
 
+/** What "Find emails" did, including who it skipped and why, so "0 of 0" is never unexplained. */
+function findMessage(d: Record<string, unknown>): string {
+  const sk = (d.skipped ?? {}) as { hasEmail?: number; noFirstName?: number; noWebsite?: number };
+  const found = Number(d.found) || 0, tried = Number(d.tried) || 0, sites = Number(d.sitesFound) || 0;
+  const why = [
+    sk.hasEmail ? `${sk.hasEmail} already have an email` : "",
+    sk.noFirstName ? `${sk.noFirstName} have no first name` : "",
+    sk.noWebsite ? `${sk.noWebsite} have no company website (and none could be found from the company name)` : "",
+  ].filter(Boolean);
+  const head = tried
+    ? `Guessed ${found} of ${tried} addresses (shown as "Guessed", not confirmed).${sites ? ` Found ${sites} company website${sites === 1 ? "" : "s"} on Google.` : ""}`
+    : "No address was tried.";
+  const tomba = Number(d.viaTomba) || 0;
+  return `${head}${tomba ? ` ${tomba} came from Tomba.` : ""}${why.length ? ` Skipped: ${why.join("; ")}.` : ""}${d.siteNote ? ` ${String(d.siteNote)}` : ""}${d.tombaNote ? ` ${String(d.tombaNote)}` : ""}`;
+}
+
+
 interface Props { snap: Snap; list: string; setList: (l: string) => void; q: string; setQ: (q: string) => void; page: number; setPage: (p: number) => void; act: Act; goSearch?: () => void; goCampaigns?: () => void }
 
 const EMPTY_ONE = { firstName: "", lastName: "", email: "", phone: "", company: "", domain: "", title: "", linkedin: "" };
@@ -160,7 +177,7 @@ export function Prospects({ snap, list, setList, q, setQ, page, setPage, act, go
                     <>
                       <Menu primary label="✦ Enrich & AI tools" width={250} title="Works on the prospects you ticked, or everyone on this page">{(close) => (
                         <>
-                          <MenuItem disabled={busy} onClick={() => { close(); void run({ action: "find", ids: target }, (d) => `Guessed ${d.found} of ${d.tried} addresses (shown as "Guessed", not confirmed).`); }}>Find emails</MenuItem>
+                          <MenuItem disabled={busy} onClick={() => { close(); void run({ action: "find", ids: target }, findMessage); }}>Find emails</MenuItem>
                           <MenuItem disabled={busy} onClick={() => { close(); void run({ action: "verify", ids: target }, (d) => `Checked ${d.checked} addresses.`); }}>Check emails</MenuItem>
                           <MenuItem disabled={busy} onClick={async () => { close(); setBusy(true); const r = await act({ action: "openers", ids: target, facts, useAi }); setBusy(false); if (r.ok) setOp({ lines: r.data.lines as Record<string, string>, engine: String(r.data.engine), why: String(r.data.why ?? "") }); else setMsg(r.error); }}>Write openers with AI</MenuItem>
                         </>

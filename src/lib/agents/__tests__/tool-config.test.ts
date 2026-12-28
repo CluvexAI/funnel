@@ -149,7 +149,7 @@ describe("an external app endpoint", () => {
 
 describe("plugins", () => {
   it("lists manifests, and runs the calculator, date and web reader", async () => {
-    expect(plugins.pluginManifests().map((p) => p.id)).toEqual(["datetime", "calculator", "web-reader", "web-search", "places-lookup", "seo-metrics", "cluvex-crm", "lc-wikipedia", "lc-weather", "lc-unit-converter", "lc-text-stats"]);
+    expect(plugins.pluginManifests().map((p) => p.id)).toEqual(["datetime", "calculator", "web-reader", "web-search", "places-lookup", "seo-metrics", "cluvex-crm", "seo-data", "lc-wikipedia", "lc-weather", "lc-unit-converter", "lc-text-stats"]);
     expect(plugins.calculate("(1200 * 0.18) + 50")).toBe(266);
     expect(plugins.calculate("2^3^2")).toBe(512);
     expect(() => plugins.calculate("process.exit()")).toThrow();

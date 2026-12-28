@@ -6,6 +6,7 @@ import { load, mutate } from "./store";
 import type { Db } from "./engine";
 import { fromProspect, mergeRecord, repo, wsKey, type LiRecord } from "./linkedin-db";
 import { findVerified } from "./verify";
+import { tombaConfig, tombaFallback } from "./tomba";
 import { mxProbe, probeEnabled, type Probe } from "./smtp-probe";
 import { lookupPhone, phoneConfigured } from "./phone";
 import { cleanDomain } from "./model";
@@ -170,7 +171,7 @@ export type RevealMeter = (tool: string, fn: () => Promise<unknown>) => Promise<
  * Phone: the licensed provider, if one is configured. Credits are charged only when something is actually found: a confirmed-valid
  * email, or a phone number. An unconfirmed guess is shown for free, labelled as a guess. Emails and phones are never read from LinkedIn.
  */
-export async function reveal(id: string, what: unknown, domainRaw: unknown, meter: RevealMeter, deps: { probe?: Probe; phone?: typeof lookupPhone; mx?: import("./verify").MxLookup } = {}): Promise<{ ok: true; record: LiRecord; charged: boolean; note: string } | Fail> {
+export async function reveal(id: string, what: unknown, domainRaw: unknown, meter: RevealMeter, deps: { probe?: Probe; phone?: typeof lookupPhone; mx?: import("./verify").MxLookup; tomba?: typeof tombaFallback | null } = {}): Promise<{ ok: true; record: LiRecord; charged: boolean; note: string } | Fail> {
   if (what !== "email" && what !== "phone") return fail(400, "Reveal an email or a phone.");
   let r;
   try { r = await repo(); } catch (e) { return fail(502, `Could not read the LinkedIn database: ${(e instanceof Error ? e.message : String(e)).slice(0, 160)}`); }
@@ -182,7 +183,17 @@ export async function reveal(id: string, what: unknown, domainRaw: unknown, mete
     if (rec.email) return { ok: true, record: rec, charged: false, note: "Already revealed." };
     const domain = cleanDomain(domainRaw) || rec.domain;
     if (!domain) return fail(422, "Add the company's website first: capture its LinkedIn company page, or type the website.");
-    const { found, note } = await findVerified(rec.firstName, rec.lastName, domain, { mx: deps.mx, probe: deps.probe ?? (probeEnabled() ? mxProbe : undefined) });
+    const probe = deps.probe ?? (probeEnabled() ? mxProbe : undefined);
+    const first = await findVerified(rec.firstName, rec.lastName, domain, { mx: deps.mx, probe });
+    let { found } = first;
+    let note = first.note;
+    // Nothing confirmed here (no address, or only a guess): ask Tomba.
+    const tomba = deps.tomba ?? (tombaConfig() ? tombaFallback : null);
+    if (tomba && (!found || found.status !== "valid")) {
+      const t = await tomba(rec.firstName, rec.lastName, domain, { mx: deps.mx, probe });
+      if (t.found) found = { email: t.found.email, status: t.found.status, note: t.found.note, alternatives: found?.alternatives ?? [] };
+      else if (t.error && !found) note = `${note} ${t.error}`.trim();
+    }
     if (!found) return fail(404, note || "No email found.");
     if (found.status === "valid") {
       const paid = await meter("outreach-email-find", async () => found);

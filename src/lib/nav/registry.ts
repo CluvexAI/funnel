@@ -40,6 +40,8 @@ export const APPS: AppEntry[] = [
   { id: "t12", key: "digital-products", name: "Digital Products", category: "growth", emoji: "🛍️", unlock: "always", href: "/digital-products", description: "Sell eBooks, templates and downloads from your own stores: products, orders and payments, with instant delivery." },
   { id: "t13", key: "online-store", name: "Online Store", category: "growth", emoji: "🏪", unlock: "always", href: "/online-store", description: "Your own shop link with products and orders. Customers order and the order arrives on your WhatsApp." },
   { id: "t14", key: "social-media", name: "Social Media", category: "growth", emoji: "📣", unlock: "always", href: "/social-media", description: "Plan, schedule and publish posts to Facebook, Instagram, Google Business Profile, LinkedIn and more, with comments and statistics in one place." },
+  { id: "t15", key: "ideal-persona", name: "Ideal Customer Persona", category: "growth", emoji: "🧭", unlock: "always", href: "/ideal-persona", description: "Describe your business and get clear profiles of the people most likely to buy: what they want, what holds them back, where to reach them and what to say. Use them for ads, outreach and content." },
+  { id: "t16", key: "assistant", name: "Cluvex AI Assistant", category: "growth", emoji: "🤖", unlock: "always", href: "/assistant", description: "Chat or speak in English, Hindi or Hinglish. The assistant finds local leads, runs audits, drafts WhatsApp messages, shows your pipeline and summarises your day. Anything that costs credits waits for your tap." },
   { id: "t8", key: "payments", name: "Payments & Billing", category: "growth", emoji: "💳", unlock: "always", href: "/settings", description: "Connect PayPal, Adyen, Cybersource. Manage subscriptions and refunds." },
 
   // — Agency track (sequential unlock) —
@@ -48,6 +50,7 @@ export const APPS: AppEntry[] = [
   { id: "a3", key: "outreach", name: "Outreach", category: "agency", stepOrder: 3, emoji: "📣", unlock: "always", href: "/outreach", description: "Prospect lists, email finder and verifier, email and LinkedIn sequences, replies and do-not-contact, like Snov.io." },
   { id: "a4", key: "record-sale", name: "Record Sale", category: "agency", stepOrder: 4, emoji: "🎯", unlock: "always", href: "/record-sale", description: "Log client conversions, generate commission ledger entries, and trigger onboarding." },
   { id: "a6", key: "sales-pipeline", name: "Sales Pipeline", category: "agency", stepOrder: 5, emoji: "💼", unlock: "always", href: "/sales-pipeline", description: "Where every lead stands: stage counts, win rate and one-click sale recording." },
+  { id: "a7", key: "vsl", name: "Video Sales Letter", category: "agency", stepOrder: 7, emoji: "🎬", unlock: "audits", unlockReason: "Run an AI Audit first: the video is made from it.", href: "/vsl", description: "Turn an AI Audit into a long video that shows the real problems on screen, explains how your service fixes each one and what the owner gets." },
   { id: "a5", key: "client-portal", name: "Client Portals", category: "agency", stepOrder: 6, emoji: "🏛️", unlock: "always", href: "/client-portals", description: "Branded client dashboards with their own analytics, funnels, and communication tools." },
 ];
 
@@ -85,6 +88,8 @@ export const NAV: NavSpec[] = [
   { group: "Platform", label: "Courses", icon: "course", appKey: "courses" },
   { group: "Platform", label: "Link in Bio", icon: "link", appKey: "link-in-bio" },
   { group: "Platform", label: "Social Media", icon: "share", appKey: "social-media" },
+  { group: "Platform", label: "Ideal Customer Persona", icon: "users", appKey: "ideal-persona" },
+  { group: "Platform", label: "AI Assistant", icon: "zap", appKey: "assistant" },
   { group: "Platform", label: "Pipeline CRM", icon: "pipeline", appKey: "pipeline-crm" },
   { group: "Platform", label: "Analytics", icon: "chart", appKey: "analytics" },
 
@@ -96,6 +101,7 @@ export const NAV: NavSpec[] = [
   { group: "Agency", label: "Lead Finder", icon: "search", appKey: "lead-finder" },
   { group: "Agency", label: "AI Audit", icon: "shield", appKey: "ai-audit" },
   { group: "Agency", label: "Outreach", icon: "send", appKey: "outreach" },
+  { group: "Agency", label: "Video Sales Letter", icon: "ads", appKey: "vsl" },
   { group: "Agency", label: "Sales Pipeline", icon: "funnel", appKey: "sales-pipeline" },
   { group: "Agency", label: "Record Sale", icon: "money", appKey: "record-sale" },
 
@@ -131,6 +137,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/control/notifications", icon: "bell", label: "Notifications" },
   { href: "/control/openmausbot", icon: "ads", label: "OpenMausBot" },
   { href: "/control/agents", icon: "ads", label: "AI agents" },
+  { href: "/control/assistant", icon: "ads", label: "AI Assistant" },
   { href: "/control/omniroute", icon: "ads", label: "OmniRoute" },
   { href: "/control/ruflo", icon: "ads", label: "Ruflo" },
   { href: "/control/tracking", icon: "ads", label: "Lead tracking" },

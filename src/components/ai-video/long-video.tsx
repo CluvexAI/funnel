@@ -11,7 +11,7 @@ export interface LongModel { id: string; label: string; provider: string; durati
 interface Scene { id: string; prompt: string; seconds: number; status: "pending" | "running" | "done" | "failed"; error?: string; url?: string }
 export interface LongProject {
   id: string; title: string; idea: string; style: string; aspect: string; model: string; status: "draft" | "running" | "joining" | "done" | "failed" | "cancelled";
-  scenes: Scene[]; source?: "images"; join?: boolean; url?: string; durationSec?: number; error?: string; estimate: number; planner: "claude" | "builtin"; createdAt: number;
+  scenes: Scene[]; source?: "images" | "character" | "ugc"; ugc?: { srtUrl?: string; aiTag?: boolean }; join?: boolean; url?: string; durationSec?: number; error?: string; estimate: number; planner: "claude" | "builtin"; createdAt: number;
 }
 interface Issue { sceneId: string; severity: "fix" | "tip"; problem: string; better: string }
 interface Review { score: number; issues: Issue[]; planner: "claude" | "builtin"; note?: string }
@@ -101,7 +101,7 @@ export function LongVideoPanel({ config, models, credits, defaultModel, preview,
     if (!r || !r.ok || !r.data.review) { setError(r?.data.error ?? "The quality check did not work. Try again."); return; }
     setReviews((all) => ({ ...all, [p.id]: r.data.review as Review }));
   }
-  async function useSuggestion(p: LongProject, issue: Issue) {
+  async function applySuggestion(p: LongProject, issue: Issue) {
     await save(p, issue.sceneId, issue.better);
     setReviews((all) => { const cur = all[p.id]; return cur ? { ...all, [p.id]: { ...cur, issues: cur.issues.filter((x) => x !== issue) } } : all; });
   }
@@ -183,7 +183,7 @@ export function LongVideoPanel({ config, models, credits, defaultModel, preview,
                         <b>Scene {p.scenes.findIndex((s) => s.id === i.sceneId) + 1}{i.severity === "tip" ? " (tip)" : ""}:</b> {i.problem}
                         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
                           <em>{i.better}</em>
-                          <button type="button" className="btn-secondary" onClick={() => void useSuggestion(p, i)}>Use this</button>
+                          <button type="button" className="btn-secondary" onClick={() => void applySuggestion(p, i)}>Use this</button>
                         </div>
                       </li>
                     ))}
@@ -197,6 +197,7 @@ export function LongVideoPanel({ config, models, credits, defaultModel, preview,
               {p.status === "failed" || p.status === "cancelled" ? <button type="button" className="btn-primary" disabled={busy === p.id} onClick={() => void act(p, "start")}>Retry</button> : null}
               {p.status === "running" ? <button type="button" className="btn-secondary" disabled={busy === p.id} onClick={() => void act(p, "cancel")}>Stop making new clips</button> : null}
               {p.status === "done" && p.url ? <a className="btn-secondary" href={p.url} download style={{ textDecoration: "none" }}>Download</a> : null}
+              {p.status === "done" && p.ugc?.srtUrl ? <a className="btn-secondary" href={p.ugc.srtUrl} download style={{ textDecoration: "none" }}>Download captions (.srt)</a> : null}
               {p.status !== "running" && p.status !== "joining" ? <button type="button" className="btn-secondary" onClick={() => void remove(p)}>Remove</button> : null}
             </div>
           </div>

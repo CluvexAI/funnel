@@ -88,6 +88,36 @@ export const DUTY_SEEDS: Record<string, Seed> = {
       s("Write the audit narrative", "The structured findings are ready.", ["Read the findings and scores.", "Write a summary in plain words, no jargon.", "Choose the top opportunities, highest impact first.", "Write the short pitch message using only those findings.", "Check no number or claim goes beyond the findings."], "Summary, opportunities and pitch all match the findings exactly.", HUMAN),
     ],
   },
+  "vsl-script": {
+    responsibilities: [
+      d("Explain each real problem", "Say each problem the audit found in plain words, the way the audit states it."),
+      d("Say why it hurts", "Tell the owner what the problem costs them, using only what the audit shows."),
+      d("Say how the service fixes it", "Describe the fix using only the reseller's own service text, and the benefits from its own list."),
+    ],
+    sops: [
+      s("Write the video script", "An audit is ready and a video sales letter is requested.", ["Read the audit's problems and the ideal customer profile worked out from it.", "Pick the problems that matter most to this owner.", "For each one, match a service from the reseller's catalogue, or none.", "Write the problem, why it hurts and how the service fixes it.", "Choose the benefit ids from the service's own list.", "Check no number or claim goes beyond the audit and the service text."], "Every line matches the audit and the service text exactly.", HUMAN),
+    ],
+  },
+  "vsl-outreach": {
+    responsibilities: [
+      d("Send the video", "Send the video link and the audit report link by email and WhatsApp to the person the reseller named."),
+      d("Respect a no", "Never write to someone who asked to stop, and never send without the reseller's confirmation that the person agreed."),
+      d("Remind once", "Send one reminder after three days when the video was never opened."),
+    ],
+    sops: [
+      s("Send the video", "A video is finished and the reseller has entered a contact and ticked the consent box.", ["Check the consent box, the opt-out list and today's limit.", "Build the email and the WhatsApp message from the audit's facts.", "Add the AI label and the stop link to each.", "Send, and record what went out.", "Three days later, if the video was never opened, send one reminder."], "The project shows what was sent, and a person who opted out gets nothing more.", HUMAN),
+    ],
+  },
+  "vsl-video": {
+    responsibilities: [
+      d("Show the real report", "Take pictures of the audit report at each problem the script names."),
+      d("Speak the script", "Say every line of the script in the presenter's voice, word for word."),
+      d("Put the video together", "Join the scenes and the end card into one video with captions and the AI presenter label."),
+    ],
+    sops: [
+      s("Make the video", "A script is ready and a presenter is chosen.", ["Check the presenter, the public report and the credits.", "Take a picture of the report at each problem.", "Draw the service cards.", "Say each scene in the presenter's voice.", "Put the scenes and the end card together and save the video.", "If a step fails, give the credits back."], "One finished video plays, and its length matches the spoken script.", HUMAN),
+    ],
+  },
   "seo-geo-content-judge": {
     responsibilities: [
       d("Score the site's own text", "Rate expertise, experience, authority and trust from 0 to 10 using only the site's text."),

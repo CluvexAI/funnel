@@ -13,6 +13,15 @@ export async function register() {
   // AI agents: wake on a heartbeat or an application event, decide whether it is worth their attention, and queue the work.
   const { startProactivityScheduler } = await import("./lib/agents/proactivity/scheduler");
   startProactivityScheduler();
+  // SEO, AEO & GEO: the automatic checks owners switched on (and any site crawl in progress) run from here, so they happen without anything calling /api/cron/tick.
+  const { startSeoScheduler } = await import("./lib/seo-geo/scheduler");
+  startSeoScheduler();
+  // OpenMausBot browser (AI Meeting demos, the GMB Everywhere sign-in): start it with Cluvex and start it again if it ever stops.
+  const { startOmbKeepAlive } = await import("./lib/openmausbot/supervisor");
+  startOmbKeepAlive();
+  // Lead Finder / AI Audit searches need the scraper engine: start it with Cluvex and start it again if it ever stops.
+  const { startEngineKeepAlive } = await import("./lib/lead-finder/engine-supervisor");
+  startEngineKeepAlive();
   // AI Coding Agent: its runner (Ruflo's coding agent) starts with Cluvex and starts again if it ever stops (only when the tool is switched on and set up).
   const { startRunnerKeepAlive } = await import("./lib/ai-coding/supervisor");
   startRunnerKeepAlive();

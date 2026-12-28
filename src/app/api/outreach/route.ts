@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import type { NextRequest } from "next/server";
 import { done, failure, readJson, str } from "@/lib/auth/http";
 import { originOf } from "@/lib/outreach/tokens";
-import { report, reportExport, addSuppressions, suppressionList, clearManualSuppressions, saveSchedule, deleteSchedule, connectCampaignSpec, liPairStart, liPairStatus, createFolder, deleteFolder, deleteLiAccount, duplicateCampaign, moveCampaign, saveLiAccount, addSuppression, checkSender, createList, deleteCampaign, deleteList, deleteSender, findEmails, finishTask, importProspects, launchCampaign, markReplied, removeSuppression, renameList, runOutreachTick, saveCampaign, saveSender, setCampaignStatus, setIdentity, snapshot, updateProspects, verifyProspects } from "@/lib/outreach/service";
+import { report, reportExport, addSuppressions, suppressionList, clearManualSuppressions, saveSchedule, deleteSchedule, connectCampaignSpec, liPairStart, liPairStatus, createFolder, deleteFolder, deleteLiAccount, duplicateCampaign, moveCampaign, saveLiAccount, addSuppression, checkSender, createList, deleteCampaign, deleteList, deleteSender, findEmails, finishTask, importProspects, launchCampaign, markReplied, removeSuppression, renameList, runOutreachTick, saveCampaign, saveSender, setCampaignStatus, setIdentity, snapshot, updateProspects, verifyProspects , prospectEmails, applyProspectVerdicts } from "@/lib/outreach/service";
 import { addDealNote, deleteCrmTask, deleteMember, importDeals, saveCrmTask, saveMember, seedOwner, aiEmail, aiOpeners, aiSearch, serpSearch, copyToList, deleteSearch, runSearch, saveSearch, setDetails, deleteDeal, messageReport, newCaptureToken, revokeCaptureToken, saveCaptureSettings, saveDeal, saveOpeners, senderDomainReport, sendTest, setWarmup, type Metered } from "@/lib/outreach/extras";
 import * as linkedin from "@/lib/outreach/linkedin";
 import { bulkVerify, importVerified, domainViews } from "@/lib/outreach/service";
@@ -146,6 +146,8 @@ export const POST = ownerRoute(async (request: NextRequest) => {
     case "liSearchCounts": return wrap(await linkedin.searchCounts());
     case "bulkVerify": return throttled(40) ? failure({ error: "Too many checks at once. Wait a minute.", code: "throttled", status: 429 }) : wrap(await bulkVerify(b.emails, verifyMeter));
     case "importVerified": return wrap(importVerified(b.name, b.rows, b.basis, b.onlyValid === true));
+    case "prospectEmails": return wrap(prospectEmails(str(b.listId)));
+    case "prospectApplyVerdicts": return wrap(applyProspectVerdicts(b.updates));
     case "liEmails": return wrap(await linkedin.emailsFor(str(b.searchId)));
     case "liApplyVerdicts": return wrap(await linkedin.applyVerdicts(b.updates));
     case "liStatus": return wrap(await linkedin.status());

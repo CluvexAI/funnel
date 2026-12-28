@@ -174,9 +174,20 @@ describe("AI Meeting languages", () => {
     const hi = types.introLine({ name: "Mira", role: "", language: "Hindi" }, true);
     expect(hi).toContain("नमस्ते");
     expect(hi).toContain("Mira (AI)");
-    expect(hi).toMatch(/AI assistant/); // English follows, so mixed audiences still read it
+    expect(hi).not.toMatch(/AI assistant/); // one introduction, in the persona's language only: no second copy in English
+    expect(hi.split("\n")).toHaveLength(1);
     expect(types.introLine({ name: "Mira", role: "", language: "Tamil" }, false)).toContain("வணக்கம்");
     expect(types.languageKey("klingon")).toBe("English");
+  });
+  it("introduces itself in every regional language we offer, with no English", async () => {
+    const { types } = await load();
+    for (const k of types.LANGUAGES.map((l) => l.key).filter((k) => k !== "English" && k !== "Hinglish" && /^[A-Z]/.test(k) && ["Hindi", "Bengali", "Marathi", "Gujarati", "Tamil", "Telugu", "Kannada", "Malayalam", "Punjabi", "Odia", "Urdu"].includes(k))) {
+      const line = types.introLine({ name: "Mira", role: "", language: k }, true);
+      expect(line, k).not.toMatch(/\bassistant\b|being recorded|Ask me anything/i);
+      expect(line.split("\n"), k).toHaveLength(1);
+    }
+    expect(types.introLine({ name: "Mira", role: "", language: "Odia" }, false)).toContain("ନମସ୍କାର");
+    expect(types.introLine({ name: "Mira", role: "", language: "Urdu" }, false)).toContain("السلام علیکم");
   });
   it("stores only a known language", async () => {
     const { store } = await load();

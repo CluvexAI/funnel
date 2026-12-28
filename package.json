@@ -14,9 +14,13 @@
     "lint": "eslint",
     "extension:embed": "node scripts/embed-extension.mjs",
     "tunnel": "node scripts/tunnel.mjs",
+    "directories:start": "python directory-scraper/run.py",
+    "directories:test": "python -m unittest discover -s directory-scraper/tests",
     "engine:start": "node scripts/engine.mjs start",
     "engine:stop": "node scripts/engine.mjs stop",
     "engine:status": "node scripts/engine.mjs status",
+    "omb:extension": "node scripts/omb-extension.mjs install",
+    "omb:extension:status": "node scripts/omb-extension.mjs status",
     "test": "vitest run",
     "e2e:parity": "playwright test",
     "e2e:parity:update": "playwright test --update-snapshots",
@@ -40,6 +44,7 @@
     "@lmstudio/sdk": "^0.3.0",
     "ffmpeg-static": "^5.2.0",
     "langchain": "^1.6.11",
+    "leaflet": "1.9.4",
     "next": "16.4.6",
     "nodemailer": "^10.3.1",
     "qrcode": "^1.5.4",
@@ -51,6 +56,7 @@
   "devDependencies": {
     "@playwright/test": "1.64.1",
     "@tailwindcss/turbopack": "^4",
+    "@types/leaflet": "1.9.23",
     "@types/node": "^22.20.5",
     "@types/nodemailer": "^8.0.2",
     "@types/qrcode": "^1.5.6",
@@ -61,8 +67,13 @@
     "jsdom": "^29.1.1",
     "playwright": "1.64.1",
     "tailwindcss": "^4",
-    "tsx": "4.19.2",
+    "tsx": "4.23.16",
     "typescript": "^5",
     "vitest": "^5.0.5"
+  },
+  "overrides": {
+    "@insforge/shared-schemas": {
+      "zod": "4.6.7"
+    }
   }
 }

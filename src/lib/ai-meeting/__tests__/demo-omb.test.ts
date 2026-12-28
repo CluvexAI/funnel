@@ -70,6 +70,25 @@ describe("OpenMausBot runner", () => {
     expect(await r.step("mtg1", { id: "2", action: "scroll", value: "200" })).toMatchObject({ ok: false });
   });
 
+  it("opens a new browser when OpenMausBot no longer has the one it remembers, and does not when it still has it", async () => {
+    const { f, calls } = fake();
+    let gone = false;
+    const wrapped = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (gone && new URL(String(input)).pathname.endsWith("/state")) return new Response(JSON.stringify({ ok: false, error: "The demo browser is not running." }), { status: 404, headers: { "content-type": "application/json" } });
+      return f(input, init);
+    }) as typeof fetch;
+    const r = createOpenMausBotRunner(ENV, wrapped, allow);
+    const opens = () => calls.filter((c) => c.method === "POST" && c.path === "/sessions").length;
+    expect(await r.open("a1", "https://app.example.com/")).toEqual({ ok: true });
+    expect(await r.open("a1", "https://app.example.com/")).toEqual({ ok: true });
+    expect(opens()).toBe(1); // still there: nothing new is started
+    gone = true; // OpenMausBot was restarted
+    expect(await r.open("a1", "https://app.example.com/")).toEqual({ ok: true });
+    expect(opens()).toBe(2); // the forgotten one is replaced, not believed
+    expect(r.has("a1")).toBe(true);
+    await r.close("a1");
+  });
+
   it("checks addresses itself, before asking OpenMausBot", async () => {
     const { f, calls } = fake();
     const r = createOpenMausBotRunner(ENV, f, async (h) => h !== "evil.example.com");

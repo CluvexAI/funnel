@@ -80,11 +80,12 @@ export function DeepSections({ audit }: { audit: Audit }) {
           <details key={k} className="card" style={{ marginBottom: "0.9rem" }} open={s.checks.some((c) => c.status === "fail")}>
             <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: "0.9rem" }}>{SECTION_LABEL[k]}{s.score != null ? ` · ${s.score}/100` : ""}</summary>
             <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)", margin: "0.5rem 0" }}>{d.notes[k]}</p>
+            {k === "gmb" && d.gmbe?.note ? <p role="note" style={{ fontSize: "0.78rem", color: "var(--text-secondary)", margin: "0 0 0.5rem" }}>{d.gmbe.note}</p> : null}
             {checks.map((c) => { const m = MARK[c.status]; return (
               <div key={c.id} style={{ display: "flex", gap: "0.6rem", padding: "0.5rem 0", borderTop: "1px solid var(--border)" }}>
                 <span role="img" aria-label={m[2]} style={{ flex: "none", width: 20, height: 20, borderRadius: 99, background: m[1], color: "#000", fontWeight: 800, fontSize: "0.7rem", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{m[0]}</span>
                 <div style={{ fontSize: "0.8rem", lineHeight: 1.45 }}>
-                  <b>{c.label}</b>
+                  <b>{c.label}</b>{c.source ? <span style={{ marginLeft: 8, fontSize: "0.68rem", padding: "1px 7px", borderRadius: 99, border: "1px solid var(--border)", color: "var(--text-secondary)", fontWeight: 600 }}>{c.source}</span> : null}
                   <div style={{ color: "var(--text-secondary)" }}>{c.detail}</div>
                   {c.fix && c.status !== "pass" ? <div style={{ color: "var(--text-primary)", marginTop: 2 }}>Fix: {c.fix}</div> : null}
                 </div>

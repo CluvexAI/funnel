@@ -110,6 +110,8 @@ export interface Step {
 }
 
 export interface Rules {
+  /** Only people whose email was verified as "valid" are emailed. Everything else (unknown, guessed, catch-all, risky, invalid) is not eligible. */
+  verifiedOnly?: boolean;
   skipStatuses: EmailStatus[];
   skipDuplicates: boolean;
   stopOnReply: boolean;
@@ -248,6 +250,7 @@ export interface TeamMember { id: string; name: string; email: string; role: "ow
 export interface Suppression { kind: "email" | "domain" | "linkedin"; value: string; reason: string; at: number }
 
 export const DEFAULT_RULES: Rules = {
+  verifiedOnly: true,
   skipStatuses: ["invalid", "risky"],
   skipDuplicates: true,
   stopOnReply: true,
@@ -397,6 +400,7 @@ export function cleanRules(raw: unknown): Rules {
   const skip = Array.isArray(r.skipStatuses) ? (r.skipStatuses as unknown[]).filter((s): s is EmailStatus => ["valid", "risky", "invalid", "unknown", "guessed", "catch_all"].includes(s as string)) : d.skipStatuses;
   const ws = num(r.windowStart, 0, 23, d.windowStart);
   return {
+    verifiedOnly: bool(r.verifiedOnly, d.verifiedOnly ?? true),
     skipStatuses: skip,
     skipDuplicates: bool(r.skipDuplicates, d.skipDuplicates),
     stopOnReply: bool(r.stopOnReply, d.stopOnReply),

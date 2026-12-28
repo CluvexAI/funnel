@@ -12,7 +12,7 @@ const LINKS: [string, string][] = [
   ["Source code", "https://github.com/milind-soni/OpenMausBot"],
 ];
 
-type Status = "checking" | "up" | "down";
+type Status = "checking" | "starting" | "up" | "down";
 type DemoBrowser = { configured: boolean; reachable: boolean; sessions?: number; max?: number; message: string };
 
 /** Admin > OpenMausBot: shows the real OpenMausBot app (bot list on the left, a chat for every bot) when it is running on this computer. */
@@ -22,21 +22,31 @@ export function OpenMausBotScreen() {
   const [status, setStatus] = useState<Status>("checking");
   const [attempt, setAttempt] = useState(0);
   const [demo, setDemo] = useState<DemoBrowser | null>(null);
+  const [why, setWhy] = useState("");
 
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
     if (!mounted) return;
     let cancelled = false;
-    setStatus("checking");
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 6000);
+    setStatus("checking"); setWhy("");
     // no-cors: we only need to know something answers; the reply itself is opaque.
-    fetch(UI_URL, { mode: "no-cors", signal: ctl.signal })
-      .then(() => { if (!cancelled) setStatus("up"); })
-      .catch(() => { if (!cancelled) setStatus("down"); })
-      .finally(() => clearTimeout(timer));
-    return () => { cancelled = true; clearTimeout(timer); ctl.abort(); };
+    const probe = (): Promise<boolean> => fetch(UI_URL, { mode: "no-cors", signal: AbortSignal.timeout(6000) }).then(() => true).catch(() => false);
+    void (async () => {
+      if (await probe()) { if (!cancelled) setStatus("up"); return; }
+      if (cancelled) return;
+      // Not running: ask Cluvex to start it (Check again does this too), then wait for it to answer.
+      const r = await fetch("/api/openmausbot/ui", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((x) => x.json()).catch(() => null) as { state?: string; message?: string } | null;
+      if (cancelled) return;
+      if (!r || r.state === "failed") { setWhy(r?.message ?? "Cluvex could not be asked to start it."); setStatus("down"); return; }
+      setStatus("starting");
+      for (let i = 0; i < 40 && !cancelled; i++) {
+        await new Promise((res) => setTimeout(res, 3000));
+        if (await probe()) { if (!cancelled) setStatus("up"); return; }
+      }
+      if (!cancelled) { setWhy("It did not answer in two minutes. The first start can take longer; press Check again."); setStatus("down"); }
+    })();
+    return () => { cancelled = true; };
   }, [mounted, attempt]);
 
   // The AI Meeting live-demo browser (server to server); this only reads its status.
@@ -72,6 +82,8 @@ export function OpenMausBotScreen() {
       ) : null}
       {!mounted || status === "checking" ? (
         <div className="card" style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Looking for OpenMausBot on this computer…</div>
+      ) : status === "starting" ? (
+        <div className="card" role="status" style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Starting OpenMausBot&apos;s chat screen… the first start can take a minute or two.</div>
       ) : status === "up" ? (
         <iframe
           title="OpenMausBot"
@@ -84,8 +96,9 @@ export function OpenMausBotScreen() {
         <div className="card">
           <b style={{ color: "var(--text-primary)" }}>OpenMausBot is not running on this computer</b>
           <p style={{ margin: "0.35rem 0 0.6rem", fontSize: "0.85rem", color: "var(--text-muted)" }}>
-            Start it from its folder (<code>E:\Adoll\OpenMausBot</code>), then press Check again. It needs two programs running: the bot server (port 8799) and the chat screen (port 5199, <code>{UI_URL}</code>).
+            Cluvex starts both programs for you: the bot server (port 8799) and the chat screen (port 5199, <code>{UI_URL}</code>). {why || "Press Check again to try once more."}
           </p>
+          <p style={{ margin: "0 0 0.4rem", fontSize: "0.78rem", color: "var(--text-muted)" }}>To start them yourself, from <code>E:\Adoll\OpenMausBot</code>:</p>
           <pre style={{ margin: "0 0 0.6rem", fontSize: "0.75rem", whiteSpace: "pre-wrap", color: "var(--text-muted)" }}>
 {`node --experimental-strip-types server/dev-server.ts
 node node_modules/vite/bin/vite.js`}

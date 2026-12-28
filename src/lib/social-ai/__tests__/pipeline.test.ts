@@ -261,6 +261,27 @@ describe("S4 and S5: draft, critic and rewrite", () => {
     expect(c.critique?.rubric.tone).toBe(c.toneScore); // the tone item is MEASURED against the voice card, not guessed by the model
   });
 
+  it("gives the writer and the rewriter the plain-writing rules, and names AI-sounding patterns in the editor's notes", async () => {
+    const systems: string[] = []; const prompts: string[] = [];
+    const base = fakeLlm({ draft: { text: "It's not just a post. That's the real win. Let that sink in." }, critique: () => rub(90), rewrite: () => "We plan a week of posts so you can stay in the kitchen." });
+    const llm: import("../ai").Deps["llm"] = async (req, fb) => { systems.push(req.system); prompts.push(req.prompt); return base.llm(req, fb); };
+    const c = await ai.draftWithCritic(ctx(null), "facebook", hook, deps({ llm }));
+    expect(systems.find((x) => x.startsWith("You write"))).toContain("WRITE LIKE A PERSON");
+    expect(systems.find((x) => x.startsWith("You rewrite"))).toContain("Never add a fact");
+    // a strong score from the model is not enough while the draft still sounds like a template: a clean-up rewrite is asked to fix the named patterns, then the text is scored again
+    expect(prompts.some((x) => /Remove AI-sounding patterns/.test(x))).toBe(true);
+    expect(c.loops).toBe(0);
+    expect(c.text).toBe("We plan a week of posts so you can stay in the kitchen.");
+    expect(c.total).toBeGreaterThanOrEqual(70);
+  });
+
+  it("keeps the original when the clean-up rewrite is not better", async () => {
+    const slop = "It's not just a post. That's the real win. Let that sink in.";
+    const llm = fakeLlm({ draft: { text: slop }, critique: () => rub(90), rewrite: () => "Here's the thing: it's a post. Let that sink in." });
+    const c = await ai.draftWithCritic(ctx(null), "facebook", hook, deps({ llm: llm.llm }));
+    expect(c.text).toBe(slop);
+  });
+
   it("rewrites with the critic's notes when the draft is weak, up to three times, and keeps the best", async () => {
     let n = 0;
     const llm = fakeLlm({ draft: { text: "Weak draft for restaurants." }, critique: (t) => rub(t.includes("v3") ? 90 : t.includes("v2") ? 60 : 30), rewrite: () => `Better draft v${++n + 1}` });

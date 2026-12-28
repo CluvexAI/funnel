@@ -104,7 +104,7 @@ export async function speakLine(voiceId: string, text: string, key = cloneKey(),
     if (!base) return { ok: false, error: "Voice Studio is not set up. Set VOICESTUDIO_URL on the server." };
     try {
       const res = await f(`${base}/text-to-speech/${encodeURIComponent(voiceId.slice(STUDIO_PREFIX.length))}?output_format=mp3_44100_64`, {
-        method: "POST", headers: { ...studioHeaders(env), "Content-Type": "application/json", Accept: "audio/mpeg" }, body: JSON.stringify({ text: line }), signal: AbortSignal.timeout(120_000),
+        method: "POST", headers: { ...studioHeaders(env), "Content-Type": "application/json", Accept: "audio/mpeg" }, body: JSON.stringify({ text: line }), signal: AbortSignal.timeout(300_000), // on your own computer the first line also loads the speech engine, which can take minutes
       });
       if (!res.ok) return { ok: false, error: studioReason(res.status, "") };
       return { ok: true, bytes: await res.arrayBuffer() };
@@ -154,6 +154,26 @@ async function elevenTranscribe(bytes: Buffer, mime: string, key: string, f: F):
   } catch (e) {
     return { ok: false, error: e instanceof Error && e.name === "TimeoutError" ? "ElevenLabs took too long to answer." : "Could not reach ElevenLabs.", status: 502 };
   }
+}
+
+/**
+ * The voices Voice Studio offers through its ElevenLabs-compatible list: its own default voice plus the voice profiles saved in the app.
+ * Ids carry the "vs-" prefix so speaking and deleting go back to Voice Studio. Never throws.
+ */
+export async function studioVoices(env: Env = process.env, f: F = fetch): Promise<{ ok: true; voices: { id: string; name: string; cloned: boolean }[] } | { ok: false; error: string }> {
+  const base = studioBase(env);
+  if (!base) return { ok: false, error: "Voice Studio is not set up. Set VOICESTUDIO_URL on the server." };
+  try {
+    const res = await f(`${base}/voices`, { headers: studioHeaders(env), signal: AbortSignal.timeout(20_000) });
+    // While it starts (loading its speech engine) Voice Studio answers 503 with a "starting" message: say so instead of "not running".
+    if (res.status === 503) return { ok: false, error: "Voice Studio is still starting. Wait a minute and try again." };
+    if (!res.ok) return { ok: false, error: studioReason(res.status, "") };
+    const j = (await res.json().catch(() => ({}))) as { voices?: { voice_id?: unknown; name?: unknown; category?: unknown }[] };
+    const voices = (j.voices ?? [])
+      .filter((v) => typeof v.voice_id === "string" && ID.test(`${STUDIO_PREFIX}${v.voice_id}`))
+      .map((v) => ({ id: `${STUDIO_PREFIX}${String(v.voice_id)}`, name: String(v.name ?? "Voice").slice(0, 60), cloned: v.category === "cloned" }));
+    return { ok: true, voices };
+  } catch (e) { return { ok: false, error: studioDown(e) }; }
 }
 
 export interface ReadyVoice { id: string; name: string; description: string; previewUrl: string }

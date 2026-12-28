@@ -6,15 +6,22 @@ import path from "node:path";
 import { currentWorkspace } from "@/lib/workspace-context";
 import { safeWs } from "@/lib/workspace";
 
-export type MediaKind = "voice" | "video" | "photo";
-export const MEDIA_KINDS: readonly MediaKind[] = ["voice", "video", "photo"];
+import { POSE_KEYS, poseMedia, type PoseKey } from "./poses";
+
+export type PoseMedia = `pose-${PoseKey}`;
+export type MediaKind = "voice" | "video" | "photo" | "sheet" | PoseMedia;
+export const MEDIA_KINDS: readonly MediaKind[] = ["voice", "video", "photo", "sheet", ...POSE_KEYS.map(poseMedia)];
 export const isMediaKind = (v: unknown): v is MediaKind => typeof v === "string" && (MEDIA_KINDS as readonly string[]).includes(v);
 
 const MB = 1024 * 1024;
+const IMAGE_RULE = { maxBytes: 15 * MB, prefix: "image/", allow: ["image/jpeg", "image/png", "image/webp"] as readonly string[] };
 export const MEDIA_RULES: Record<MediaKind, { maxBytes: number; prefix: string; allow?: readonly string[] }> = {
+  ...(Object.fromEntries(POSE_KEYS.map((k) => [poseMedia(k), IMAGE_RULE])) as Record<PoseMedia, typeof IMAGE_RULE>),
   voice: { maxBytes: 25 * MB, prefix: "audio/" },
   video: { maxBytes: 150 * MB, prefix: "video/" },
   photo: { maxBytes: 10 * MB, prefix: "image/", allow: ["image/jpeg", "image/png", "image/webp"] },
+  /** The character sheet: one wide picture of the persona from every side, with expressions. Made by Kie AI, or uploaded. */
+  sheet: { maxBytes: 15 * MB, prefix: "image/", allow: ["image/jpeg", "image/png", "image/webp"] },
 };
 /** A voice sample must run this long (seconds) to be cloned. */
 export const MIN_VOICE_SECONDS = 60;

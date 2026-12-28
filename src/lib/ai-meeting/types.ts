@@ -59,13 +59,19 @@ export interface Persona {
   /** 0 to 100 each: how formal, how fast and how funny it is. */
   tone?: { formality: number; pace: number; humour: number };
   /** The persona's own recordings, kept on the server (see media.ts). `seconds` is the length of a voice sample or video. */
-  media?: Partial<Record<"voice" | "video" | "photo", { mime: string; size: number; seconds?: number; at: number }>>;
+  media?: Partial<Record<"voice" | "video" | "photo" | "sheet" | `pose-${import("./poses").PoseKey}`, { mime: string; size: number; seconds?: number; at: number }>>;
   /** The cloned voice at the voice provider, once the persona's consent is active and a sample of one minute or more was cloned. */
   voiceId?: string;
   /** Which voice the persona speaks with: its own cloned voice, a ready-made ElevenLabs voice, or one of the browser's voices. Unset: the cloned voice if there is one, else the browser's. */
   voiceChoice?: VoiceChoice;
   /** Where the mouth is on the face photo (fractions of its width and height). The animated face moves the jaw there. Unset: a typical portrait. */
   mouth?: { x: number; y: number };
+  /** Where the eyes are on the face photo (the point between them, and half the gap), so blinks land on the eyes. Unset: estimated from the mouth. */
+  eyes?: { x: number; y: number; gap: number };
+  /** Where the mouth is in the persona's face video (its framing can differ from the photo). The live lip-sync lays its mouth there. */
+  vmouth?: { x: number; y: number };
+  /** Where the mouth is in the avatar posture pictures (they share one framing). The live avatar draws the talking mouth there. */
+  pmouth?: { x: number; y: number };
   status: PersonaStatus;
   consent?: Consent;
   /** Who the consent link was made for. Cleared once they agree or decline. */
@@ -262,8 +268,8 @@ export const LANGUAGES: readonly { key: string; label: string; intro?: string; r
   { key: "Kannada", label: "ಕನ್ನಡ (Kannada)", intro: "ನಮಸ್ಕಾರ, ನಾನು {who}, ಒಬ್ಬ AI ಸಹಾಯಕ{role}.", recording: " ಈ ಮೀಟಿಂಗ್ ಅನ್ನು ರೆಕಾರ್ಡ್ ಮಾಡಿ ಲಿಪ್ಯಂತರ ಮಾಡಲಾಗುತ್ತಿದೆ.", ask: " ನೀವು ನನ್ನನ್ನು ಏನು ಬೇಕಾದರೂ ಕೇಳಬಹುದು. ವ್ಯಕ್ತಿಯ ಅಗತ್ಯವಿರುವ ವಿಷಯಗಳನ್ನು ನಾನು ತಿಳಿಸುತ್ತೇನೆ." },
   { key: "Malayalam", label: "മലയാളം (Malayalam)", intro: "നമസ്കാരം, ഞാൻ {who}, ഒരു AI അസിസ്റ്റന്റ്{role}.", recording: " ഈ മീറ്റിംഗ് റെക്കോർഡ് ചെയ്യുകയും ട്രാൻസ്ക്രൈബ് ചെയ്യുകയും ചെയ്യുന്നു.", ask: " നിങ്ങൾക്ക് എന്നോട് എന്തും ചോദിക്കാം. ഒരു വ്യക്തി ആവശ്യമുള്ള കാര്യങ്ങൾ ഞാൻ അറിയിക്കും." },
   { key: "Punjabi", label: "ਪੰਜਾਬੀ (Punjabi)", intro: "ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਮੈਂ {who} ਹਾਂ, ਇੱਕ AI ਸਹਾਇਕ{role}।", recording: " ਇਹ ਮੀਟਿੰਗ ਰਿਕਾਰਡ ਅਤੇ ਟ੍ਰਾਂਸਕ੍ਰਾਈਬ ਕੀਤੀ ਜਾ ਰਹੀ ਹੈ।", ask: " ਤੁਸੀਂ ਮੈਨੂੰ ਕੁਝ ਵੀ ਪੁੱਛ ਸਕਦੇ ਹੋ। ਜਿਸ ਗੱਲ ਲਈ ਕਿਸੇ ਵਿਅਕਤੀ ਦੀ ਲੋੜ ਹੋਵੇਗੀ, ਉਹ ਮੈਂ ਦੱਸਾਂਗਾ।" },
-  { key: "Odia", label: "ଓଡ଼ିଆ (Odia)" },
-  { key: "Urdu", label: "اردو (Urdu)" },
+  { key: "Odia", label: "ଓଡ଼ିଆ (Odia)", intro: "ନମସ୍କାର, ମୁଁ {who}, ଜଣେ AI ସହାୟକ{role}।", recording: " ଏହି ମିଟିଂ ରେକର୍ଡ ଏବଂ ଟ୍ରାନ୍ସକ୍ରାଇବ୍ ହେଉଛି।", ask: " ଆପଣ ମୋତେ ଯେକୌଣସି ପ୍ରଶ୍ନ ପଚାରିପାରିବେ। ଯେଉଁ କଥା ପାଇଁ ଜଣେ ବ୍ୟକ୍ତିଙ୍କ ଆବଶ୍ୟକତା ହେବ, ତାହା ମୁଁ କହିବି।" },
+  { key: "Urdu", label: "اردو (Urdu)", intro: "السلام علیکم، میں {who} ہوں، ایک AI معاون{role}۔", recording: " یہ میٹنگ ریکارڈ اور ٹرانسکرائب کی جا رہی ہے۔", ask: " آپ مجھ سے کچھ بھی پوچھ سکتے ہیں۔ جس بات کے لیے کسی انسان کی ضرورت ہوگی، وہ میں بتا دوں گا۔" },
 ];
 export const languageKey = (v: unknown): string => LANGUAGES.find((l) => l.key.toLowerCase() === String(v ?? "").trim().toLowerCase())?.key ?? "English";
 
@@ -271,20 +277,26 @@ export const languageKey = (v: unknown): string => LANGUAGES.find((l) => l.key.t
 export function introLine(p: Pick<Persona, "name"> & { role?: string; language?: string; introText?: string }, recording: boolean): string {
   const who = botName(p);
   const custom = p.introText?.trim();
-  if (custom) return withDisclosure(custom.slice(0, MAX_INTRO_CHARS), who, recording);
+  if (custom) return withDisclosure(custom.slice(0, MAX_INTRO_CHARS), who, recording, p.language);
   const english = `Hello, I'm ${who}, an AI assistant${p.role ? ` working as ${p.role}` : ""}.${recording ? " This meeting is being recorded and transcribed." : ""} Ask me anything, and I'll say when something needs a person.`;
   const l = LANGUAGES.find((x) => x.key === languageKey(p.language));
   if (!l?.intro) return english;
   const role = p.role ? (l.key === "Hinglish" ? ` (${p.role})` : ` (${p.role})`) : "";
   const local = l.intro.replace("{who}", who).replace("{role}", role) + (recording ? l.recording ?? "" : "") + (l.ask ?? "");
-  return `${local}\n${english}`;
+  // One introduction, in the persona's own language only: a second copy in English made the AI introduce itself twice.
+  return local;
 }
 
-/** The owner's greeting with the disclosure guaranteed: if it does not say it is an AI (or, when recording, that the meeting is recorded), a short English line is added. */
-export function withDisclosure(text: string, who: string, recording: boolean): string {
+/** The owner's greeting with the disclosure guaranteed: if it does not say it is an AI (or, when recording, that the meeting is recorded), a short line is added in the persona's own language (English only for an English persona). */
+export function withDisclosure(text: string, who: string, recording: boolean, language?: string): string {
   const saysAi = /\bAI\b|artificial intelligence|\(AI\)|एआई|कृत्रिम/i.test(text);
   const saysRec = !recording || /record|transcri|रिकॉर्ड|रेकॉर्ड|ट्रांसक्राइब/i.test(text);
   if (saysAi && saysRec) return text;
+  const l = LANGUAGES.find((x) => x.key === languageKey(language));
+  if (l?.intro && l.key !== "English") {
+    const whoLine = l.intro.replace("{who}", who).replace("{role}", "");
+    return `${text}\n${saysAi ? "" : whoLine}${saysRec ? "" : l.recording ?? ""}`.trim();
+  }
   return `${text}\n${saysAi ? "" : `I'm ${who}, an AI assistant. `}${saysRec ? "" : "This meeting is being recorded and transcribed."}`.trim();
 }
 

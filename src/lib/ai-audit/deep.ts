@@ -14,7 +14,7 @@ import { socialChecks } from "./social";
 import { SECTION_LABEL, SECTION_ORDER, type SectionKey } from "./deep-meta";
 
 export type CheckStatus = "pass" | "warn" | "fail" | "unknown";
-export interface Check { id: string; label: string; status: CheckStatus; detail: string; fix: string; /** Counts less than a normal check when under 1. */ weight?: number }
+export interface Check { id: string; label: string; status: CheckStatus; detail: string; fix: string; /** Counts less than a normal check when under 1. */ weight?: number; /** Where the finding came from when it is not our own check, e.g. "GMB Everywhere". */ source?: string }
 export type { SectionKey };
 export interface Section { score: number | null; checks: Check[] }
 export interface SiteKeyword { term: string; score: number; inTitle: boolean; inH1: boolean; /** Best Google position for a ranked keyword containing this term (DataForSEO), when known. */ position: number | null }
@@ -32,6 +32,8 @@ export interface DeepAudit {
   pages: PageRow[];
   /** One plain sentence per section, from the checks. */
   notes: Record<SectionKey, string>;
+  /** GMB Everywhere was asked about the Google profile: what came back (shown above the profile checks). */
+  gmbe?: { note: string; tools: string[] };
 }
 
 const ck = (id: string, label: string, status: CheckStatus, detail: string, fix = "", weight = 1): Check => ({ id, label, status, detail, fix, ...(weight !== 1 ? { weight } : {}) });
@@ -383,12 +385,19 @@ export function buildDeep(i: DeepInput): DeepAudit {
 }
 
 
+/** Adds what GMB Everywhere found to the Google profile section and scores it with the rest. */
+export function withGmbe(d: DeepAudit, r: { checks: Check[]; tools: string[]; note: string }): DeepAudit {
+  const checks = [...d.sections.gmb.checks, ...r.checks];
+  const gmb: Section = { score: scoreChecks(checks), checks };
+  return { ...d, sections: { ...d.sections, gmb }, notes: { ...d.notes, gmb: sectionNote("gmb", gmb) }, gmbe: { note: r.note, tools: r.tools } };
+}
+
 /** What the business owner sees: measured checks only (never "unknown"), the top keywords and pages, no raw crawl. */
 export function publicDeep(d: DeepAudit | undefined) {
   if (!d) return null;
   const sections = SECTION_ORDER.map((key) => {
     const s = d.sections[key];
-    const checks = s.checks.filter((c) => c.status !== "unknown").map((c) => ({ label: c.label, status: c.status, detail: c.detail, fix: c.fix }));
+    const checks = s.checks.filter((c) => c.status !== "unknown").map((c) => ({ label: c.label, status: c.status, detail: c.detail, fix: c.fix, ...(c.source ? { source: c.source } : {}) }));
     return { key, label: LABEL[key], score: s.score, note: d.notes[key], checks };
   }).filter((s) => s.score != null || s.checks.length > 0);
   return {

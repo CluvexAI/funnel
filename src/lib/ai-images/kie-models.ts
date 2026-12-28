@@ -188,3 +188,66 @@ export function kieI2vInput(model: string, prompt: string, imageUrl: string, sec
   const secs = m.durations.includes(seconds) ? seconds : m.durations[0];
   return { prompt: prompt.slice(0, 9900), image_url: imageUrl, duration: String(secs), resolution: m.resolutions.includes("720p") ? "720p" : m.resolutions[0] };
 }
+
+/**
+ * Character ID models. Ids and fields below were read from Kie's own pages on docs.kie.ai (Dec 2026):
+ *  - google/nano-banana-edit: `prompt` (max 20,000), `image_urls` (1 to 10 public JPEG/PNG/WebP addresses, 10 MB each), `output_format` png|jpeg,
+ *    `aspect_ratio` (1:1 9:16 16:9 3:4 4:3 3:2 2:3 5:4 4:5 21:9 auto; it replaces the deprecated `image_size`).
+ *  - kling-3.0/video: `prompt` (max 2,500, single shot), `image_urls` (1 = first frame, 2 = first and last frame; single shot only), `duration` "3" to "15",
+ *    `mode` std|pro|4K, `sound` boolean (audio, costs more), `multi_shots` boolean, `aspect_ratio` 16:9|9:16|1:1 (follows the first frame when a picture is given).
+ * Not checked: Nano Banana 2 / Pro in edit mode (their pages could not be read), so the plain edit model is the only one used.
+ */
+export const KIE_EDIT_MODEL = "google/nano-banana-edit";
+export const KIE_EDIT_ASPECTS = ["1:1", "9:16", "16:9", "3:4", "4:3", "3:2", "2:3", "5:4", "4:5", "21:9", "auto"] as const;
+export type KieEditAspect = (typeof KIE_EDIT_ASPECTS)[number];
+
+/** A picture made from reference pictures (the character). Up to 10 references; the first is the one to keep most. */
+export function kieEditInput(prompt: string, imageUrls: string[], aspect: string = "auto"): Record<string, unknown> {
+  const a = (KIE_EDIT_ASPECTS as readonly string[]).includes(aspect) ? aspect : "auto";
+  return { prompt: prompt.slice(0, 19_000), image_urls: imageUrls.slice(0, 10), output_format: "png", aspect_ratio: a };
+}
+
+export const KIE_CHARACTER_VIDEO = "kling-3.0/video";
+export const KLING_MIN_SECONDS = 3;
+export const KLING_MAX_SECONDS = 15;
+export const KLING_MODES = ["std", "pro", "4K"] as const;
+
+/** A clip from a character picture (and, optionally, a last frame), with spoken audio when `sound` is on. */
+export function klingVideoInput(o: { prompt: string; startUrl: string; endUrl?: string; seconds: number; sound?: boolean; mode?: string; aspect?: string }): Record<string, unknown> {
+  const secs = Math.round(Math.min(KLING_MAX_SECONDS, Math.max(KLING_MIN_SECONDS, Number.isFinite(o.seconds) ? o.seconds : 6)));
+  const mode = (KLING_MODES as readonly string[]).includes(o.mode ?? "") ? o.mode : "std";
+  return {
+    prompt: o.prompt.slice(0, 2400),
+    image_urls: o.endUrl ? [o.startUrl, o.endUrl] : [o.startUrl],
+    duration: String(secs),
+    mode,
+    sound: o.sound !== false,
+    multi_shots: false,
+    ...(o.aspect && ["16:9", "9:16", "1:1"].includes(o.aspect) ? { aspect_ratio: o.aspect } : {}),
+  };
+}
+
+/**
+ * Voiced talking clips (Character ID, Phase 4). Read from docs.kie.ai (Dec 2026). Kie has NO voice changer and no speech-to-speech model, and its ElevenLabs
+ * text-to-speech takes only preset voices (no cloned voice), so a voice is chosen from presets: the line is spoken first, then a picture is lip-synced to that audio.
+ *  - elevenlabs/text-to-speech-turbo-2-5: `text` (max 5000), `voice` (one of 20 preset ids), `stability`, `similarity_boost`, `style`, `speed` 0.7-1.2, `language_code`.
+ *  - kling/ai-avatar-standard: `image_url` (JPEG/PNG, 10 MB), `audio_url` (up to 10 MB / 5 minutes), `prompt` (required, max 5000); 720p; length follows the audio.
+ * Only the three voice ids named on the docs page examples are listed; add the others from https://docs.kie.ai/market/elevenlabs/text-to-speech-turbo-2-5.
+ */
+export const KIE_TTS_MODEL = "elevenlabs/text-to-speech-turbo-2-5";
+export const KIE_AVATAR_MODEL = "kling/ai-avatar-standard";
+export interface KieVoice { id: string; label: string }
+export const KIE_VOICES: KieVoice[] = [
+  { id: "EXAVITQu4vr4xnSDxMaL", label: "Sarah" },
+  { id: "pNInz6obpgDQGcFmaJgB", label: "Adam" },
+  { id: "JBFqnCBsd6RMkjVDRZzb", label: "George" },
+];
+export const MAX_VOICE_LINE = 400;
+
+export function kieSpeechInput(text: string, voiceId: string): Record<string, unknown> {
+  const v = KIE_VOICES.find((x) => x.id === voiceId) ?? KIE_VOICES[0];
+  return { text: text.slice(0, 5000), voice: v.id, stability: 0.5, similarity_boost: 0.75, style: 0, speed: 1 };
+}
+export function kieAvatarInput(imageUrl: string, audioUrl: string, prompt: string): Record<string, unknown> {
+  return { image_url: imageUrl, audio_url: audioUrl, prompt: (prompt.trim() || "The person speaks naturally to the camera.").slice(0, 4900) };
+}

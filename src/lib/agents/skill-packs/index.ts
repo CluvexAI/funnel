@@ -4,12 +4,14 @@
 import { getAgent, getAgentSkills, saveSkill, setAgentSkills } from "../store";
 import type { Actor } from "@/lib/admin/workspaces";
 import paidAds from "./paid-ads.json";
+import last30days from "./last30days.json";
 
 interface PackSkill { name: string; description: string; instructions: string; files: { path: string; content: string }[] }
 export interface Pack { label: string; source: string; skills: PackSkill[] }
 
 export const SKILL_PACKS: Record<string, Pack> = {
   "paid-ads": { label: "Paid Ads audit and review (Claude Ads v3.0.0, MIT)", source: paidAds.source, skills: paidAds.skills as PackSkill[] },
+  "last30days": { label: "Last 30 days research (last30days v5.1.2, MIT, adapted)", source: last30days.source, skills: last30days.skills as PackSkill[] },
 };
 
 export type ImportResult = { ok: true; added: string[]; enabledFor: string | null } | { ok: false; error: string; status: number };

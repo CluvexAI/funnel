@@ -51,10 +51,13 @@ export const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/businesscommunications",
   // "See, edit, create, and delete your Google business listings."
   "https://www.googleapis.com/auth/business.manage",
+  // "View Search Console data for your verified sites." Read only: the SEO, AEO & GEO tool reads clicks, impressions and positions, nothing else.
+  "https://www.googleapis.com/auth/webmasters.readonly",
 ];
 
 /** Scopes the portal actually needs — reported when one was denied or missing. */
-export const REQUIRED_SCOPES = GOOGLE_SCOPES.filter((s) => s !== "openid" && s !== "profile");
+// Search Console is asked for on the consent screen but is not required: a connection made before it existed keeps working, and only the Search Console features ask to reconnect.
+export const REQUIRED_SCOPES = GOOGLE_SCOPES.filter((s) => s !== "openid" && s !== "profile" && s !== "https://www.googleapis.com/auth/webmasters.readonly");
 
 export function getConfig(): GoogleConfig {
   const appOrigin = (process.env.APP_ORIGIN || DEFAULT_ORIGIN).replace(/\/$/, "");

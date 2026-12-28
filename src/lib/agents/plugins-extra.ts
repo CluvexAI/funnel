@@ -9,6 +9,8 @@
 //     cluvex-crm     look leads up, and ADD A NOTE to one. The note is never written when the agent asks: it waits in the approvals queue and is
 //                    written, in the same workspace, when a person approves it (see runApprovedTool in ./tools.ts).
 //
+//   seo-data       the SEO, AEO & GEO Optimizer of that workspace: rankings, backlinks, AI visibility and audit scores (read-only), and two REQUESTS (check
+//                  positions, ask the AI engines) that cost credits and therefore wait in the approvals queue until a person approves them.
 // The application tools work only inside an explicit workspace (a route that said which one): they never fall back to the agency's data, and they
 // never return a phone number or an email address, so a model cannot be talked into reading contacts out.
 
@@ -16,6 +18,13 @@ import { fetchSerp, SERP_SETUP_HINT } from "@/lib/outreach/serp-provider";
 import { searchPlaces } from "@/lib/client-portals/places";
 import { fetchSeo } from "@/lib/ai-audit/dataforseo";
 import { readCrm, writeCrm } from "@/lib/crm/store";
+import { metered } from "@/lib/credits/meter";
+import { planAiRun, runAiRun } from "@/lib/seo-geo/ai-visibility";
+import { sourceMap, visibility, ENGINE_LABEL } from "@/lib/seo-geo/playbook/extras";
+import { getPlaybook } from "@/lib/seo-geo/playbook/store";
+import { listProjects, rankRows, type Project } from "@/lib/seo-geo/projects";
+import { planRankCheck, runRankCheck } from "@/lib/seo-geo/rank-check";
+import { listScans } from "@/lib/seo-geo/store";
 import { currentWorkspace, hasWorkspaceContext } from "@/lib/workspace-context";
 import { redact } from "./redact";
 import type { PluginManifest } from "./plugins";
@@ -103,6 +112,19 @@ const leadLine = (c: Crm, l: Row): string =>
   `${clip(l.id, 60)} | ${clip(l.name, 80) || "(no name)"} | ${pipeName(c, l.pipelineId)} / ${laneName(c, l.laneId)} | ${clip(l.city, 50) || "—"} | ${clip(l.category, 50) || "—"} | from ${clip(l.origin, 20) || "form"} | updated ${day(l.updatedAt)}${l.doNotContact ? " | DO NOT CONTACT" : ""}${typeof l.auditScore === "number" ? ` | audit score ${l.auditScore}` : ""}`;
 const HEADER = "id | name | pipeline / stage | city | category | origin | updated";
 
+function openSeo(host: unknown): Project {
+  if (!hasWorkspaceContext()) throw new Error("This call is not running for a workspace, so the SEO projects are not available to it.");
+  const projects = listProjects();
+  if (!projects.length) throw new Error("This workspace has no SEO project yet.");
+  const h = clip(host, 200).toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+  if (!h) { if (projects.length === 1) return projects[0]; throw new Error(`Say which website. Projects: ${projects.map((p) => p.host).join(", ")}.`); }
+  const p = projects.find((x) => x.host === h);
+  if (!p) throw new Error(`There is no SEO project for ${h}. Projects: ${projects.map((x) => x.host).join(", ")}.`);
+  return p;
+}
+const HOST_PROP = { host: { type: "string", description: "The project's website, like example.com. Optional when the workspace has one project." } };
+const pos = (n: number | null) => (n === null ? "not in the top 100" : `#${n}`);
+
 export const APP_PLUGINS: PluginManifest[] = [
   {
     id: "cluvex-crm", name: "Sales Pipeline (this application)", description: "Reads the leads and stages of the Sales Pipeline of the workspace the agent is working for, and can add a note to a lead after a person approves it. Phone numbers and email addresses are never shown to the agent.",
@@ -164,6 +186,88 @@ export const APP_PLUGINS: PluginManifest[] = [
           const w = writeCrm(doc, c.rev, [], now, c.ws);
           if (!w.ok) throw new Error(w.reason === "conflict" ? "The pipeline was changed by someone else just now. Ask for the note again." : w.error);
           return "The note was added to the lead.";
+        },
+      },
+    ],
+  },
+  {
+    id: "seo-data", name: "SEO data (this application)", description: "Reads the SEO, AEO & GEO Optimizer of the workspace the agent is working for: where the website ranks on Google, its backlinks, how often AI engines name or link it, and its latest audit scores. It can also ask for a fresh position check or AI-answer check, which costs credits and waits for a person's approval.",
+    settings: [],
+    functions: [
+      {
+        name: "seo_projects", description: "The websites this workspace tracks in the SEO tool, with how many keywords and backlink readings each has.", readOnly: true,
+        inputSchema: { type: "object", properties: {} },
+        run: async () => {
+          if (!hasWorkspaceContext()) throw new Error("This call is not running for a workspace, so the SEO projects are not available to it.");
+          const ps = listProjects();
+          return ps.length ? ps.map((p) => `${p.host} (${clip(p.name, 60)}): ${new Set(p.ranks.map((r) => r.keyword)).size} keywords tracked, ${(p.backlinks ?? []).length} backlink readings`).join("\n") : "There are no SEO projects yet.";
+        },
+      },
+      {
+        name: "seo_rankings", description: "Where a website ranks on Google for each tracked keyword: the latest position, the change since the reading before it (positive = moved up) and the date.", readOnly: true,
+        inputSchema: { type: "object", properties: HOST_PROP },
+        run: async (a) => {
+          const p = openSeo(a.host);
+          const rows = rankRows(p.ranks);
+          return rows.length ? `${p.host}\nkeyword | position | change | checked\n${rows.map((r) => `${clip(r.keyword, 80)} | ${pos(r.latest)} | ${r.change === null ? "first reading" : r.change > 0 ? `up ${r.change}` : r.change < 0 ? `down ${-r.change}` : "no change"} | ${r.date}`).join("\n")}` : `${p.host} has no positions logged yet.`;
+        },
+      },
+      {
+        name: "seo_backlinks", description: "The latest backlink reading of a website (links, referring sites, domain rank, spam score) and the change since the reading before it.", readOnly: true,
+        inputSchema: { type: "object", properties: HOST_PROP },
+        run: async (a) => {
+          const p = openSeo(a.host);
+          const list = p.backlinks ?? [];
+          const last = list[list.length - 1], prev = list[list.length - 2];
+          if (!last) return `${p.host} has no backlink reading yet.`;
+          const d = (n: number | null, b: number | null | undefined) => (n === null || b === null || b === undefined ? "" : ` (${n - b >= 0 ? "+" : ""}${n - b})`);
+          return `${p.host}, read ${last.date}: ${last.backlinks ?? "?"} backlinks${d(last.backlinks, prev?.backlinks)}, ${last.referringDomains ?? "?"} referring sites${d(last.referringDomains, prev?.referringDomains)}, domain rank ${last.rank ?? "?"}, spam score ${last.spamScore ?? "?"}%, new ${last.newBacklinks ?? "?"}, lost ${last.lostBacklinks ?? "?"}, broken ${last.brokenBacklinks ?? "?"}.`;
+        },
+      },
+      {
+        name: "seo_ai_visibility", description: "How often AI engines (ChatGPT, Gemini, Google AI and others the owner recorded) name or link a website when asked its tracked questions, by engine, with the sites they cite most.", readOnly: true,
+        inputSchema: { type: "object", properties: HOST_PROP },
+        run: async (a) => {
+          const p = openSeo(a.host);
+          const pb = getPlaybook(p.host);
+          const v = visibility(pb.data.runs, pb.data.prompts);
+          if (!v.all.runs) return `${p.host} has no AI answers recorded yet.`;
+          const src = sourceMap(pb.data.runs, pb.competitors).flatMap((g) => g.domains).sort((x, y) => y.n - x.n).slice(0, 5).map((d) => `${d.domain} (${d.n})`);
+          return [`${p.host}: named or linked in ${v.all.rate}% of ${v.all.runs} answers; linked to the site in ${v.all.linkRate}%.${v.small ? " Small sample: treat it as a hint." : ""}`,
+            ...v.byEngine.map((e) => `${ENGINE_LABEL[e.engine]}: ${e.v.rate}% of ${e.v.runs}`), `Most cited sites: ${src.join(", ") || "none"}`].join("\n");
+        },
+      },
+      {
+        name: "seo_audit_scores", description: "The latest finished audit of a website: its SEO, AEO and GEO scores out of 100 and the date.", readOnly: true,
+        inputSchema: { type: "object", properties: HOST_PROP },
+        run: async (a) => {
+          const p = openSeo(a.host);
+          const s = listScans().filter((x) => x.host === p.host && x.status === "ready" && x.mode !== "draft").sort((x, y) => y.createdAt - x.createdAt)[0];
+          return s ? `${p.host}, audited ${day(s.createdAt)} (${s.depth} scan): SEO ${s.scores.seo ?? "not measured"}, AEO ${s.scores.aeo ?? "not measured"}, GEO ${s.scores.geo ?? "not measured"}.` : `${p.host} has no finished audit yet.`;
+        },
+      },
+      {
+        name: "request_position_check", description: "Ask for a fresh Google position check of the keywords already tracked for a website (at most 10). It costs credits, so a person must approve it first; nothing is looked up until they do.", readOnly: false, applyOnApproval: true,
+        inputSchema: { type: "object", properties: HOST_PROP },
+        run: async (a) => {
+          const p = openSeo(a.host);
+          const plan = planRankCheck(p.id, {});
+          if (!plan.ok) throw new Error(plan.error);
+          const out = await metered(currentWorkspace(), "seo-geo-rank", () => runRankCheck(plan.plan), { units: plan.plan.keywords.length });
+          if (!out.ok) throw new Error(out.error);
+          return `Checked ${out.value.checked} keyword${out.value.checked === 1 ? "" : "s"} for ${p.host}${out.value.failed ? `; ${out.value.failed} could not be checked` : ""}. Use seo_rankings to read the positions.`;
+        },
+      },
+      {
+        name: "request_ai_check", description: "Ask for a fresh check of what ChatGPT, Gemini and Google AI answer to the website's tracked questions (up to 12 answers). It costs credits, so a person must approve it first; nothing is asked until they do.", readOnly: false, applyOnApproval: true,
+        inputSchema: { type: "object", properties: HOST_PROP },
+        run: async (a) => {
+          const p = openSeo(a.host);
+          const plan = planAiRun(p.host, {});
+          if (!plan.ok) throw new Error(plan.error);
+          const out = await metered(currentWorkspace(), "seo-geo-ai-run", () => runAiRun(plan.plan), { units: plan.plan.jobs.length });
+          if (!out.ok) throw new Error(out.error);
+          return `Recorded ${out.value.recorded} AI answer${out.value.recorded === 1 ? "" : "s"} for ${p.host}${out.value.failed ? `; ${out.value.failed} could not be asked` : ""}. Use seo_ai_visibility to read the result.`;
         },
       },
     ],

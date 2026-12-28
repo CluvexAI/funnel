@@ -12,7 +12,7 @@ import { getConfig, isRealOAuth } from "@/lib/google/config";
 import { resultPage } from "@/lib/google/result-page";
 import { findPortalByPreviousSlug, findPortalBySlug, getPortalsDb } from "@/lib/client-portals/store";
 import { verifyOwnerSession } from "@/lib/client-portals/sessions";
-import { requireRole } from "@/lib/content-studio/rbac";
+import { guardCs } from "@/lib/content-studio/guard";
 import { GOOGLE_SOCIAL_SCOPES } from "@/lib/content-studio/social-oauth";
 import { allowSmStart, smKeyProduct } from "@/lib/social/oauth-guard";
 import { YOUTUBE_SCOPES } from "@/lib/social/youtube";
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest): Promise<Response> {
   // lists the locations to pick from.
   if (url.searchParams.get("purpose") === "social") {
     const studioPortal = url.searchParams.get("portalId") ?? "";
-    const allowed = requireRole(request, "connections.manage");
+    const allowed = guardCs(request, studioPortal, "connections.manage");
     if (!studioPortal || !(allowed.ok || allowSmStart(request, studioPortal))) {
       return new NextResponse(
         resultPage(cfg.appOrigin, { type: "google-auth-error", code: "forbidden", reason: "You are not allowed to connect accounts for this client." }, "Google sign-in unavailable"),

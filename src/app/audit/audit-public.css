@@ -116,3 +116,9 @@
 .pa-vbar { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.6rem; min-width: 38px; }
 .pa-vcol { width: 22px; background: var(--ink); }
 @media print { .pa-scroll { overflow: visible; } .pa-table { min-width: 0; } }
+
+/* ?present=1 — the view the video sales letter shows on its shared screen: larger text, no contact footer or small print.
+   The video recorder (lib/vsl) marks the finding it is talking about with data-vsl-focus and this outline. */
+.pa-present .pa-wrap { max-width: 860px; font-size: 1.12em; }
+.pa-present .pa-contact, .pa-present .pa-fine, .pa-present .pa-more { display: none; }
+.pa-present [data-vsl-focus="1"] { outline: 4px solid var(--red); outline-offset: 6px; border-radius: 4px; box-shadow: 0 0 0 9999px rgba(18, 18, 18, 0.18); position: relative; z-index: 1; }

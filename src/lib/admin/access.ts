@@ -9,7 +9,7 @@ export const TOOLS = [
   { key: "lead-magnets", label: "Lead Magnets" }, { key: "pipeline", label: "Pipeline CRM" }, { key: "inbox", label: "Inbox" },
   { key: "contacts", label: "Contacts" }, { key: "client-portals", label: "Client Portals" }, { key: "courses", label: "Courses" },
   { key: "webinars", label: "Webinars" }, { key: "link-in-bio", label: "Link in Bio" }, { key: "calendar", label: "Calendar" },
-  { key: "digital-products", label: "Digital Products" }, { key: "online-store", label: "Online Store" }, { key: "social-media", label: "Social Media" }, { key: "ai-audit", label: "AI Audit" }, { key: "lead-finder", label: "Lead Finder" },
+  { key: "digital-products", label: "Digital Products" }, { key: "online-store", label: "Online Store" }, { key: "social-media", label: "Social Media" }, { key: "ai-audit", label: "AI Audit" }, { key: "lead-finder", label: "Lead Finder" }, { key: "ideal-persona", label: "Ideal Customer Persona" }, { key: "assistant", label: "Cluvex AI Assistant" },
   { key: "ai-ads", label: "AI Ads" }, { key: "analytics", label: "Analytics" }, { key: "tasks", label: "Tasks" },
   { key: "automation", label: "Automation" }, { key: "sales", label: "Record Sale and Sales Pipeline" }, { key: "settings", label: "Settings, payments and phone keys" },
   { key: "tool-library", label: "Tool Library (white-label client accounts)" },
@@ -18,6 +18,7 @@ export const TOOLS = [
   { key: "thumbnail-generator", label: "Thumbnail Generator (YouTube thumbnails; AI copy and AI backgrounds use credits)" },
   { key: "seo-geo", label: "SEO, AEO & GEO Optimizer" },
   { key: "outreach", label: "Outreach (email and LinkedIn sequences)" },
+  { key: "vsl", label: "Video Sales Letter (AI Audit turned into a long video)" },
   { key: "ai-video", label: "AI Video Creation (shared Open-Higgsfield studio, uses the Company's provider keys)" },
   { key: "ai-voice-assistant", label: "AI Voice Assistant (shared Dograh voice-agent platform)" },
   { key: "ai-meeting", label: "AI Meeting (AI persona joins video calls; uses the Company's Recall meeting-bot account)" },
@@ -132,15 +133,15 @@ export const listRecords = (): Record<string, AccessRecord> => load().records;
 const PAGE_TOOLS: [string, string][] = [
   ["/lead-magnets", "lead-magnets"], ["/pipeline", "pipeline"], ["/inbox", "inbox"], ["/contacts", "contacts"], ["/client-portals", "client-portals"],
   ["/courses", "courses"], ["/webinars", "webinars"], ["/link-in-bio", "link-in-bio"], ["/calendar", "calendar"], ["/digital-products", "digital-products"], ["/online-store", "online-store"], ["/social-media", "social-media"],
-  ["/ai-audit", "ai-audit"], ["/lead-finder", "lead-finder"], ["/ai-ads", "ai-ads"], ["/analytics", "analytics"], ["/tasks", "tasks"],
-  ["/automation", "automation"], ["/record-sale", "sales"], ["/sales-pipeline", "sales"], ["/settings", "settings"], ["/website-builder", "website-builder"], ["/logo-maker", "logo-maker"], ["/thumbnail-generator", "thumbnail-generator"], ["/seo-geo", "seo-geo"], ["/outreach", "outreach"], ["/ai-video", "ai-video"], ["/ai-voice-assistant", "ai-voice-assistant"], ["/ai-meeting", "ai-meeting"], ["/whatsapp-automation", "whatsapp-automation"], ["/short-video-reels", "short-video-reels"], ["/ai-coding-agent", "ai-coding-agent"],
+  ["/ai-audit", "ai-audit"], ["/ideal-persona", "ideal-persona"], ["/assistant", "assistant"], ["/lead-finder", "lead-finder"], ["/ai-ads", "ai-ads"], ["/analytics", "analytics"], ["/tasks", "tasks"],
+  ["/automation", "automation"], ["/record-sale", "sales"], ["/sales-pipeline", "sales"], ["/settings", "settings"], ["/website-builder", "website-builder"], ["/logo-maker", "logo-maker"], ["/thumbnail-generator", "thumbnail-generator"], ["/seo-geo", "seo-geo"], ["/outreach", "outreach"], ["/vsl", "vsl"], ["/ai-video", "ai-video"], ["/ai-voice-assistant", "ai-voice-assistant"], ["/ai-meeting", "ai-meeting"], ["/whatsapp-automation", "whatsapp-automation"], ["/short-video-reels", "short-video-reels"], ["/ai-coding-agent", "ai-coding-agent"],
 ];
 const API_TOOLS: [string, string][] = [
   ["/api/crm", "pipeline"], ["/api/inbox", "inbox"], ["/api/client-portals", "client-portals"], ["/api/snapshots", "client-portals"], ["/api/courses", "courses"], ["/api/webinars", "webinars"],
-  ["/api/booking", "calendar"], ["/api/online-store", "online-store"], ["/api/social", "social-media"], ["/api/link-in-bio", "link-in-bio"], ["/api/ai-audit", "ai-audit"], ["/api/lead-finder", "lead-finder"], ["/api/digital-products", "digital-products"],
+  ["/api/booking", "calendar"], ["/api/online-store", "online-store"], ["/api/social", "social-media"], ["/api/link-in-bio", "link-in-bio"], ["/api/ai-audit", "ai-audit"], ["/api/ideal-persona", "ideal-persona"], ["/api/assistant", "assistant"], ["/api/lead-finder", "lead-finder"], ["/api/digital-products", "digital-products"],
   ["/api/facebook", "ai-ads"], ["/api/google", "ai-ads"], ["/api/voice-keys", "settings"], ["/api/twilio", "settings"], ["/api/settings", "settings"],
   ["/api/sync/funnels", "lead-magnets"], ["/api/sync/builder-docs", "lead-magnets"], ["/api/sync/builder-installs", "lead-magnets"], ["/api/sync/magnet-slugs", "lead-magnets"],
-  ["/api/websites", "website-builder"], ["/api/logos", "logo-maker"], ["/api/thumbnails", "thumbnail-generator"], ["/api/seo-geo", "seo-geo"], ["/api/outreach", "outreach"], ["/api/ai-video", "ai-video"], ["/api/ai-voice", "ai-voice-assistant"], ["/api/ai-meeting", "ai-meeting"], ["/api/whatsapp-automation", "whatsapp-automation"], ["/api/short-reels", "short-video-reels"], ["/api/ai-coding", "ai-coding-agent"], ["/api/sync/ai-ads", "ai-ads"], ["/api/sync/agency-logo", "settings"], ["/api/sync/agency-brand", "settings"],
+  ["/api/websites", "website-builder"], ["/api/logos", "logo-maker"], ["/api/thumbnails", "thumbnail-generator"], ["/api/seo-geo", "seo-geo"], ["/api/outreach", "outreach"], ["/api/vsl", "vsl"], ["/api/ai-video", "ai-video"], ["/api/ai-voice", "ai-voice-assistant"], ["/api/ai-meeting", "ai-meeting"], ["/api/whatsapp-automation", "whatsapp-automation"], ["/api/short-reels", "short-video-reels"], ["/api/ai-coding", "ai-coding-agent"], ["/api/sync/ai-ads", "ai-ads"], ["/api/sync/agency-logo", "settings"], ["/api/sync/agency-brand", "settings"],
 ];
 const hit = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 /** The tool a console page or owner API path belongs to; null = always available (Apps, Account, Reselling, ...). */

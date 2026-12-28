@@ -3,6 +3,7 @@
 // Tool Library > AI Meeting. Follows "AI Meeting Agent Wireframes": Personas (cards + 6-step wizard), Schedule, Live, Summaries, Test room.
 // The consent page the other person opens is src/app/ai-consent/[token]. Colours come from the app's CSS variables.
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { confirmDialog } from "@/components/ui/dialogs";
 import { FaceCard, VoiceCard } from "@/components/ai-meeting/persona-media";
@@ -114,7 +115,8 @@ export function AiMeetingApp() {
     <div style={{ padding: "1.2rem 1.4rem", display: "grid", gap: "1rem" }}>
       <header style={{ display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap", alignItems: "center" }}>
         <div style={{ minWidth: 0 }}>
-          <h1 className="page-title" style={{ margin: 0 }}>{title}</h1>
+          <Link href="/tool-library" style={{ fontSize: "0.8rem", color: "var(--text-muted)", textDecoration: "none" }}>← Back to Tool Library</Link>
+          <h1 className="page-title" style={{ margin: "0.3rem 0 0" }}>{title}</h1>
           <div style={muted}>{sub}</div>
         </div>
         <Row>

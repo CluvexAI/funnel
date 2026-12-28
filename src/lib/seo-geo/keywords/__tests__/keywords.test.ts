@@ -141,6 +141,6 @@ describe("the data service", () => {
     expect(b.cached).toBe(true);
     expect(calls).toBe(1);
     const bad = (async () => new Response(JSON.stringify({ status_code: 40101, status_message: "Authentication failed" }))) as unknown as typeof fetch;
-    expect((await fetchSuggestions("seed two", { location: 2356, language: "en" }, env, 1000, bad)).problem).toMatch(/Authentication failed/);
+    expect((await fetchSuggestions("seed two", { location: 2356, language: "en" }, env, 1000, bad)).problem).toMatch(/refused the login/i);
   });
 });

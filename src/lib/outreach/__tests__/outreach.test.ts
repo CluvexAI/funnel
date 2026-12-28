@@ -15,6 +15,7 @@ const V = await import("../verify");
 const C = await import("../csv");
 const T = await import("../template");
 const E = await import("../engine");
+const ST = await import("../store");
 const K = await import("../tokens");
 const S = await import("../service");
 const { STARTERS } = await import("../templates");
@@ -169,6 +170,40 @@ describe("the sequence engine", () => {
     expect(rep.skipped.map((s) => s.why).join(" ")).toMatch(/invalid/);
     expect(rep.skipped.map((s) => s.why).join(" ")).toMatch(/lawful basis/);
     expect(rep.skipped.map((s) => s.why).join(" ")).toMatch(/do-not-contact/);
+  });
+  it("by default only people whose email was verified as valid are eligible to be emailed", () => {
+    expect(M.DEFAULT_RULES.verifiedOnly).toBe(true);
+    expect(M.cleanRules({}).verifiedOnly).toBe(true);
+    expect(M.cleanRules({ verifiedOnly: false }).verifiedOnly).toBe(false);
+    const { db, c } = world({ n: 6 });
+    (["valid", "unknown", "guessed", "catch_all", "risky", "invalid"] as const).forEach((st, i) => { db.prospects[i].emailStatus = st; });
+    const rep = E.enroll(db, c, TUE_10AM_IST);
+    expect(rep.enrolled).toBe(1);
+    expect(db.enrollments.map((e) => e.prospectId)).toEqual(["p0"]);
+    expect(rep.skipped).toHaveLength(5);
+    expect(rep.skipped.every((s) => /only verified emails are sent to/.test(s.why))).toBe(true);
+    expect(rep.skipped.find((s) => s.prospectId === "p1")!.why).toMatch(/not verified yet/);
+  });
+  it("lets unverified emails through again when the option is switched off (the old skip list then applies)", () => {
+    const { db, c } = world({ n: 3, rules: { verifiedOnly: false, skipStatuses: ["invalid", "risky"] } });
+    db.prospects[0].emailStatus = "unknown"; db.prospects[1].emailStatus = "guessed"; db.prospects[2].emailStatus = "invalid";
+    expect(E.enroll(db, c, TUE_10AM_IST).enrolled).toBe(2);
+  });
+  it("checks again at the moment of sending: an email that stopped being verified after enrolment is not sent", async () => {
+    const { db, c } = world({ n: 2 });
+    E.enroll(db, c, TUE_10AM_IST);
+    db.prospects[1].emailStatus = "unknown"; // edited or re-checked after they were enrolled
+    const log: ET.Mail[] = [];
+    await E.runCampaign(db, c, { now: TUE_10AM_IST, send: mailOk(log), link });
+    expect(log.map((m) => m.to)).toEqual(["ann0@co0.test"]);
+    const skipped = db.enrollments.find((e) => e.prospectId === "p1")!;
+    expect(skipped.status).toBe("skipped");
+    expect(skipped.note).toMatch(/only verified emails are sent to/);
+  });
+  it("counts only verified people as ready to email in the lists", () => {
+    const { db } = world({ n: 2 });
+    db.prospects[1].emailStatus = "guessed";
+    expect(db.prospects.filter((p) => !E.prospectEligibility(db, p, true))).toHaveLength(1);
   });
   it("is safe to enroll twice and picks up new list members", () => {
     const { db, c } = world({ n: 2 });
@@ -326,6 +361,9 @@ describe("the stored workflow", () => {
       const draft = cu(S.saveCampaign({ name: "Launch", listIds: [list], senderIds: [], starter: "email-3" }));
       expect(cu(S.launchCampaign(draft.id!)).ok).toBe(false); // no mailbox
       expect(cu(S.saveCampaign({ senderIds: [sender] }, draft.id)).ok).toBe(true);
+      // Only verified emails are sent to: before the list is verified nobody is eligible, afterwards the person is.
+      const person = ST.load().prospects.find((p) => p.listId === list)!;
+      ST.mutate((db) => { db.prospects.find((p) => p.id === person.id)!.emailStatus = "valid"; });
       const l = cu(S.launchCampaign(draft.id!, TUE_10AM_IST));
       expect(l).toMatchObject({ ok: true, enrolled: 1 });
       expect(cu(S.saveCampaign({ name: "edit" }, draft.id)).ok).toBe(false); // running campaigns can't be edited

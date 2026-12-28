@@ -5,7 +5,7 @@
 
 import { createHmac } from "node:crypto";
 
-export interface TenantLimits { maxTurns?: number; runSeconds?: number; diskMb?: number; files?: number; budgetUsd?: number; web?: boolean }
+export interface TenantLimits { maxTurns?: number; runSeconds?: number; diskMb?: number; files?: number; budgetUsd?: number; web?: boolean; /** Commands in the runner's sandbox (the runner also needs one), and how long one command may run. */ exec?: boolean; execSeconds?: number }
 export interface TenantClaims { ws: string; userId: string; projectId: string; mode?: "plan" | "edit"; limits?: TenantLimits; exp?: number }
 
 /** An assertion is for one request: the runner refuses one that lives longer than 15 minutes. */

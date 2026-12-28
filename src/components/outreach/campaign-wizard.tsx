@@ -74,7 +74,7 @@ export function CampaignWizard({ snap, act, initial, onClose }: { snap: Snap; ac
   const needs = [
     [!draft.steps.length && "Add at least one step from the panel on the right.", !draft.listIds.length && !draft.trigger && "Choose the list, LinkedIn search or file to send to."].filter(Boolean) as string[],
     draft.listIds.length || draft.trigger ? [] : ["Pick at least one list or a LinkedIn search."],
-    [...(hasEmail && !draft.senderIds.some((id) => snap.senders.some((s) => s.id === id && !s.paused && s.connected)) ? ["Pick a mailbox that is connected (Mailboxes, Check connection) to send from."] : []), ...(hasLinkedin && !(draft.liAccountIds ?? []).some((id) => snap.liAccounts.some((a) => a.id === id && !a.paused)) ? ["Pick a LinkedIn account for the LinkedIn steps."] : [])],
+    [...(hasLinkedin && !(draft.liAccountIds ?? []).some((id) => snap.liAccounts.some((a) => a.id === id && !a.paused)) ? ["Pick a LinkedIn account for the LinkedIn steps."] : [])],
     problems,
   ];
   const done = [!needs[0].length && draft.steps.every((s) => !(s.type === "email" && !s.subject) && !(s.type === "linkedin" && !s.action) && !(s.type === "condition" && !s.condition)), !needs[1].length, !needs[2].length, false];
@@ -116,7 +116,7 @@ export function CampaignWizard({ snap, act, initial, onClose }: { snap: Snap; ac
   const vars = variablesFor(sample ? { ...sample } : { firstName: "Sam", lastName: "Sample", company: "Sample Co", title: "Owner", domain: "example.com", icebreaker: "" }, snap.senders.find((s) => draft.senderIds.includes(s.id))?.fromName ?? "");
 
   const ui = (
-    <div role="dialog" aria-label="Campaign builder" style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, height: "100dvh", zIndex: 1000, background: "var(--bg-app, var(--bg, #F1F4F9))", color: "var(--text-primary, inherit)", display: "flex", flexDirection: "column" }}>
+    <div role="dialog" aria-label="Campaign builder" style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, height: "100dvh", zIndex: 1000, background: "var(--bg-base, #F1F4F9)", color: "var(--text-primary, inherit)", display: "flex", flexDirection: "column" }}>
       <style>{`
         .cx-scroll, .cx-sheet { scrollbar-width: auto; scrollbar-color: #0B0B0F #CBD5E1; }
         .cx-scroll::-webkit-scrollbar, .cx-sheet::-webkit-scrollbar { width: 16px; height: 16px; }
@@ -216,8 +216,10 @@ export function CampaignWizard({ snap, act, initial, onClose }: { snap: Snap; ac
               {!snap.lists.length ? <p style={hint}>Create a list under Prospects first.</p> : null}
             </div>
             <div className="card" style={{ marginTop: 12 }}>
-              <div style={lab}>Skip people whose email is</div>
-              {SKIPS.map(([k, label]) => <label key={k} style={{ display: "block" }}><input type="checkbox" checked={draft.rules.skipStatuses.includes(k)} onChange={(e) => rule("skipStatuses", e.target.checked ? [...draft.rules.skipStatuses, k] : draft.rules.skipStatuses.filter((x) => x !== k))} /> {label}</label>)}
+              <label style={{ display: "block", fontWeight: 600 }}><input type="checkbox" checked={!!draft.rules.verifiedOnly} onChange={(e) => rule("verifiedOnly", e.target.checked)} /> Only send to verified emails (recommended)</label>
+              <p style={{ ...hint, margin: "2px 0 10px 22px" }}>{draft.rules.verifiedOnly ? "Only people whose email came back valid in Verify emails get a message. Unverified, guessed, catch-all, risky and invalid emails are not eligible. Verify a list first, under Verify emails." : "Off: people are emailed unless their email matches one of the statuses ticked below."}</p>
+              <div style={{ ...lab, opacity: draft.rules.verifiedOnly ? 0.5 : 1 }}>Skip people whose email is</div>
+              {SKIPS.map(([k, label]) => <label key={k} style={{ display: "block", opacity: draft.rules.verifiedOnly ? 0.5 : 1 }}><input type="checkbox" disabled={draft.rules.verifiedOnly} checked={draft.rules.skipStatuses.includes(k)} onChange={(e) => rule("skipStatuses", e.target.checked ? [...draft.rules.skipStatuses, k] : draft.rules.skipStatuses.filter((x) => x !== k))} /> {label}</label>)}
               <label style={{ display: "block", marginTop: 8 }}><input type="checkbox" checked={draft.rules.skipDuplicates} onChange={(e) => rule("skipDuplicates", e.target.checked)} /> Skip people already in another running campaign</label>
               <label style={{ display: "block", marginTop: 4 }}>When a variable has no value: <select className="input" value={draft.rules.missing} onChange={(e) => rule("missing", e.target.value as Rules["missing"])}><option value="skip">skip that person</option><option value="blank">send with it blank</option></select></label>
               <p style={hint}>People with no recorded reason for contact, or on the do-not-contact list, are always skipped.</p>
@@ -233,6 +235,9 @@ export function CampaignWizard({ snap, act, initial, onClose }: { snap: Snap; ac
                 <div style={lab}>Send emails from (rotates between mailboxes)</div>
                 {snap.senders.map((s) => <label key={s.id} style={{ display: "block" }}><input type="checkbox" checked={draft.senderIds.includes(s.id)} onChange={(e) => set({ senderIds: e.target.checked ? [...draft.senderIds, s.id] : draft.senderIds.filter((x) => x !== s.id) })} /> {s.label} ({s.dailyLimit}/day){s.paused ? " · paused" : ""}{s.connected ? "" : " · not connected (check it under Mailboxes)"}</label>)}
                 {!snap.senders.length ? <p style={hint}>Connect a mailbox under Mailboxes.</p> : null}
+                {!draft.senderIds.some((id) => snap.senders.some((s) => s.id === id && !s.paused && s.connected)) ? (
+                  <p role="status" style={{ color: "#D97706", fontSize: "0.82rem", margin: "6px 0 0" }}>No connected mailbox is chosen yet. You can still go on to Review, but you can't launch until a mailbox is connected: Mailboxes, Add email account, then Check connection.</p>
+                ) : null}
                 <div style={{ ...row, marginTop: 8 }}>Emails per day <input className="input" type="number" min={1} aria-label="Daily limit" value={draft.rules.dailyLimit} onChange={(e) => rule("dailyLimit", Number(e.target.value))} style={{ width: 90 }} /> New people per day <input className="input" type="number" min={1} aria-label="New per day" value={draft.rules.newPerDay} onChange={(e) => rule("newPerDay", Number(e.target.value))} style={{ width: 90 }} /></div>
                 <label style={{ display: "block", marginTop: 6 }}><input type="checkbox" checked={draft.rules.trackOpens} onChange={(e) => rule("trackOpens", e.target.checked)} /> Track opens (off by default: it can hurt deliverability and is unreliable)</label>
                 <label style={{ display: "block" }}><input type="checkbox" checked={draft.rules.trackClicks} onChange={(e) => rule("trackClicks", e.target.checked)} /> Track link clicks</label>

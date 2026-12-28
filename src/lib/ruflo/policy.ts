@@ -16,12 +16,16 @@ export interface CodingPolicy {
   /** Phase 5 features, each off until the admin switches it on (and the server is configured for it). */
   livePreview: boolean;
   github: boolean;
+  /** Resellers may add their own remote MCP servers for their runs (lib/ai-coding/mcp.ts). */
+  userMcp: boolean;
+  /** The agent may run commands (installs, builds, tests) in the runner's locked-down containers. Needs the sandbox set up on the runner. */
+  commands: boolean;
   updatedAt: number;
   updatedBy: string;
 }
 
 export const POLICY_LIMITS = { maxTurns: [1, 40], runSeconds: [30, 900] } as const;
-export const DEFAULT_POLICY: CodingPolicy = { enabled: true, models: [...ALL_MODELS], maxTurns: 25, runSeconds: 600, web: false, livePreview: false, github: false, updatedAt: 0, updatedBy: "" };
+export const DEFAULT_POLICY: CodingPolicy = { enabled: true, models: [...ALL_MODELS], maxTurns: 25, runSeconds: 600, web: false, livePreview: false, github: false, userMcp: false, commands: false, updatedAt: 0, updatedBy: "" };
 
 const io = docIO("ruflo-policy", "RUFLO_POLICY_PATH", "ruflo-policy.json");
 const clampInt = (v: unknown, [lo, hi]: readonly [number, number], fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.floor(v))) : fallback);
@@ -37,6 +41,8 @@ export function getPolicy(): CodingPolicy {
     web: raw.web === true,
     livePreview: raw.livePreview === true,
     github: raw.github === true,
+    userMcp: raw.userMcp === true,
+    commands: raw.commands === true,
     updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
     updatedBy: typeof raw.updatedBy === "string" ? raw.updatedBy.slice(0, 120) : "",
   };
@@ -49,7 +55,7 @@ export function setPolicy(input: Record<string, unknown>, by: string, now = Date
   const next: CodingPolicy = { ...cur };
   if (input.enabled !== undefined) { if (typeof input.enabled !== "boolean") return { ok: false, error: "enabled must be on or off." }; next.enabled = input.enabled; }
   if (input.web !== undefined) { if (typeof input.web !== "boolean") return { ok: false, error: "web must be on or off." }; next.web = input.web; }
-  for (const key of ["livePreview", "github"] as const) {
+  for (const key of ["livePreview", "github", "userMcp", "commands"] as const) {
     if (input[key] === undefined) continue;
     if (typeof input[key] !== "boolean") return { ok: false, error: `${key} must be on or off.` };
     next[key] = input[key] as boolean;

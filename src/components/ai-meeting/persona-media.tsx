@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Persona } from "@/lib/ai-meeting/types";
+import { POSES, POSE_KEYS, poseMedia } from "@/lib/ai-meeting/poses";
 import { BlockedAlert } from "@/components/ai-meeting/blocked-alert";
 import type { BlockedKind } from "@/lib/ai-meeting/browser";
 
@@ -315,30 +316,193 @@ export function VoiceCard({ persona, ensureId, onChange, ui, voiceCloning, subje
   );
 }
 
-/** "Where is the mouth?": the animated face (on the camera in Zoom, Meet and Teams) moves the jaw at this spot. Click the mouth on the photo; saved at once. */
-function MouthPlacer({ persona, onChange, ui }: { persona: Persona; onChange: (p: Persona) => void; ui: MediaUi }) {
+/**
+ * The character sheet, like a Soul ID character: one wide picture of the persona from every side (front, three-quarter, profile, back) with a row of expressions,
+ * drawn by Kie AI from the face photo so the face, hair and clothes stay the same in every pose. A reference for designing the avatar and the face video.
+ */
+function CharacterSheet({ persona, onChange, ui }: { persona: Persona; onChange: (p: Persona) => void; ui: MediaUi }) {
+  const { muted } = ui;
+  const [step, setStep] = useState("");
+  const [err, setErr] = useState("");
+  const [open, setOpen] = useState(false);
+  const sheet = persona.media?.sheet;
+  const working = step !== "";
+  const make = async () => {
+    setErr(""); setStep("Starting…");
+    const start = await fetch(`/api/ai-meeting/personas/${persona.id}/sheet`, { method: "POST", cache: "no-store" }).then((x) => x.json()).catch(() => null) as { ok?: boolean; error?: string; jobId?: string } | null;
+    if (!start?.ok || !start.jobId) { setStep(""); setErr(start?.error ?? "Could not start the character sheet."); return; }
+    const t0 = Date.now();
+    while (Date.now() - t0 < 6 * 60_000) {
+      await new Promise((r) => setTimeout(r, 3000));
+      const j = await fetch(`/api/ai-meeting/personas/${persona.id}/sheet?job=${encodeURIComponent(start.jobId)}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null) as { ok?: boolean; status?: string; step?: string; error?: string; persona?: Persona } | null;
+      if (!j?.ok) continue;
+      if (j.status === "done") { setStep(""); if (j.persona) onChange(j.persona); return; }
+      if (j.status === "failed") { setStep(""); setErr(j.error ?? "The character sheet failed."); return; }
+      setStep(j.step ? `${j.step}…` : "Working…");
+    }
+    setStep(""); setErr("The character sheet is taking too long. Try again in a moment.");
+  };
+  const remove = async () => {
+    setErr("");
+    const r = await fetch(`/api/ai-meeting/personas/${persona.id}/sheet`, { method: "DELETE", cache: "no-store" }).then((x) => x.json()).catch(() => null) as { ok?: boolean; error?: string; persona?: Persona } | null;
+    if (r?.ok && r.persona) onChange(r.persona); else setErr(r?.error ?? "Could not remove the character sheet.");
+  };
+  const src = sheet ? mediaUrl(persona.id, "sheet", sheet.at) : "";
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>Character sheet <span style={{ ...muted, fontWeight: 400 }}>(like a Soul ID character)</span></div>
+      <div style={muted}>One picture of this person from every side, front, three-quarter, profile and back, with a row of expressions, drawn by Kie AI from the face photo so the face, hair and clothes stay the same. It uses Kie AI credits and takes about a minute.</div>
+      {sheet ? (
+        <>
+          <img key={sheet.at} alt="Character sheet" src={src} onClick={() => setOpen(true)} style={{ maxWidth: "100%", maxHeight: 220, display: "block", borderRadius: 8, cursor: "zoom-in", border: "1px solid var(--border)" }} />
+          {open ? (
+            <div role="dialog" aria-label="Character sheet" onClick={() => setOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(0,0,0,.8)", display: "grid", placeItems: "center", padding: "1rem", cursor: "zoom-out" }}>
+              <img alt="Character sheet, full size" src={src} style={{ maxWidth: "96vw", maxHeight: "92vh", borderRadius: 8 }} />
+            </div>
+          ) : null}
+        </>
+      ) : null}
+      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+        <button type="button" className="btn-primary" disabled={working} onClick={() => void make()}>{working ? step : sheet ? "Make a new sheet" : "Create character sheet"}</button>
+        {sheet ? <a className="btn-secondary" href={src} download={`${persona.name || "character"}-sheet`} style={{ textDecoration: "none" }}>Download</a> : null}
+        {sheet ? <button type="button" className="btn-secondary" disabled={working} onClick={() => void remove()}>Remove</button> : null}
+      </div>
+      {err ? <div role="alert" style={{ color: "#F87171", fontSize: "0.8rem" }}>{err}</div> : null}
+    </div>
+  );
+}
+
+/** Avatar postures: the persona drawn in a relaxed pose, several hand and body gestures, a smile and an open mouth, so the live meeting face can move like a person on camera. */
+function AvatarPostures({ persona, onChange, ui }: { persona: Persona; onChange: (p: Persona) => void; ui: MediaUi }) {
+  const { muted } = ui;
+  const [step, setStep] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const made = POSE_KEYS.filter((k) => persona.media?.[poseMedia(k)]);
+  const rest = persona.media?.["pose-rest"];
+  const working = step !== "";
+  const make = async () => {
+    setErr(""); setStep("Starting…");
+    const start = await fetch(`/api/ai-meeting/personas/${persona.id}/poses`, { method: "POST", cache: "no-store" }).then((x) => x.json()).catch(() => null) as { ok?: boolean; error?: string; jobId?: string } | null;
+    if (!start?.ok || !start.jobId) { setStep(""); setErr(start?.error ?? "Could not start the avatar postures."); return; }
+    const t0 = Date.now();
+    while (Date.now() - t0 < 12 * 60_000) {
+      await new Promise((r) => setTimeout(r, 4000));
+      const j = await fetch(`/api/ai-meeting/personas/${persona.id}/poses?job=${encodeURIComponent(start.jobId)}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null) as { ok?: boolean; status?: string; step?: string; done?: number; total?: number; error?: string; persona?: Persona } | null;
+      if (!j?.ok) continue;
+      if (j.persona) onChange(j.persona);
+      if (j.status === "done") { setStep(""); return; }
+      if (j.status === "failed") { setStep(""); setErr(j.error ?? "The avatar postures failed."); return; }
+      setStep(`Picture ${Math.min((j.done ?? 0) + 1, j.total ?? POSE_KEYS.length)} of ${j.total ?? POSE_KEYS.length}…`);
+    }
+    setStep(""); setErr("The avatar postures are taking too long. Try again in a moment.");
+  };
+  const post = async (body: object, method = "POST") => {
+    setBusy(true); setErr("");
+    const r = await fetch(`/api/ai-meeting/personas/${persona.id}/${method === "DELETE" ? "poses" : "mouth"}`, { method, headers: { "Content-Type": "application/json" }, body: method === "DELETE" ? undefined : JSON.stringify({ ...body, pose: true }), cache: "no-store" }).then((x) => x.json()).catch(() => null) as { ok?: boolean; error?: string; persona?: Persona } | null;
+    setBusy(false);
+    if (r?.ok && r.persona) onChange(r.persona); else setErr(r?.error ?? "Could not save that.");
+  };
+  const m = persona.pmouth ?? { x: 0.5, y: 0.5 };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>Avatar postures <span style={{ ...muted, fontWeight: 400 }}>(hands, body, smile and teeth in the live meeting)</span></div>
+      <div style={muted}>Eight pictures of this person made from the face photo{persona.media?.sheet ? " and the character sheet" : ""}: relaxed, open palm, pointing, hand on chest, thinking, leaning in, a smile and an open mouth. In the meeting the avatar changes posture as it talks, smiles when it starts and ends, and shows real teeth when the mouth opens. It uses Kie AI credits (8 pictures) and takes a few minutes.</div>
+      {made.length ? (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6, maxWidth: 520 }}>
+          {POSES.filter((d) => made.includes(d.key)).map((d) => (
+            <figure key={d.key} style={{ margin: 0 }}>
+              <img alt={d.label} src={mediaUrl(persona.id, poseMedia(d.key), persona.media?.[poseMedia(d.key)]?.at)} style={{ width: "100%", aspectRatio: "16 / 9", objectFit: "cover", borderRadius: 6, border: "1px solid var(--border)", display: "block" }} />
+              <figcaption style={{ ...muted, fontSize: "0.7rem" }}>{d.label}</figcaption>
+            </figure>
+          ))}
+        </div>
+      ) : null}
+      {rest ? (
+        <>
+          <div style={muted}>Click the middle of the lips in the relaxed picture so the mouth opens in the right place. {persona.pmouth ? "" : "Until you click, a typical portrait position is used."}</div>
+          <div style={{ position: "relative", alignSelf: "flex-start", lineHeight: 0, cursor: busy ? "wait" : "crosshair" }}
+            onClick={(e) => { if (busy) return; const r = e.currentTarget.getBoundingClientRect(); void post({ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }); }}>
+            <img key={rest.at} alt="Click on the mouth" src={mediaUrl(persona.id, "pose-rest", rest.at)} style={{ maxWidth: "100%", maxHeight: 240, display: "block", borderRadius: 8 }} />
+            <span aria-hidden="true" style={{ position: "absolute", left: `${m.x * 100}%`, top: `${m.y * 100}%`, width: 18, height: 18, marginLeft: -9, marginTop: -9, borderRadius: "50%", border: "2px solid #fff", boxShadow: "0 0 0 2px rgba(0,0,0,.6)", background: "rgba(236,72,153,.55)", pointerEvents: "none" }} />
+          </div>
+          {persona.pmouth ? <button type="button" className="btn-secondary" style={{ alignSelf: "flex-start" }} disabled={busy} onClick={() => void post({ reset: true })}>Reset to default</button> : null}
+        </>
+      ) : null}
+      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+        <button type="button" className="btn-primary" disabled={working} onClick={() => void make()}>{working ? step : made.length ? "Make new postures" : "Create avatar postures"}</button>
+        {made.length ? <button type="button" className="btn-secondary" disabled={working || busy} onClick={() => void post({}, "DELETE")}>Remove</button> : null}
+      </div>
+      {err ? <div role="alert" style={{ color: "#F87171", fontSize: "0.8rem" }}>{err}</div> : null}
+    </div>
+  );
+}
+
+/** "Where are the eyes?": the animated face blinks there. Click the left eye, then the right eye on the photo; saved after the second click. */
+function EyesPlacer({ persona, onChange, ui }: { persona: Persona; onChange: (p: Persona) => void; ui: MediaUi }) {
   const { muted } = ui;
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [first, setFirst] = useState<{ x: number; y: number } | null>(null);
   const photo = persona.media?.photo;
   if (!photo) return null;
-  const m = persona.mouth ?? { x: 0.5, y: 0.66 };
+  const e = persona.eyes;
   const save = async (body: object) => {
     setBusy(true); setErr("");
-    const r = await fetch(`/api/ai-meeting/personas/${persona.id}/mouth`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" }).then((x) => x.json()).catch(() => null) as { ok?: boolean; error?: string; persona?: Persona } | null;
+    const r = await fetch(`/api/ai-meeting/personas/${persona.id}/eyes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" }).then((x) => x.json()).catch(() => null) as { ok?: boolean; error?: string; persona?: Persona } | null;
+    setBusy(false);
+    if (r?.ok && r.persona) onChange(r.persona); else setErr(r?.error ?? "Could not save the eye position.");
+  };
+  const dot = (x: number, y: number, key: string) => <span key={key} aria-hidden="true" style={{ position: "absolute", left: `${x * 100}%`, top: `${y * 100}%`, width: 12, height: 12, marginLeft: -6, marginTop: -6, borderRadius: "50%", border: "2px solid #fff", boxShadow: "0 0 0 2px rgba(0,0,0,.6)", background: "rgba(56,189,248,.65)", pointerEvents: "none" }} />;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>Eye position <span style={{ ...muted, fontWeight: 400 }}>(so the blinks land on the eyes)</span></div>
+      <div style={muted}>{first ? "Now click the right eye." : "Click the left eye, then the right eye."} {e ? "" : "Until you do, the eyes are estimated from the mouth."}</div>
+      <div style={{ position: "relative", alignSelf: "flex-start", lineHeight: 0, cursor: busy ? "wait" : "crosshair" }}
+        onClick={(ev) => {
+          if (busy) return;
+          const r = ev.currentTarget.getBoundingClientRect();
+          const p = { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height };
+          if (!first) { setFirst(p); return; }
+          setFirst(null);
+          void save({ x: (first.x + p.x) / 2, y: (first.y + p.y) / 2, gap: Math.abs(p.x - first.x) / 2 });
+        }}>
+        <img key={photo.at} alt="Click on each eye" src={mediaUrl(persona.id, "photo", photo.at)} style={{ maxWidth: "100%", maxHeight: 240, display: "block", borderRadius: 8 }} />
+        {first ? dot(first.x, first.y, "f") : e ? [dot(e.x - e.gap, e.y, "l"), dot(e.x + e.gap, e.y, "r")] : null}
+      </div>
+      {e || first ? <button type="button" className="btn-secondary" style={{ alignSelf: "flex-start" }} disabled={busy} onClick={() => { setFirst(null); if (e) void save({ reset: true }); }}>{e ? "Reset to estimate" : "Cancel"}</button> : null}
+      {err ? <div role="alert" style={{ color: "#F87171", fontSize: "0.8rem" }}>{err}</div> : null}
+    </div>
+  );
+}
+
+/** "Where is the mouth?": the animated face (on the camera in Zoom, Meet and Teams) moves the jaw at this spot. Click the mouth on the photo; saved at once. */
+function MouthPlacer({ persona, onChange, ui, inVideo = false }: { persona: Persona; onChange: (p: Persona) => void; ui: MediaUi; /** Place the mouth in the face video (used by the live lip-sync) instead of the photo. */ inVideo?: boolean }) {
+  const { muted } = ui;
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const photo = inVideo ? persona.media?.video : persona.media?.photo;
+  if (!photo) return null;
+  const placed = inVideo ? persona.vmouth : persona.mouth;
+  const m = placed ?? { x: 0.5, y: inVideo ? 0.6 : 0.66 };
+  const save = async (body: object) => {
+    setBusy(true); setErr("");
+    const r = await fetch(`/api/ai-meeting/personas/${persona.id}/mouth`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, ...(inVideo ? { video: true } : {}) }), cache: "no-store" }).then((x) => x.json()).catch(() => null) as { ok?: boolean; error?: string; persona?: Persona } | null;
     setBusy(false);
     if (r?.ok && r.persona) onChange(r.persona); else setErr(r?.error ?? "Could not save the mouth position.");
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>Mouth position <span style={{ ...muted, fontWeight: 400 }}>(for the animated face in Zoom, Meet and Teams)</span></div>
-      <div style={muted}>Click on the mouth in the photo. The jaw moves there while the AI speaks. {persona.mouth ? "" : "Until you click, a typical portrait position is used."}</div>
+      <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>{inVideo ? "Mouth position in the video" : "Mouth position"} <span style={{ ...muted, fontWeight: 400 }}>{inVideo ? "(so the AI's voice moves the lips in your video)" : "(for the animated face in Zoom, Meet and Teams)"}</span></div>
+      <div style={muted}>{inVideo ? "Click the middle of the lips in the picture below. While the AI speaks, a closed mouth from your video opens and closes to its voice there." : "Click on the mouth in the photo. The jaw moves there while the AI speaks."} {placed ? "" : "Until you click, a typical portrait position is used."}</div>
       <div style={{ position: "relative", alignSelf: "flex-start", lineHeight: 0, cursor: busy ? "wait" : "crosshair" }}
         onClick={(e) => { if (busy) return; const r = e.currentTarget.getBoundingClientRect(); void save({ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }); }}>
-        <img key={photo.at} alt="Click on the mouth" src={mediaUrl(persona.id, "photo", photo.at)} style={{ maxWidth: "100%", maxHeight: 240, display: "block", borderRadius: 8 }} />
+        {inVideo
+          ? <video key={photo.at} aria-label="Click on the mouth" src={mediaUrl(persona.id, "video", photo.at)} muted playsInline preload="metadata" onLoadedMetadata={(e) => { e.currentTarget.currentTime = 0.5; }} style={{ maxWidth: "100%", maxHeight: 240, display: "block", borderRadius: 8 }} />
+          : <img key={photo.at} alt="Click on the mouth" src={mediaUrl(persona.id, "photo", photo.at)} style={{ maxWidth: "100%", maxHeight: 240, display: "block", borderRadius: 8 }} />}
         <span aria-hidden="true" style={{ position: "absolute", left: `${m.x * 100}%`, top: `${m.y * 100}%`, width: 18, height: 18, marginLeft: -9, marginTop: -9, borderRadius: "50%", border: "2px solid #fff", boxShadow: "0 0 0 2px rgba(0,0,0,.6)", background: "rgba(236,72,153,.55)", pointerEvents: "none" }} />
       </div>
-      {persona.mouth ? <button type="button" className="btn-secondary" style={{ alignSelf: "flex-start" }} disabled={busy} onClick={() => void save({ reset: true })}>Reset to default</button> : null}
+      {placed ? <button type="button" className="btn-secondary" style={{ alignSelf: "flex-start" }} disabled={busy} onClick={() => void save({ reset: true })}>Reset to default</button> : null}
       {err ? <div role="alert" style={{ color: "#F87171", fontSize: "0.8rem" }}>{err}</div> : null}
     </div>
   );
@@ -398,6 +562,11 @@ export function FaceCard({ persona, ensureId, onChange, ui, tips, onTips }: Comm
         <input ref={photoIn} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { void send("photo", e.target.files?.[0]); e.target.value = ""; }} />
       </div>
       {persona && photo ? <MouthPlacer persona={persona} onChange={onChange} ui={ui} /> : null}
+      {persona && photo ? <EyesPlacer persona={persona} onChange={onChange} ui={ui} /> : null}
+      {persona && video ? <div style={ui.muted}>This video is what people see while the AI speaks, so its head, hand and body movement is what they get. Record yourself talking naturally, with a few gestures, facing the camera. The lips are re-drawn to the AI&apos;s voice, so keep your hands away from your mouth.</div> : null}
+      {persona && video ? <MouthPlacer persona={persona} onChange={onChange} ui={ui} inVideo /> : null}
+      {persona && photo ? <CharacterSheet persona={persona} onChange={onChange} ui={ui} /> : null}
+      {persona && photo ? <AvatarPostures persona={persona} onChange={onChange} ui={ui} /> : null}
       {busy ? <div style={muted}>{busy}{pct > 0 && pct < 100 ? ` ${pct}%` : ""}</div> : null}
       {err ? <div role="alert" style={{ color: "#F87171", fontSize: "0.8rem" }}>{err}</div> : null}
       {blocked ? <BlockedAlert kind={blocked} onClose={() => setBlocked(null)} /> : null}

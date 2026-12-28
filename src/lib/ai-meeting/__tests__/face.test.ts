@@ -1,6 +1,6 @@
 // AI Meeting animated face: the mouth maths and the voice feed the face page reads.
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MOUTH, cleanMouth, jawDrop, levelFromSamples, nextOpening } from "../face-math";
+import { DEFAULT_MOUTH, cleanEyes, cleanMouth, faceMotion, jawDrop, levelFromSamples, mouthParts, nextOpening } from "../face-math";
 import { FACE_ALIVE_MS, clipMs, faceAlive, faceClip, faceClose, faceFeed, faceSay } from "../face";
 
 const quiet = new Uint8Array(512).fill(128);
@@ -112,5 +112,71 @@ describe("when the animated face can be used", () => {
     expect(faceCamera(meeting(), persona(true), { ...RECALL, MEETING_BOT_PROVIDER: "meetingbaas", MEETING_BAAS_API_KEY: "b" }).note).toMatch(/Recall/);
     expect(faceCamera(meeting(), persona(false), RECALL).note).toMatch(/photo/);
     expect(faceCamera(meeting(), persona(true), { ...RECALL, APP_BASE_URL: "http://localhost:3000" }).note).toMatch(/public https/);
+  });
+});
+
+describe("faceMotion", () => {
+  const sweep = (speaking: boolean, level: number) => Array.from({ length: 4000 }, (_, i) => faceMotion(i * 25, speaking, level));
+  const range = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
+
+  it("stays small enough to look like a person, never a puppet", () => {
+    for (const m of [...sweep(true, 1), ...sweep(false, 0)]) {
+      expect(Math.abs(m.dx)).toBeLessThan(16);
+      expect(Math.abs(m.dy)).toBeLessThan(20);
+      expect(Math.abs(m.rot)).toBeLessThan(0.04);
+      expect(m.scale).toBeGreaterThan(0.99);
+      expect(m.scale).toBeLessThan(1.012);
+      expect(m.blink).toBeGreaterThanOrEqual(0);
+      expect(m.blink).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("moves its head more while it speaks than when it is idle", () => {
+    expect(range(sweep(true, 0.8).map((m) => m.dx))).toBeGreaterThan(range(sweep(false, 0).map((m) => m.dx)) * 1.5);
+    expect(range(sweep(true, 0.8).map((m) => m.dy))).toBeGreaterThan(range(sweep(false, 0).map((m) => m.dy)));
+  });
+
+  it("blinks now and then, for a fraction of a second, at uneven times", () => {
+    const m = sweep(false, 0);
+    const shut = m.filter((x) => x.blink > 0.5).length;
+    expect(shut).toBeGreaterThan(0);
+    expect(shut / m.length).toBeLessThan(0.08);
+    const starts = m.map((x, i) => (x.blink > 0.05 && (i === 0 || m[i - 1].blink <= 0.05) ? i * 25 : -1)).filter((v) => v >= 0);
+    const gaps = starts.slice(1).map((v, i) => v - starts[i]);
+    expect(new Set(gaps).size).toBeGreaterThan(1);
+    expect(Math.min(...gaps)).toBeGreaterThan(800);
+  });
+
+  it("is the same on every run", () => {
+    expect(faceMotion(12345, true, 0.4)).toEqual(faceMotion(12345, true, 0.4));
+  });
+});
+
+describe("cleanEyes", () => {
+  it("keeps placed eyes inside sensible limits", () => {
+    expect(cleanEyes({ x: 0.5, y: 0.4, gap: 0.08 })).toEqual({ x: 0.5, y: 0.4, gap: 0.08 });
+    expect(cleanEyes({ x: 5, y: -3, gap: 1 })).toEqual({ x: 0.8, y: 0.1, gap: 0.2 });
+    expect(cleanEyes({ x: 0.5, y: 0.4, gap: 0 })?.gap).toBe(0.02);
+  });
+  it("gives null for anything unreadable, so the estimate from the mouth is used", () => {
+    expect(cleanEyes(null)).toBeNull();
+    expect(cleanEyes({ x: "a", y: 0.4, gap: 0.08 })).toBeNull();
+    expect(cleanEyes({ x: 0.5, y: 0.4 })).toBeNull();
+  });
+});
+
+describe("mouthParts", () => {
+  it("shows nothing but a dark gap when the mouth is almost shut", () => {
+    expect(mouthParts(0)).toEqual({ upperTeeth: 0, tongue: 0, lowerTeeth: 0 });
+    expect(mouthParts(0.05).upperTeeth).toBe(0);
+  });
+  it("shows the upper teeth first, then the tongue, then the lower teeth as it opens", () => {
+    const a = mouthParts(0.3), b = mouthParts(0.6), c = mouthParts(1);
+    expect(a.upperTeeth).toBeGreaterThan(0.3);
+    expect(a.lowerTeeth).toBe(0);
+    expect(b.tongue).toBeGreaterThan(a.tongue);
+    expect(b.lowerTeeth).toBeGreaterThan(0);
+    expect(c).toEqual({ upperTeeth: 1, tongue: 1, lowerTeeth: 1 });
+    expect(mouthParts(9)).toEqual(c);
   });
 });

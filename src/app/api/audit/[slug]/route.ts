@@ -4,14 +4,22 @@
 import { connection } from "next/server";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { contactFor, getAuditBySlug } from "@/lib/ai-audit/store";
+import { contactFor, getAuditBySlug, profileOf, type Audit } from "@/lib/ai-audit/store";
 import { fameLabel, fameTag } from "@/lib/ai-audit/local";
 import { publicDeep } from "@/lib/ai-audit/deep";
 import { buildPlan, compareTable } from "@/lib/ai-audit/plan";
 import type { Signals } from "@/lib/ai-audit/signals";
+import { networkLabel } from "@/lib/ai-audit/social";
 import { publicRoute } from "@/lib/workspace-guard";
 
 type Ctx = { params: Promise<{ slug: string }> };
+
+/** The audited business's own social networks and ad tags: its website plus the profiles found in Google. */
+function yourPresence(a: Audit) {
+  const p = a.facts?.presence;
+  const nets = new Set([...(p?.social ?? []), ...(a.signals?.social ?? []).map((s) => networkLabel(s.network))]);
+  return { social: [...nets], adTags: p?.adTags ?? [], analytics: p?.analytics ?? !!a.facts?.hasAnalytics, whatsapp: p?.whatsapp ?? !!a.facts?.hasWhatsApp, read: !!a.facts?.reachable };
+}
 
 /** Only what the report shows: no raw review text, no internal fields. */
 function publicSignals(s: Signals | undefined) {
@@ -44,8 +52,8 @@ async function GET_(_request: NextRequest, ctx: Ctx): Promise<Response> {
     report: {
       name: b.name, category: b.category ?? "", city: b.city ?? "", thumbnail: b.thumbnail ?? "", website: b.website, rating: b.rating ?? null, reviews: b.reviews ?? null,
       fame: a.fame ?? a.scores.overall, fameLabel: fameLabel(a.fame ?? a.scores.overall), fameTag: fameTag(a.fame ?? a.scores.overall),
-      metrics: a.metrics ?? null, findings: a.localFindings ?? [], competitors: a.competitors ?? [], loss: a.loss ?? null, proposal: a.proposal ?? "",
-      summary: a.narrative.summary, signals: publicSignals(a.signals), deep: publicDeep(a.deep), compare, plan, notes: a.sectionNotes ?? null, preparedBy: a.preparedBy ?? "", contact: contactFor(a), createdAt: a.createdAt,
+      yourPresence: yourPresence(a), metrics: a.metrics ?? null, findings: a.localFindings ?? [], competitors: a.competitors ?? [], loss: a.loss ?? null, proposal: a.proposal ?? "",
+      summary: a.narrative.summary, signals: publicSignals(a.signals), deep: publicDeep(a.deep), profile: profileOf(a) ?? null, compare, plan, notes: a.sectionNotes ?? null, preparedBy: a.preparedBy ?? "", contact: contactFor(a), createdAt: a.createdAt,
     },
   }, { headers: { "x-robots-tag": "noindex, nofollow", "cache-control": "no-store" } });
 }

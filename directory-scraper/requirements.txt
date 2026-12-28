@@ -1,0 +1,9 @@
+# The directory reader. Install inside its own virtual environment:
+#   python -m venv directory-scraper/.venv
+#   directory-scraper/.venv/Scripts/activate        (Windows)   |   source directory-scraper/.venv/bin/activate   (macOS, Linux)
+#   pip install -r directory-scraper/requirements.txt
+#
+# Scrapling's HTTP fetcher is what opens the pages. "scrapling[fetchers]" is all this needs. The "scrapling[ai]" extra adds an MCP server and
+# text converters that this service does not use, and it includes "fetchers", so either works. The code is the open-source D4Vinci/Scrapling
+# (BSD-3-Clause); CluvexAI/Scrapling is a fork of it. Review a package before you install it, and pin the version you have reviewed.
+scrapling[fetchers]>=0.5,<0.6

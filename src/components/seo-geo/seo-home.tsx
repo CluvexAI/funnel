@@ -12,10 +12,10 @@ export const scoreColour = (v: number | null): string => (v === null ? "var(--te
 const Score = ({ v }: { v: number | null }) => <strong style={{ color: scoreColour(v) }}>{v === null ? "–" : v}</strong>;
 
 /** SEO, AEO & GEO Optimizer: scan any public website address, and the list of past scans. */
-export function SeoHome() {
+export function SeoHome({ initialUrl = "" }: { initialUrl?: string } = {}) {
   const router = useRouter();
   const [rows, setRows] = useState<Row[] | null>(null);
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(initialUrl);
   const [depth, setDepth] = useState<"quick" | "full">("quick");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");

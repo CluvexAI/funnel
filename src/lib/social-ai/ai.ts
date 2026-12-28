@@ -9,10 +9,11 @@ import { similarity } from "@/lib/content-studio/research";
 import { safeFetchText } from "@/lib/net/safe-fetch";
 import { platformInfo, type PlatformKey } from "@/lib/social/shared";
 import {
-  HOOK_TYPES, cleanIcp, criticLoop, freshnessOf, hardFails, hookTypeOf, liveTrendData, scoreOpportunity, toneScore, voiceFeatures,
+  HOOK_TYPES, cleanIcp, criticLoop, freshnessOf, hardFails, hookTypeOf, liveTrendData, rubricTotal, scoreOpportunity, toneScore, voiceFeatures,
   type CompanyProfile, type Critique, type Freshness, type HardFail, type HookType, type Icp, type ProductDetails, type Rubric, type Signals, type VoiceProfile,
 } from "./rules";
 import type { AiSettings, Candidate, Opportunity, TrendSignal } from "./store";
+import { HUMANIZER_RULES, RESEARCH_RULES, slopFindings, slopNotes } from "./writing-rules";
 
 export interface Deps {
   llm: <T>(req: StructuredRequest, fallback: () => T) => Promise<StructuredResult<T>>;
@@ -27,7 +28,7 @@ async function perplexity(prompt: string): Promise<{ text: string; citations: st
   const res = await fetch("https://api.perplexity.ai/chat/completions", {
     method: "POST", signal: AbortSignal.timeout(45_000), headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
     body: JSON.stringify({ model: process.env.PERPLEXITY_MODEL || "sonar", messages: [
-      { role: "system", content: "You research what a business's audience is asking and what is gaining attention in their niche right now. Cite source URLs and publication dates. Answer with a JSON array only." },
+      { role: "system", content: "You research what a business's audience is asking and what is gaining attention in their niche right now. Cite source URLs and publication dates. " + RESEARCH_RULES + " Answer with a JSON array only." },
       { role: "user", content: prompt },
     ] }),
   });
@@ -221,7 +222,9 @@ export async function draftWithCritic(c: DraftContext, platform: PlatformKey, ho
   const fallback = (): DraftOut => ({ text: `${hook.text}\n\n${benefit}\n\n${voice?.ctaStyle || "Send us a message to know more."}`, hashtags: [], cta: voice?.ctaStyle || "Send us a message to know more.", visualBrief: `A clear photo that shows ${c.company.productName}.`, altText: `${c.company.productName}` });
 
   const draft = await deps.llm<DraftOut>({
-    system: `You write ${info.label} posts for a business, in ITS voice, for one audience. Use only facts from the business details. Never invent numbers, prices, awards, testimonials or results. No engagement bait. Answer with JSON only.`,
+    system: `You write ${info.label} posts for a business, in ITS voice, for one audience. Use only facts from the business details. Never invent numbers, prices, awards, testimonials or results. No engagement bait.
+${HUMANIZER_RULES}
+Answer with JSON only.`,
     prompt: [
       `Business: ${c.company.companyName} (${c.company.productName}). ${c.company.companyDescription.slice(0, 600)}`,
       c.product ? `Benefits: ${c.product.benefits.slice(0, 500)}\nFeatures: ${c.product.features.slice(0, 500)}` : "",
@@ -246,11 +249,16 @@ export async function draftWithCritic(c: DraftContext, platform: PlatformKey, ho
       schemaHint: '{"rubric":{"hook":0,"specificity":0,"pull":0,"share":0},"notes":"what to change"}', maxTokens: 400, temperature: 0.2,
     }, () => ({ rubric: { hook: /\?|^\d|\b(stop|myth|why|how)\b/i.test(t.split("\n")[0]) ? 75 : 60, specificity: 60, pull: 50 + overlapScore(t, c.icp.painPoints), share: 60 }, notes: "Built-in check (no AI key): open with a sharper first line and add a concrete detail from the product." }));
     const rub = r.data?.rubric ?? {};
-    return { rubric: { hook: num100(rub.hook, 60), specificity: num100(rub.specificity, 60), pull: num100(rub.pull, 55), share: num100(rub.share, 55), tone: m.tone, platform: m.platform }, notes: clip(r.data?.notes, 500) };
+    // AI-sounding patterns lower the specificity score (so the rewrite loop keeps going) and are named in the notes so the rewrite knows what to fix.
+    const slop = slopFindings(t);
+    const specificity = Math.max(0, num100(rub.specificity, 60) - Math.min(24, slop.length * 8));
+    return { rubric: { hook: num100(rub.hook, 60), specificity, pull: num100(rub.pull, 55), share: num100(rub.share, 55), tone: m.tone, platform: m.platform }, notes: clip([slopNotes(slop), clip(r.data?.notes, 500)].filter(Boolean).join(" "), 600) };
   };
   const rewrite = async (t: string, notes: string): Promise<string> => {
     const r = await deps.llm<{ text?: unknown }>({
-      system: "You rewrite a social post to fix an editor's notes. Keep the facts, the voice and the platform limit. Never add numbers or claims that are not in the business details. JSON only.",
+      system: `You rewrite a social post to fix an editor's notes. Keep the facts, the voice and the platform limit. Never add numbers or claims that are not in the business details.
+${HUMANIZER_RULES}
+JSON only.`,
       prompt: `Business facts:\n${facts.slice(0, 1500)}\nPlatform limit: ${max} characters.\nEditor's notes: ${notes}\nDRAFT:\n"""${t}"""`, schemaHint: '{"text":"the rewritten post"}', maxTokens: 700, temperature: 0.6,
     }, () => ({ text: t }));
     return clip(r.data?.text, max) || t;
@@ -261,11 +269,29 @@ export async function draftWithCritic(c: DraftContext, platform: PlatformKey, ho
     // with no AI there is nothing to rewrite with: the built-in check only reports
     maxLoops: live ? 3 : 0,
   });
+  // A good score is not enough while the post still sounds like a template: up to two clean-up rewrites aimed at the AI-sounding patterns. A rewrite is kept only if it has fewer of
+  // them and breaks no more hard rules; the critic then scores the final text again so the total and the notes describe what the person will read.
+  const hf = (t: string) => hardFails(t, { facts, banned: c.settings.bannedClaims });
+  let finalText = loop.text;
+  let finalCritique = loop.critique;
+  let finalTotal = loop.total;
+  if (live) {
+    let changed = false;
+    for (let k = 0; k < 2; k++) {
+      const found = slopFindings(finalText);
+      if (!found.length) break;
+      const next = await rewrite(finalText, slopNotes(found));
+      if (!next || next === finalText || slopFindings(next).length >= found.length || hf(next).length > hf(finalText).length) break;
+      finalText = next;
+      changed = true;
+    }
+    if (changed) { finalCritique = await critique(finalText); finalTotal = rubricTotal(finalCritique.rubric); }
+  }
   const tags = (Array.isArray(d.hashtags) ? d.hashtags : []).filter((x): x is string => typeof x === "string").map((x) => `#${x.replace(/^#/, "").replace(/[^\p{L}\p{N}_]/gu, "")}`).filter((x) => x.length > 1).slice(0, 4);
-  const tone = voice ? toneScore(loop.text, voice).score : 0;
-  const blocked: HardFail[] = loop.blocked;
+  const tone = voice ? toneScore(finalText, voice).score : 0;
+  const blocked: HardFail[] = finalText === loop.text ? loop.blocked : hf(finalText);
   return {
-    platform, hookType: hook.type, text: loop.text, hashtags: tags, cta: clip(d.cta, 200), visualBrief: clip(d.visualBrief, 400), altText: clip(d.altText, 300), critique: loop.critique, total: loop.total, loops: loop.loops, toneScore: tone, blocked,
+    platform, hookType: hook.type, text: finalText, hashtags: tags, cta: clip(d.cta, 200), visualBrief: clip(d.visualBrief, 400), altText: clip(d.altText, 300), critique: finalCritique, total: finalTotal, loops: loop.loops, toneScore: tone, blocked,
     potential: c.opportunity.potential,
   };
 }

@@ -19,6 +19,8 @@ export interface Competitor {
   insight: string;
   /** Where it ranks in the same Google Maps searches (position, or null when absent). */
   ranks?: { keyword: string; position: number | null }[];
+  /** Social networks and ad tags read from its homepage (best effort). */
+  presence?: import("./presence").Presence;
 }
 
 export interface LocalFinding { severity: "critical" | "warning" | "note"; title: string; detail: string }

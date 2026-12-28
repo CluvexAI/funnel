@@ -57,12 +57,13 @@ export async function callRunner(ctx: RunContext, path: string, opts: CallOption
 }
 
 /** Is the runner up? Used by the status route; never throws. */
-export async function runnerStatus(): Promise<{ up: boolean; running?: number; queued?: number }> {
+export async function runnerStatus(): Promise<{ up: boolean; running?: number; queued?: number; sandbox?: "off" | "unavailable" | "ready" }> {
   try {
     const res = await callRunner({ ws: null, userId: null, projectId: "status" }, "/status", { timeoutMs: 3000 });
     if (!res.ok) return { up: false };
-    const body = (await res.json()) as { running?: number; queued?: number };
-    return { up: true, running: body.running, queued: body.queued };
+    const body = (await res.json()) as { running?: number; queued?: number; sandbox?: unknown };
+    const sandbox = body.sandbox === "ready" || body.sandbox === "unavailable" ? body.sandbox : "off"; // an older runner has none
+    return { up: true, running: body.running, queued: body.queued, sandbox };
   } catch {
     return { up: false };
   }

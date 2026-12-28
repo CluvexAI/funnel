@@ -3,16 +3,20 @@
 // Public "Local Fame Audit": what a business owner sees when they open the link they were sent.
 
 import { Suspense, useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
+import { ANCHOR_COMPARE, ANCHOR_PLAN, ANCHOR_PROOF, ANCHOR_PROPOSAL, ANCHOR_SCORE, anchorDeepCheck, anchorDeepSection, anchorLocal, anchorRival } from "@/lib/vsl/anchors";
 import { METRIC_LABEL, inr, type Competitor, type LocalFinding, type Metrics } from "@/lib/ai-audit/local";
+import type { Presence } from "@/lib/ai-audit/presence";
 import { telHref, whatsappHref, type AuditContact } from "@/lib/ai-audit/contact";
 import type { PublicDeep } from "@/lib/ai-audit/deep";
+import type { ProfileReport } from "@/lib/ai-audit/profile-points";
+import { ProfilePoints } from "@/components/ai-audit/profile-points";
 import { visitorTrend, type ActionPlan, type CompareTable } from "@/lib/ai-audit/plan";
 import "../audit-public.css";
 
 interface Report {
   name: string; category: string; city: string; thumbnail: string; website: string; rating: number | null; reviews: number | null;
-  fame: number; fameLabel: string; fameTag: string; metrics: Metrics | null; findings: LocalFinding[]; competitors: Competitor[];
+  yourPresence?: Presence; fame: number; fameLabel: string; fameTag: string; metrics: Metrics | null; findings: LocalFinding[]; competitors: Competitor[];
   loss: { monthly: number; basis: string } | null; proposal: string; summary: string; preparedBy: string; contact: AuditContact | null;
   signals: {
     gbp: { rating: number | null; reviews: number | null; histogram: Record<string, number> | null; newest: string } | null;
@@ -23,6 +27,7 @@ interface Report {
   } | null;
   notes: { reviews: string; rankings: string; social: string; visitors: string; seo?: string } | null;
   deep?: PublicDeep | null;
+  profile?: ProfileReport | null;
   compare?: CompareTable | null;
   plan?: ActionPlan | null;
 }
@@ -37,10 +42,34 @@ function Bar({ v, color }: { v: number; color: string }) {
   return <div className="pa-bar" role="img" aria-label={`${v} out of 100`}><div className="pa-fill" style={{ width: `${v}%`, background: color }} /></div>;
 }
 
-function Proof({ r, c }: { r: Report; c: Competitor }) {
-  const me = r.metrics;
+interface VsRow { label: string; hint?: string; a: number; b: number; aNote: string; bNote: string }
+
+const list = (xs: string[], none: string) => (xs.length ? xs.join(", ") : none);
+const strength = (n: number, of: number) => Math.round(Math.min(1, n / of) * 100);
+
+/** The first rival is compared on the four score bars; the others on different facts, so the same bars are never shown three times. */
+function rowsFor(r: Report, c: Competitor, i: number): VsRow[] {
+  const me = r.yourPresence, rv = c.presence;
+  const both = !!me?.read && !!rv?.read;
+  const social: VsRow | null = both ? { label: "Social media presence", hint: "Networks linked from the website", a: strength(me!.social.length, 4), b: strength(rv!.social.length, 4), aNote: list(me!.social, "none linked"), bNote: list(rv!.social, "none linked") } : null;
+  const ads: VsRow | null = both ? { label: "Paid ads set-up", hint: "Ad pixels and tags installed on the website (Meta, Google Ads, TikTok…)", a: strength(me!.adTags.length, 3), b: strength(rv!.adTags.length, 3), aNote: list(me!.adTags, "no ad tags"), bNote: list(rv!.adTags, "no ad tags") } : null;
+  if (i === 1) return [social, ads].filter((x): x is VsRow => !!x);
+  const out: VsRow[] = [];
+  if (r.reviews != null && c.reviews != null) out.push({ label: "Customer reviews", hint: "How many people reviewed on Google", a: strength(Math.log10(1 + r.reviews), 4), b: strength(Math.log10(1 + c.reviews), 4), aNote: `${r.reviews.toLocaleString("en-IN")} reviews${r.rating != null ? ` · ★ ${r.rating}` : ""}`, bNote: `${c.reviews.toLocaleString("en-IN")} reviews${c.rating != null ? ` · ★ ${c.rating}` : ""}` });
+  if (both) {
+    const lead = (p: Presence, site: boolean) => (site ? 34 : 0) + (p.analytics ? 33 : 0) + (p.whatsapp ? 33 : 0);
+    const has = (p: Presence, site: boolean) => list([site ? "website" : "", p.analytics ? "tracking" : "", p.whatsapp ? "WhatsApp" : ""].filter(Boolean), "nothing set up");
+    out.push({ label: "Website & lead capture", hint: "A website, visitor tracking and a WhatsApp link", a: lead(me!, !!r.website), b: lead(rv!, !!c.website), aNote: has(me!, !!r.website), bNote: has(rv!, !!c.website) });
+  }
+  if (i > 2 && social) out.push(social);
+  return out;
+}
+
+function Proof({ r, c, i }: { r: Report; c: Competitor; i: number }) {
+  const me = i === 0 ? r.metrics : null;
+  const extra = i === 0 ? [] : rowsFor(r, c, i);
   return (
-    <div className="pa-vs">
+    <div className="pa-vs" id={anchorRival(i)}>
       <div className="pa-vs-top">
         <div className="pa-side pa-side-you" style={r.thumbnail ? { backgroundImage: `url(${r.thumbnail})` } : undefined}>
           <span className="pa-flag pa-flag-l">{r.fame < 45 ? "Invisible" : "Behind"}</span>
@@ -70,6 +99,23 @@ function Proof({ r, c }: { r: Report; c: Competitor }) {
             );
           })}
         </div>
+      ) : extra.length ? (
+        <div className="pa-rows">
+          {extra.map((x) => {
+            const ahead = x.a > x.b, even = x.a === x.b;
+            const cls = ahead ? "pa-ahead" : even ? "pa-even" : "pa-behind";
+            return (
+              <div className="pa-row" key={x.label}>
+                <div className="pa-row-h"><span>{x.label}</span><span className={`pa-status ${cls}`}>{ahead ? "YOU'RE AHEAD" : even ? "EVEN" : "YOU'RE BEHIND"}</span></div>
+                {x.hint ? <div className="pa-bar-l" style={{ textTransform: "none", marginBottom: 4 }}>{x.hint}</div> : null}
+                <div className="pa-bars">
+                  <div><div className="pa-bar-l">{r.name.split(" ")[0]}</div><Bar v={x.a} color={x.a >= x.b ? "var(--green)" : "var(--red)"} /><div className="pa-bar-v" style={{ color: x.a >= x.b ? "var(--green)" : "var(--red)" }}>{x.aNote}</div></div>
+                  <div><div className="pa-bar-l">{c.name.split(" ")[0]}</div><Bar v={x.b} color="var(--yellow)" /><div className="pa-bar-v" style={{ color: "var(--amber)" }}>{x.bNote}</div></div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       ) : null}
     </div>
   );
@@ -83,19 +129,20 @@ function DeepSections({ deep, start }: { deep: PublicDeep; start: number }) {
     <>
       <div className="pa-sec"><span className="pa-sec-n">{start}</span><span className="pa-sec-t">The full audit</span></div>
       {deep.sections.map((s) => {
-        const issues = s.checks.filter((c) => c.status === "warn" || c.status === "fail"), passed = s.checks.length - issues.length;
+        // Each check keeps its place in the section's list: that place is its anchor (lib/vsl/anchors.ts), which the video points at.
+        const issues = s.checks.map((c, at) => ({ c, at })).filter(({ c }) => c.status === "warn" || c.status === "fail"), passed = s.checks.length - issues.length;
         return (
-          <div className="pa-card pa-col" key={s.key}>
+          <div className="pa-card pa-col" key={s.key} id={anchorDeepSection(s.key)}>
             <span className="pa-card-t">{s.label}</span>
             {s.score != null ? <div className="pa-big">{s.score} <small>/ 100</small></div> : null}
             {s.score != null ? <Bar v={s.score} color={s.score >= 65 ? "var(--green)" : s.score >= 40 ? "var(--yellow)" : "var(--red)"} /> : null}
             {s.note ? <p className="pa-card-d">{s.note}</p> : null}
-            {issues.map((c) => {
+            {issues.map(({ c, at }) => {
               const m = CHECK_MARK[c.status as "warn" | "fail"];
               return (
-                <div className="pa-check" key={c.label}>
+                <div className="pa-check" key={c.label} id={anchorDeepCheck(s.key, at)}>
                   <span className={`pa-check-m ${m[1]}`} role="img" aria-label={c.status === "fail" ? "Problem" : "Needs work"}>{m[0]}</span>
-                  <div><b>{c.label}</b><p className="pa-card-d">{c.detail}</p>{c.fix ? <p className="pa-fix">Fix: {c.fix}</p> : null}</div>
+                  <div><b>{c.label}</b>{c.source ? <small className="pa-card-d"> · {c.source}</small> : null}<p className="pa-card-d">{c.detail}</p>{c.fix ? <p className="pa-fix">Fix: {c.fix}</p> : null}</div>
                 </div>
               );
             })}
@@ -126,7 +173,7 @@ const VERDICT = { ahead: ["AHEAD", "pa-good"], behind: ["BEHIND", "pa-bad"], eve
 function CompareSection({ t, start }: { t: CompareTable; start: number }) {
   return (
     <>
-      <div className="pa-sec"><span className="pa-sec-n">{start}</span><span className="pa-sec-t">You vs nearby rivals</span></div>
+      <div className="pa-sec" id={ANCHOR_COMPARE}><span className="pa-sec-n">{start}</span><span className="pa-sec-t">You vs nearby rivals</span></div>
       <div className="pa-card pa-col pa-scroll">
         <table className="pa-table">
           <thead><tr><th scope="col"><span className="pa-sr">Measure</span></th>{t.names.map((nm, i) => <th scope="col" key={nm + i} className={i === 0 ? "pa-you" : ""}>{i === 0 ? "You" : nm}</th>)}<th scope="col"><span className="pa-sr">Verdict</span></th></tr></thead>
@@ -146,7 +193,7 @@ const WINDOWS = [["d30", "First 30 days", "Quick fixes"], ["d60", "Days 31–60"
 function PlanSection({ plan, start }: { plan: ActionPlan; start: number }) {
   return (
     <>
-      <div className="pa-sec"><span className="pa-sec-n">{start}</span><span className="pa-sec-t">Your 30-60-90 day plan</span></div>
+      <div className="pa-sec" id={ANCHOR_PLAN}><span className="pa-sec-n">{start}</span><span className="pa-sec-t">Your 30-60-90 day plan</span></div>
       {WINDOWS.map(([k, title, sub]) => plan[k].length ? (
         <div className="pa-card pa-col" key={k}>
           <span className="pa-card-t">{title} <small>· {sub}</small></span>
@@ -169,6 +216,8 @@ function VisitorChart({ history }: { history: { month: string; visitors: number 
 
 function Public() {
   const { slug } = useParams<{ slug: string }>();
+  // ?present=1: the view the video recorder opens (bigger text, no footer). It changes no data and the report is public anyway.
+  const present = useSearchParams().get("present") === "1";
   const [r, setR] = useState<Report | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -183,7 +232,7 @@ function Public() {
   const kind = r.category || "business";
 
   return (
-    <main className="pa-page">
+    <main className={present ? "pa-page pa-present" : "pa-page"}>
       <div className="pa-wrap">
         <header className="pa-hero">
           <div className="pa-tag"><span className="pa-tag-bolt" aria-hidden="true">⚡</span><span className="pa-tag-text">Local Fame Audit</span></div>
@@ -196,7 +245,7 @@ function Public() {
           </div>
           <h1 className="pa-h1">Viral<br /><span className="pa-mark">Your {plural(kind)}</span><br />{r.city ? `in ${r.city}.` : "near you."}</h1>
           <p className="pa-lead">Right now, rivals{r.city ? ` in ${r.city}` : ""} are quietly taking the customers searching for a {kind.toLowerCase()} — because nobody local can find <b>you</b> yet.</p>
-          <div className="pa-score">
+          <div className="pa-score" id={ANCHOR_SCORE}>
             <div className="pa-score-box"><div className="pa-score-num">{r.fame}<small>/100</small></div><div className="pa-score-label">Local fame score<b>{r.fameLabel}</b></div></div>
             <span className="pa-pill">{r.fameTag}</span>
           </div>
@@ -209,7 +258,7 @@ function Public() {
           <div className="pa-loss"><div className="pa-loss-in"><div className="pa-loss-k">Every month you stay unknown</div><div className="pa-loss-v">up to {inr(r.loss.monthly)} gone</div><div className="pa-loss-s">— spent by locals who simply can&apos;t find you.</div></div></div>
         ) : null}
         {r.findings.map((f, i) => (
-          <div className="pa-card" key={i}>
+          <div className="pa-card" key={i} id={anchorLocal(i)}>
             <span className={`pa-ico pa-sev-${f.severity}`} aria-hidden="true">{SEV[f.severity][1]}</span>
             <div><span className={`pa-badge pa-sev-${f.severity}`}>{SEV[f.severity][0]}</span><span className="pa-card-t">{f.title}</span><p className="pa-card-d">{f.detail}</p></div>
           </div>
@@ -217,8 +266,8 @@ function Public() {
 
         {r.competitors.length ? (
           <>
-            <div className="pa-sec"><span className="pa-sec-n">2</span><span className="pa-sec-t">Proof of the gap</span></div>
-            {r.competitors.map((c) => <Proof key={c.name} r={r} c={c} />)}
+            <div className="pa-sec" id={ANCHOR_PROOF}><span className="pa-sec-n">2</span><span className="pa-sec-t">Proof of the gap</span></div>
+            {r.competitors.map((c, i) => <Proof key={c.name} r={r} c={c} i={i} />)}
           </>
         ) : null}
 
@@ -277,13 +326,14 @@ function Public() {
           let n = base;
           const cmp = r.compare && r.compare.rows.length ? <CompareSection t={r.compare} start={n++} /> : null;
           const dp = r.deep?.sections.length ? <DeepSections deep={r.deep} start={n++} /> : null;
+          const pr = r.profile?.groups.length ? <><div className="pa-sec"><span className="pa-sec-n">{n++}</span><span className="pa-sec-t">Google profile details &amp; links</span></div><ProfilePoints profile={r.profile} tone="public" /></> : null;
           const pl = r.plan && (r.plan.d30.length || r.plan.d60.length || r.plan.d90.length) ? <PlanSection plan={r.plan} start={n++} /> : null;
-          return <>{cmp}{dp}{pl}</>;
+          return <>{cmp}{dp}{pr}{pl}</>;
         })()}
 
         {r.proposal ? (
           <>
-            <div className="pa-sec"><span className="pa-sec-n">{(r.competitors.length ? 4 : 3) + (r.compare?.rows.length ? 1 : 0) + (r.deep?.sections.length ? 1 : 0) + (r.plan && (r.plan.d30.length || r.plan.d60.length || r.plan.d90.length) ? 1 : 0)}</span><span className="pa-sec-t">What fixes it</span></div>
+            <div className="pa-sec" id={ANCHOR_PROPOSAL}><span className="pa-sec-n">{(r.competitors.length ? 4 : 3) + (r.compare?.rows.length ? 1 : 0) + (r.deep?.sections.length ? 1 : 0) + (r.profile?.groups.length ? 1 : 0) + (r.plan && (r.plan.d30.length || r.plan.d60.length || r.plan.d90.length) ? 1 : 0)}</span><span className="pa-sec-t">What fixes it</span></div>
             <div className="pa-prop">{r.proposal}{r.preparedBy ? <div className="pa-by">Prepared for you by {r.preparedBy}</div> : null}</div>
           </>
         ) : null}

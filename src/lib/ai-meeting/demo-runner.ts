@@ -4,6 +4,9 @@
 // downloaded, pop-ups and dialogs are closed, and a demo is closed after 45 minutes at most.
 
 import dns from "node:dns/promises";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Browser, BrowserContext, CDPSession, Locator, Page } from "playwright";
 import { bundledChromes } from "@/lib/outreach/rg-browser";
 import { privateAddress, publicHostName } from "./demos";
@@ -29,7 +32,7 @@ export interface DemoRunner {
   close(meetingId: string): Promise<void>;
 }
 
-interface Session { meetingId: string; ctx: BrowserContext; page: Page; cdp: CDPSession | null; seq: number; bytes: Buffer | null; waiters: Set<() => void>; title: string; url: string; timer: ReturnType<typeof setTimeout>; closed: boolean }
+interface Session { meetingId: string; ctx: BrowserContext; page: Page; cdp: CDPSession | null; seq: number; bytes: Buffer | null; waiters: Set<() => void>; title: string; url: string; timer: ReturnType<typeof setTimeout>; closed: boolean; /** An AI Audit live browser: its own profile folder, pictures taken on a timer while somebody watches. */ dir?: string; tick?: ReturnType<typeof setInterval>; touched?: number }
 interface State { browser: Promise<Browser> | null; sessions: Map<string, Session>; hosts: Map<string, { ok: boolean; at: number }>; idle?: ReturnType<typeof setTimeout> }
 const g = globalThis as unknown as { __cluvexDemo?: State };
 const state = (): State => (g.__cluvexDemo ??= { browser: null, sessions: new Map(), hosts: new Map() });
@@ -312,6 +315,169 @@ export const playwrightRunner: DemoRunner = {
     if (!s) return;
     s.closed = true; clearTimeout(s.timer); st.sessions.delete(meetingId); wake(s);
     try { await s.cdp?.send("Page.stopScreencast").catch(() => undefined); await s.ctx.close(); } catch { /* already gone */ }
+    if (s.tick) clearInterval(s.tick);
+    if (s.dir) await rm(s.dir, { recursive: true, force: true }).catch(() => undefined);
     closeBrowserIfIdle();
   },
 };
+
+// ─── the AI Audit live browser ───────────────────────────────────────────────────────────────────────────────────────────────────────
+// The visible browser of AI Audit, built in: it needs no other program. It is its own Chromium window with a profile folder of its own (a browser extension can only be
+// loaded that way, so it is not one of the shared browser's clean windows), with the same protections as a demo (public https only, nothing downloaded), and a new tab
+// (what an extension's button opens) becomes the page on show, as in a normal browser.
+
+const liveOpening = new Map<string, Promise<StepResult>>();
+
+async function launchLive(dir: string, extensionDir?: string): Promise<BrowserContext> {
+  const pw = (await import(/* turbopackIgnore: true */ "playwright")) as typeof import("playwright");
+  const args = ["--disable-dev-shm-usage", "--mute-audio", "--no-first-run", ...(extensionDir ? [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`] : [])];
+  // Chromium in its new headless mode (what Playwright runs for channel "chromium") is the kind that can run extensions.
+  const tries: Record<string, unknown>[] = [{ channel: "chromium" }, ...bundledChromes().map((executablePath) => ({ executablePath }))];
+  let last = "";
+  for (const t of tries) {
+    try { return await pw.chromium.launchPersistentContext(dir, { headless: true, args, viewport: { width: W, height: H }, acceptDownloads: false, locale: "en-US", ...t }); } catch (e) { last = e instanceof Error ? e.message.split("\n")[0] : String(e); }
+  }
+  throw new Error(`The built-in browser needs Playwright's Chromium on the server, and it could not be opened (${last}). Run "npx playwright install chromium" once on the server.`);
+}
+
+/** Opens the live browser for `id` on `startUrl` (or keeps the one that is open). `extensionDir` is an unpacked extension to load. */
+export function openLive(id: string, startUrl: string, opts: { extensionDir?: string } = {}, env: Record<string, string | undefined> = process.env): Promise<StepResult> {
+  const open = state().sessions.get(id);
+  if (open && !open.closed) return Promise.resolve({ ok: true });
+  const running = liveOpening.get(id);
+  if (running) return running;
+  const p = (async (): Promise<StepResult> => {
+    let u: URL;
+    try { u = new URL(startUrl); } catch { return { ok: false, error: "That start address is not allowed." }; }
+    if (u.protocol !== "https:" || !(await publicHost(u.hostname, env))) return { ok: false, error: "That start address is not allowed." };
+    const dir = await mkdtemp(join(tmpdir(), "cluvex-live-"));
+    let ctx: BrowserContext;
+    try { ctx = await launchLive(dir, opts.extensionDir); } catch (e) { await rm(dir, { recursive: true, force: true }).catch(() => undefined); return { ok: false, error: e instanceof Error ? e.message.slice(0, 260) : "The browser could not start." }; }
+    await ctx.route("**/*", async (route) => {
+      try {
+        const ru = new URL(route.request().url());
+        if (ru.protocol === "data:" || ru.protocol === "blob:" || ru.protocol === "about:" || ru.protocol === "chrome-extension:") return await route.continue();
+        if ((ru.protocol !== "https:" && ru.protocol !== "http:") || !(await publicHost(ru.hostname, env))) return await route.abort("blockedbyclient");
+        return await route.continue();
+      } catch { return route.abort().catch(() => undefined); }
+    });
+    const page = ctx.pages()[0] ?? (await ctx.newPage());
+    const s: Session = { meetingId: id, ctx, page, cdp: null, seq: 0, bytes: null, waiters: new Set(), title: "", url: startUrl, closed: false, dir, touched: Date.now(), timer: setTimeout(() => void playwrightRunner.close(id), MAX_MS) };
+    s.timer.unref?.();
+    state().sessions.set(id, s);
+    const watch = (p2: Page): void => { p2.on("dialog", (d) => void d.dismiss().catch(() => undefined)); p2.on("close", () => { if (s.page === p2) s.page = ctx.pages().filter((x) => !x.isClosed()).pop() ?? p2; }); };
+    watch(page);
+    ctx.on("page", (p2) => { s.page = p2; watch(p2); }); // a new tab, such as the one an extension button opens, is the page on show
+    s.tick = setInterval(() => { if (Date.now() - (s.touched ?? 0) < 120_000) void snap(s); }, 800);
+    s.tick.unref?.();
+    try { await page.goto(u.toString(), { waitUntil: "domcontentloaded", timeout: 35_000 }); } catch (e) { await playwrightRunner.close(id); return { ok: false, error: `The start page did not open: ${navError(e)}`.slice(0, 220) }; }
+    await page.waitForTimeout(800);
+    await snap(s);
+    return { ok: true };
+  })().finally(() => liveOpening.delete(id));
+  liveOpening.set(id, p);
+  return p;
+}
+
+/** The live session, marked as in use (pictures are taken only while somebody is looking). */
+function liveSession(id: string): Session | null {
+  const s = state().sessions.get(id);
+  if (!s || s.closed) return null;
+  s.touched = Date.now();
+  return s;
+}
+/** Somebody is looking at this live browser: keep taking pictures of it. */
+export function touchLive(id: string): void { const s = state().sessions.get(id); if (s && !s.closed) s.touched = Date.now(); }
+export const hasLive = (id: string): boolean => { const s = state().sessions.get(id); return !!s && !s.closed; };
+
+/** What a person does by hand in the live view, beyond the demo steps. */
+export type LiveAct = { kind: "clickAt"; x: number; y: number } | { kind: "typeText"; text: string } | { kind: "back" } | { kind: "reload" } | { kind: "mock"; pattern: string };
+export async function liveAct(id: string, a: LiveAct): Promise<StepResult> {
+  const s = liveSession(id);
+  if (!s) return { ok: false, error: "The demo browser is not running." };
+  const page = s.page;
+  try {
+    switch (a.kind) {
+      case "clickAt": await page.mouse.click(Math.max(0, Math.min(W - 1, a.x)), Math.max(0, Math.min(H - 1, a.y))); await page.waitForTimeout(600); break;
+      case "typeText": await page.keyboard.type(a.text, { delay: 12 }); break;
+      case "back": await page.goBack({ timeout: 15_000, waitUntil: "domcontentloaded" }).catch(() => undefined); await page.waitForTimeout(500); break;
+      case "reload": await page.reload({ timeout: 20_000, waitUntil: "domcontentloaded" }).catch(() => undefined); await page.waitForTimeout(500); break;
+      case "mock": // the page a sign-in sends the browser back to answers from here, so it never has to load (and the address with the code stays in the address bar)
+        await s.ctx.route(`${a.pattern}**`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' }));
+        return { ok: true };
+    }
+  } catch (e) { return { ok: false, error: e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : "The step failed." }; }
+  await snap(s);
+  return { ok: true };
+}
+
+/** The words on the page now (not what is typed into fields). */
+export async function liveReadText(id: string, max = 12_000): Promise<{ ok: true; text: string; url: string; title: string } | { ok: false; error: string }> {
+  const s = liveSession(id);
+  if (!s) return { ok: false, error: "The demo browser is not running." };
+  try {
+    const text = await Promise.race([s.page.evaluate(() => document.body?.innerText ?? ""), new Promise<string>((_, no) => setTimeout(() => no(new Error("The browser did not answer in time.")), 10_000))]);
+    return { ok: true, text: text.slice(0, Math.max(200, Math.min(20_000, Math.round(max)))), url: s.page.url(), title: await s.page.title().catch(() => "") };
+  } catch (e) { return { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : "The page could not be read." }; }
+}
+
+/** The page as the person sees it, marked as in use. */
+export async function liveInspect(id: string): Promise<PageState | null> {
+  const s = liveSession(id);
+  return s ? inspectPage(s) : null;
+}
+
+// ─── a saved sign-in, carried between live browsers ──────────────────────────────────────────────────────────────────────────────────────
+// The admin signs in to a web app once in a live browser; that sign-in (cookies and local storage of that site only) is saved, and put into another workspace's live browser
+// just for the moment it is needed, then taken out again, so the person steering that browser can not use the account.
+
+export interface LiveSession {
+  cookies: { name: string; value: string; domain: string; path: string; expires: number; httpOnly: boolean; secure: boolean; sameSite: "Strict" | "Lax" | "None" }[];
+  origins: { origin: string; localStorage: { name: string; value: string }[] }[];
+}
+const hostMatches = (host: string, suffix: string): boolean => { const h = host.replace(/^\./, "").toLowerCase(); return h === suffix || h.endsWith(`.${suffix}`); };
+
+/** The sign-in of one site (cookies and local storage whose host is `hostSuffix` or under it), or null when there is no live browser. */
+export async function liveExportSession(id: string, hostSuffix: string): Promise<LiveSession | null> {
+  const s = liveSession(id);
+  if (!s) return null;
+  try {
+    const st = await s.ctx.storageState();
+    return {
+      cookies: st.cookies.filter((c) => hostMatches(c.domain, hostSuffix)).map((c) => ({ name: c.name, value: c.value, domain: c.domain, path: c.path, expires: c.expires, httpOnly: c.httpOnly, secure: c.secure, sameSite: c.sameSite })),
+      origins: st.origins.filter((o) => { try { return hostMatches(new URL(o.origin).hostname, hostSuffix); } catch { return false; } }).map((o) => ({ origin: o.origin, localStorage: o.localStorage.map((x) => ({ name: x.name, value: x.value })) })),
+    };
+  } catch { return null; }
+}
+
+/** Puts a saved sign-in into the live browser (cookies, and local storage through a page of that site). Only the site named by `hostSuffix` is touched. */
+export async function liveApplySession(id: string, st: LiveSession, hostSuffix: string): Promise<StepResult> {
+  const s = liveSession(id);
+  if (!s) return { ok: false, error: "The demo browser is not running." };
+  try {
+    const cookies = st.cookies.filter((c) => hostMatches(c.domain, hostSuffix));
+    if (cookies.length) await s.ctx.addCookies(cookies);
+    for (const o of st.origins) {
+      const u = new URL(o.origin);
+      if (u.protocol !== "https:" || !hostMatches(u.hostname, hostSuffix) || !o.localStorage.length) continue;
+      await s.page.goto(`${u.origin}/robots.txt`, { waitUntil: "domcontentloaded", timeout: 20_000 }).catch(() => undefined);
+      await s.page.evaluate((items) => { for (const i of items) localStorage.setItem(i.name, i.value); }, o.localStorage);
+    }
+    return { ok: true };
+  } catch (e) { return { ok: false, error: e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : "The sign-in could not be applied." }; }
+}
+
+/** Takes a site's sign-in out of the live browser again (its cookies and local storage). */
+export async function liveClearSession(id: string, hostSuffix: string): Promise<void> {
+  const s = liveSession(id);
+  if (!s) return;
+  try {
+    await s.ctx.clearCookies({ domain: new RegExp(`(^|\\.)${hostSuffix.replace(/\./g, "\\.")}$`, "i") });
+    for (const o of (await s.ctx.storageState()).origins) {
+      const u = new URL(o.origin);
+      if (u.protocol !== "https:" || !hostMatches(u.hostname, hostSuffix)) continue;
+      await s.page.goto(`${u.origin}/robots.txt`, { waitUntil: "domcontentloaded", timeout: 20_000 }).catch(() => undefined);
+      await s.page.evaluate(() => localStorage.clear()).catch(() => undefined);
+    }
+  } catch { /* the browser went away: nothing is left in it */ }
+}

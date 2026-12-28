@@ -12,6 +12,8 @@ import { dealStats, dealSummary } from "./extras";
 import { syncAudience } from "./linkedin";
 import { findVerified, verifyDeep, verifyEmail, type MxLookup, type ProbeFn, dnsMx } from "./verify";
 import { mxProbe, probeEnabled } from "./smtp-probe";
+import { findCompanySite, type SiteLookup } from "./company-site";
+import { tombaConfig, tombaFallback } from "./tomba";
 import { mapRows, parseCsv, toCsv } from "./csv";
 import { load, mutate, mutateAsync } from "./store";
 import { sendCampaignMail, testSender } from "./mailer";
@@ -164,18 +166,90 @@ export async function verifyProspects(ids: string[], mx: MxLookup = dnsMx): Prom
   });
 }
 
-/** Guess an address for people who have a name and a company website but no email. Marked "guessed", never "valid". */
-export async function findEmails(ids: string[], mx: MxLookup = dnsMx, probe: ProbeFn | undefined = probeEnabled() ? mxProbe : undefined): Promise<{ ok: true; found: number; tried: number; verified: number }> {
+/** Everyone in the Prospects tab (optionally one list) who has an email, for the Verify emails screen. `noEmail` counts the rest. */
+export function prospectEmails(listId = ""): { ok: true; people: { id: string; name: string; email: string; status: string }[]; total: number; noEmail: number } {
+  const rows = load().prospects.filter((p) => !p.trashedAt && (!listId || p.listId === listId));
+  const withEmail = rows.filter((p) => p.email);
+  return {
+    ok: true,
+    total: rows.length,
+    noEmail: rows.length - withEmail.length,
+    people: withEmail.slice(0, 5000).map((p) => ({ id: p.id, name: `${p.firstName} ${p.lastName}`.trim() || p.company || p.email, email: p.email.toLowerCase(), status: p.emailStatus })),
+  };
+}
+
+/** Write verdicts from the Verify emails screen back onto the prospects they came from. */
+export function applyProspectVerdicts(updatesRaw: unknown): { ok: true; updated: number } | Fail {
+  const STATUSES = ["valid", "risky", "invalid", "unknown", "guessed", "catch_all"];
+  const updates = (Array.isArray(updatesRaw) ? updatesRaw : []).filter((u): u is { id: string; status: EmailStatus; note?: unknown } => !!u && typeof (u as { id?: unknown }).id === "string" && STATUSES.includes((u as { status?: string }).status ?? "")).slice(0, 2000);
+  if (!updates.length) return fail(400, "Nothing to save.");
+  return mutate((db) => {
+    const by = new Map(updates.map((u) => [u.id, u]));
+    let updated = 0;
+    for (const p of db.prospects) {
+      const u = by.get(p.id);
+      if (!u || !p.email || p.trashedAt) continue;
+      const note = cleanText(u.note, 200);
+      if (p.emailStatus !== u.status || (note && p.emailNote !== note)) { p.emailStatus = u.status; if (note) p.emailNote = note; updated++; }
+    }
+    return { ok: true as const, updated };
+  });
+}
+
+/** Websites are looked up for at most this many companies per run: each is one Google search from the day's allowance. */
+export const SITE_LOOKUPS_PER_RUN = 10;
+
+export interface FindEmailsReport {
+  ok: true; found: number; tried: number; verified: number;
+  /** Why the others were not tried, so "0 of 0" is never a mystery. */
+  skipped: { hasEmail: number; noFirstName: number; noWebsite: number };
+  /** Company websites found on Google this run, and the reason the lookups stopped early (set up / daily limit), if they did. */
+  sitesFound: number; siteNote: string;
+  /** Addresses Tomba found where the built-in finder could not confirm one, and why Tomba stopped early (refused key, no credit), if it did. */
+  viaTomba: number; tombaNote: string;
+}
+
+/** Tomba is asked at most this many times per run: each call is one of the account's credits. */
+export const TOMBA_LOOKUPS_PER_RUN = 25;
+
+/** Guess an address for people who have a name and a company website but no email. A person with a company but no website gets it looked up on
+ *  Google first. Marked "guessed" (or what the mail server confirmed), never assumed valid. */
+export async function findEmails(ids: string[], mx: MxLookup = dnsMx, probe: ProbeFn | undefined = probeEnabled() ? mxProbe : undefined, siteOf: (company: string) => Promise<SiteLookup> = findCompanySite, tomba: typeof tombaFallback | null = tombaConfig() ? tombaFallback : null): Promise<FindEmailsReport> {
+  const chosen = load().prospects.filter((p) => ids.includes(p.id) && !p.trashedAt);
+  const skipped = { hasEmail: chosen.filter((p) => p.email).length, noFirstName: chosen.filter((p) => !p.email && !p.firstName).length, noWebsite: 0 };
+  // 1. Websites for people who have a company but none saved. Done before the store is locked: it waits on the network.
+  const sites = new Map<string, string>();
+  let siteNote = "";
+  const wanting = [...new Set(chosen.filter((p) => !p.email && p.firstName && !p.domain && p.company.trim()).map((p) => p.company.trim()))];
+  for (const company of wanting.slice(0, SITE_LOOKUPS_PER_RUN)) {
+    let r: SiteLookup;
+    try { r = await siteOf(company); } catch (e) { r = { site: null, searched: false, why: `Website lookup failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}` }; }
+    if (r.site) sites.set(company, r.site);
+    else if (!r.searched) { siteNote = r.why; break; }
+  }
+  if (!siteNote && wanting.length > SITE_LOOKUPS_PER_RUN) siteNote = `Websites were looked up for the first ${SITE_LOOKUPS_PER_RUN} companies. Run it again for the rest.`;
+  // 2. The finder.
   return mutateAsync(async (db) => {
-    const targets = db.prospects.filter((p) => ids.includes(p.id) && !p.email && p.firstName && p.domain).slice(0, 200);
-    let found = 0, verified = 0;
+    const picked = db.prospects.filter((p) => ids.includes(p.id) && !p.trashedAt && !p.email && p.firstName);
+    for (const p of picked) if (!p.domain && sites.has(p.company.trim())) p.domain = sites.get(p.company.trim())!;
+    const targets = picked.filter((p) => p.domain).slice(0, 200);
+    skipped.noWebsite = picked.filter((p) => !p.domain).length;
+    let found = 0, verified = 0, viaTomba = 0, tombaLeft = TOMBA_LOOKUPS_PER_RUN, tombaNote = "";
     const cache = new Map<string, boolean | null>();
     const cached: MxLookup = async (d) => { if (!cache.has(d)) cache.set(d, await mx(d)); return cache.get(d)!; };
     for (const p of targets) {
-      const { found: r } = await findVerified(p.firstName, p.lastName, p.domain, { mx: cached, probe });
+      let { found: r } = await findVerified(p.firstName, p.lastName, p.domain, { mx: cached, probe });
+      // Nothing confirmed (no address, or only a pattern guess): ask Tomba, while its credits for this run last.
+      if (tomba && tombaLeft > 0 && (!r || r.status !== "valid")) {
+        tombaLeft--;
+        const t = await tomba(p.firstName, p.lastName, p.domain, { mx: cached, probe });
+        if (t.found) { r = { email: t.found.email, status: t.found.status, note: t.found.note, alternatives: r?.alternatives ?? [] }; viaTomba++; }
+        else if (t.error) { tombaNote = t.error; if (t.stop) tombaLeft = 0; }
+      }
       if (r) { p.email = r.email; p.emailStatus = r.status; p.emailNote = r.note; found++; if (r.status === "valid") verified++; }
     }
-    return { ok: true as const, found, tried: targets.length, verified };
+    if (tomba && !tombaNote && tombaLeft === 0 && targets.length > TOMBA_LOOKUPS_PER_RUN) tombaNote = `Tomba was asked for the first ${TOMBA_LOOKUPS_PER_RUN} people only. Run it again for the rest.`;
+    return { ok: true as const, found, tried: targets.length, verified, skipped, sitesFound: sites.size, siteNote, viaTomba, tombaNote };
   });
 }
 

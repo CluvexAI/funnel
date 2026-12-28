@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { useSeoProject, NeedProject } from "./seo-shell";
 import { useCallback, useEffect, useState } from "react";
 import type { Recorded, StepView } from "@/lib/seo-geo/playbook/derive";
 import type { EeatResult, ParamResult } from "@/lib/seo-geo/playbook/readiness";
@@ -38,7 +39,9 @@ async function call<T>(url: string, method = "GET", body?: unknown): Promise<{ o
 /** The step-by-step optimization playbook for one website. The state of each step comes from the latest scan where it can be checked. */
 export function OptimizeGuide() {
   const params = useSearchParams();
-  const host = (params.get("host") ?? "").trim().toLowerCase().replace(/^www\./, "");
+  const { active, projects } = useSeoProject();
+  // The website comes from the address, else from the project chosen in the side menu.
+  const host = ((params.get("host") ?? "") || active?.host || "").trim().toLowerCase().replace(/^www\./, "");
   const [g, setG] = useState<Guide | null>(null);
   const [err, setErr] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -89,7 +92,7 @@ export function OptimizeGuide() {
     window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
-  if (!host) return <div className="page-header"><h1 className="page-title">Optimization guide</h1><p className="page-subtitle">Open this from a scan report: <Link href="/seo-geo">choose a scan</Link>.</p></div>;
+  if (!host) return projects === null ? <p className="page-subtitle">Loading…</p> : <NeedProject what="the optimization guide" />;
   if (!mounted || !g) return <div className="page-header"><h1 className="page-title">Optimization guide</h1><p className="page-subtitle" role={err ? "alert" : undefined}>{err || "Loading…"}</p></div>;
 
   const defOf = new Map(g.defs.map((d) => [d.id, d]));

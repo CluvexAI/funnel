@@ -6,7 +6,7 @@ import { randomToken } from "@/lib/facebook/crypto";
 import { resultPage } from "@/lib/facebook/result-page";
 import { setSessionCookie, type SessionPayload } from "@/lib/facebook/session";
 import { buildLinkedInAuthUrl, linkedinConfig, linkedinConfigured } from "@/lib/content-studio/linkedin-login";
-import { requireRole } from "@/lib/content-studio/rbac";
+import { guardCs } from "@/lib/content-studio/guard";
 import { allowSmStart } from "@/lib/social/oauth-guard";
 
 function page(origin: string, code: string, reason: string): Response {
@@ -23,7 +23,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     );
   }
   const portalId = new URL(request.url).searchParams.get("portalId") ?? "";
-  const allowed = requireRole(request, "connections.manage");
+  const allowed = guardCs(request, portalId, "connections.manage");
   if (!portalId || !(allowed.ok || allowSmStart(request, portalId))) return page(cfg.appOrigin, "forbidden", "You are not allowed to connect accounts for this client.");
   const session: SessionPayload = { state: randomToken(24), issuedAt: Date.now(), purpose: "social", portalId };
   const res = NextResponse.redirect(buildLinkedInAuthUrl(session.state));

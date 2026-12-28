@@ -28,7 +28,7 @@ describe("/api/auth/google/start", () => {
     expect(url.searchParams.get("access_type")).toBe("offline");
     expect(url.searchParams.get("state")).toBeTruthy();
     expect(url.searchParams.get("scope")).toBe(
-      "openid email profile https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/analytics https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/adwords https://www.googleapis.com/auth/businesscommunications https://www.googleapis.com/auth/business.manage",
+      "openid email profile https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/analytics https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/adwords https://www.googleapis.com/auth/businesscommunications https://www.googleapis.com/auth/business.manage https://www.googleapis.com/auth/webmasters.readonly",
     );
     expect(url.toString()).not.toContain("secret-xyz");
     // The CSRF state travels in an httpOnly signed session cookie.

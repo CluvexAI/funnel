@@ -10,7 +10,9 @@ import { failure, readJson } from "@/lib/auth/http";
 import { callRunner } from "@/lib/ai-coding/runner";
 import { relayRun } from "@/lib/ai-coding/relay";
 import { projectAccess, runnerFailure, upstreamFailure } from "@/lib/ai-coding/route-support";
+import { mcpForRun } from "@/lib/ai-coding/mcp";
 import { setSession } from "@/lib/ai-coding/store";
+import { kindNote } from "@/lib/ai-coding/templates";
 import { holdForRun, settleRun } from "@/lib/ai-coding/usage";
 import { liveAgentsForRun } from "@/lib/ruflo/agent-defs";
 import { getPolicy } from "@/lib/ruflo/policy";
@@ -46,6 +48,10 @@ export const POST = ownerRoute(async (request: NextRequest, { params }: Ctx) => 
   const mode = r.body.mode === "plan" ? "plan" : "edit";
   if (typeof r.body.model === "string" && r.body.model && !policy.models.includes(r.body.model)) return failure({ error: "That model is not available. Choose another.", code: "invalid", status: 400 });
   const model = typeof r.body.model === "string" && policy.models.includes(r.body.model) ? r.body.model : policy.models[0];
+  // How hard the agent thinks: only the five levels the runner knows; anything else is refused, nothing is passed through
+  const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+  if (r.body.effort !== undefined && (typeof r.body.effort !== "string" || !EFFORTS.includes(r.body.effort))) return failure({ error: "Choose an effort from the list.", code: "invalid", status: 400 });
+  const effort = typeof r.body.effort === "string" ? r.body.effort : undefined;
 
   const { project, ctx } = a;
   if (tooFast(`${ctx.ws ?? "agency"}`)) return failure({ error: "Too many runs at once. Wait a minute and try again.", code: "throttled", status: 429 });
@@ -55,8 +61,13 @@ export const POST = ownerRoute(async (request: NextRequest, { params }: Ctx) => 
 
   const startedAt = Date.now();
   const agents = liveAgentsForRun(policy.models);
-  const runCtx = { ...ctx, mode, limits: { budgetUsd: hold.budgetUsd, web: policy.web, maxTurns: policy.maxTurns, runSeconds: policy.runSeconds } } as const;
-  const send = (sessionId?: string) => callRunner(runCtx, "/run", { method: "POST", body: { prompt, sessionId, model, mode, ...(agents.length ? { agents } : {}) }, signal: request.signal });
+  // The reseller's own MCP servers: only when the admin allows it, and never in a plan-only run (their tools can change things)
+  const mcpServers = policy.userMcp && mode === "edit" ? mcpForRun() : [];
+  const runCtx = { ...ctx, mode, limits: { budgetUsd: hold.budgetUsd, web: policy.web, maxTurns: policy.maxTurns, runSeconds: policy.runSeconds, ...(policy.commands && mode === "edit" ? { exec: true, execSeconds: 180, diskMb: 1500 } : {}) } } as const;
+  // A project that began as a web app, mobile app or API tells the agent so, in front of what the person typed
+  const note = kindNote(project.kind, { commands: policy.commands && mode === "edit" });
+  const sent = note ? `${note}\n\n${prompt}` : prompt;
+  const send = (sessionId?: string) => callRunner(runCtx, "/run", { method: "POST", body: { prompt: sent, sessionId, model, mode, ...(effort ? { effort } : {}), ...(agents.length ? { agents } : {}), ...(mcpServers.length ? { mcpServers } : {}) }, signal: request.signal });
 
   let upstream: Response;
   try {

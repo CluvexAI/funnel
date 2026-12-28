@@ -37,4 +37,18 @@ describe("coding policy", () => {
     expect(mod.setPolicy({ livePreview: 1 }, "a").ok).toBe(false);
     expect(mod.getPolicy().github).toBe(false);
   });
+  it("keeps commands in the sandbox off until the admin switches them on", () => {
+    expect(mod.getPolicy().commands).toBe(false);
+    expect(mod.setPolicy({ commands: 1 }, "a").ok).toBe(false);
+    expect(mod.getPolicy().commands).toBe(false);
+    expect(mod.setPolicy({ commands: true }, "a").ok).toBe(true);
+    expect(mod.getPolicy()).toMatchObject({ commands: true, userMcp: false, github: false });
+  });
+  it("keeps resellers' own MCP servers off until the admin switches them on", () => {
+    expect(mod.getPolicy().userMcp).toBe(false);
+    expect(mod.setPolicy({ userMcp: "yes" }, "a").ok).toBe(false);
+    expect(mod.getPolicy().userMcp).toBe(false);
+    expect(mod.setPolicy({ userMcp: true }, "a").ok).toBe(true);
+    expect(mod.getPolicy().userMcp).toBe(true);
+  });
 });

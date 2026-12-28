@@ -20,7 +20,12 @@ export const WIRING: Record<string, WiringSpec> = {
   "ai-ads-promote": { files: ["lib/ai-ads/promote-server.ts", "lib/ai-ads/promote.ts", "app/api/ai-ads/promote/route.ts"], reads: PROMPT_READS },
   "ai-ads-image": { files: ["components/ai-ads/ad-image.ts", "components/ai-ads/agent-rules.ts", "app/api/ai-ads/agent-rules/route.ts"], reads: ["Headline wrap width and line count", "The five theme colour sets", "Pause switch (back to the original look)"] },
   "ai-audit-agent": { files: ["lib/ai-audit/agent.ts"], reads: OVERLAY_READS },
+  "cluvex-assistant": { files: ["lib/assistant/run.ts", "lib/assistant/tools.ts"], reads: OVERLAY_READS },
   "ai-audit-narrative": { files: ["lib/ai-audit/narrative.ts"], reads: OVERLAY_READS },
+  "vsl-script": { files: ["lib/vsl/script.ts"], reads: OVERLAY_READS },
+  "vsl-outreach": { files: ["lib/vsl/deliver.ts", "lib/vsl/watch.ts", "lib/vsl/optout.ts"], reads: ["Role", "Approval tiers", "Pause switch and spend caps", "Run log"] },
+  "vsl-video": { files: ["lib/vsl/video.ts", "lib/vsl/compose.ts", "lib/vsl/capture.ts", "lib/vsl/voice.ts"], reads: ["Role", "Approval tiers", "Pause switch and spend caps", "Run log"] },
+
   "seo-geo-content-judge": { files: ["lib/seo-geo/ai.ts"], reads: OVERLAY_READS },
   "outreach-writer": { files: ["lib/outreach/writer.ts", "lib/seo-geo/ai.ts"], reads: OVERLAY_READS },
   "outreach-search-lmstudio": { files: ["lib/outreach/lmstudio.ts", "lib/outreach/extras.ts"], reads: [...OVERLAY_READS, "LM Studio server address, temperature and time limit"] },

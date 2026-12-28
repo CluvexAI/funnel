@@ -5,8 +5,8 @@ import { BASES, type EmailStatus } from "@/lib/outreach/model";
 import { MAX_LINES, extractEmails, toCsv } from "@/lib/outreach/csv";
 import { BASIS_LABEL, STATUS_DOT, hint, post, row, type Act, type Snap } from "./api";
 
-type Mode = "file" | "manual" | "linkedin";
-interface Item { email: string; name?: string; id?: string }
+type Mode = "file" | "manual" | "prospects" | "linkedin";
+interface Item { email: string; name?: string; id?: string; /** Where the person came from, so the verdict is saved back to the right place. */ src?: "li" | "prospect" }
 interface Result { status: EmailStatus; note: string }
 const CHUNK = 500;
 const dl = (name: string, rows: string[][]) => {
@@ -28,6 +28,7 @@ export function BulkVerify({ snap, act }: { snap: Snap; act: Act }) {
   const [msg, setMsg] = useState("");
   const [filter, setFilter] = useState<"" | EmailStatus>("");
   const [searchId, setSearchId] = useState("");
+  const [listId, setListId] = useState("");
   const [listName, setListName] = useState("");
   const [basis, setBasis] = useState("legitimate-interest");
   const [onlyValid, setOnlyValid] = useState(true);
@@ -49,14 +50,41 @@ export function BulkVerify({ snap, act }: { snap: Snap; act: Act }) {
     load(emails, emails.length ? `Found ${emails.length.toLocaleString()} unique addresses in ${lines.toLocaleString()} lines${emails.length >= MAX_LINES ? ` (the first ${MAX_LINES.toLocaleString()} are used)` : ""}.` : "No email addresses found in that file.");
   }
 
+  async function loadProspects() {
+    setMsg("Reading your prospects…");
+    const r = await act({ action: "prospectEmails", listId });
+    if (!r.ok) { setMsg(r.error); return; }
+    const list = r.data.people as { id: string; name: string; email: string }[];
+    const none = Number(r.data.noEmail) || 0;
+    setItems(list.map((p) => ({ email: p.email, name: p.name, id: p.id, src: "prospect" as const })));
+    setResults(new Map()); setProgress(0);
+    setMsg(list.length
+      ? `${list.length.toLocaleString()} prospects with an email${none ? `. ${none.toLocaleString()} more have no email yet: use Find email on the Prospects tab first` : ""}.`
+      : `None of the ${Number(r.data.total).toLocaleString()} prospects have an email yet. Use Find email on the Prospects tab first.`);
+  }
+
   async function loadLinkedin() {
+    if (searchId.startsWith("list:")) {
+      // A saved list from the Prospects tab (for example "From LinkedIn"): same people, saved back onto the prospects.
+      const id = searchId.slice(5);
+      const name = snap.lists.find((l) => l.id === id)?.name ?? "that list";
+      setMsg(`Reading "${name}"…`);
+      const r = await act({ action: "prospectEmails", listId: id });
+      if (!r.ok) { setMsg(r.error); return; }
+      const people = r.data.people as { id: string; name: string; email: string }[];
+      const none = Number(r.data.noEmail) || 0;
+      setItems(people.map((p) => ({ email: p.email, name: p.name, id: p.id, src: "prospect" as const })));
+      setResults(new Map()); setProgress(0);
+      setMsg(people.length ? `${people.length.toLocaleString()} people with an email in "${name}"${none ? `. ${none.toLocaleString()} more have no email yet: use Find email on the Prospects tab first` : ""}.` : `Nobody in "${name}" has an email yet. Use Find email on the Prospects tab first.`);
+      return;
+    }
     setMsg("Reading your LinkedIn database…");
     const r = await act({ action: "liEmails", searchId });
     if (!r.ok) { setMsg(r.error); return; }
     const list = r.data.people as { id: string; name: string; email: string }[];
-    setItems(list.map((p) => ({ email: p.email.toLowerCase(), name: p.name, id: p.id })));
+    setItems(list.map((p) => ({ email: p.email.toLowerCase(), name: p.name, id: p.id, src: "li" as const })));
     setResults(new Map()); setProgress(0);
-    setMsg(list.length ? `${list.length.toLocaleString()} people with an email, out of ${Number(r.data.total).toLocaleString()} matching.` : `None of the ${Number(r.data.total).toLocaleString()} matching people has an email yet. Reveal emails on the LinkedIn database results first.`);
+    setMsg(list.length ? `${list.length.toLocaleString()} people with an email, out of ${Number(r.data.total).toLocaleString()} matching.${Number(r.data.total) > list.length ? ` The other ${(Number(r.data.total) - list.length).toLocaleString()} have no email yet: reveal their emails on the LinkedIn database results first.` : ""}` : `None of the ${Number(r.data.total).toLocaleString()} matching people has an email yet. Reveal emails on the LinkedIn database results first.`);
   }
 
   async function run() {
@@ -85,6 +113,13 @@ export function BulkVerify({ snap, act }: { snap: Snap; act: Act }) {
     if (r.ok) setListName("");
   }
 
+  async function saveProspects() {
+    const ups = items.filter((i) => i.id && results.has(i.email)).map((i) => ({ id: i.id!, status: results.get(i.email)!.status, note: results.get(i.email)!.note }));
+    let n = 0;
+    for (let i = 0; i < ups.length; i += 1000) { const r = await act({ action: "prospectApplyVerdicts", updates: ups.slice(i, i + 1000) }); if (!r.ok) { setMsg(r.error); return; } n += Number(r.data.updated) || 0; }
+    setMsg(`Updated the email status of ${n} prospects.`);
+  }
+
   async function saveLinkedin() {
     const ups = items.filter((i) => i.id && results.has(i.email)).map((i) => ({ id: i.id!, status: results.get(i.email)!.status }));
     let n = 0;
@@ -104,6 +139,7 @@ export function BulkVerify({ snap, act }: { snap: Snap; act: Act }) {
         <div role="tablist" style={{ borderBottom: "1px solid var(--border)", marginBottom: 18 }}>
           {tab("file", "Add from file", "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 17v-6m0 0-2.5 2.5M12 11l2.5 2.5")}
           {tab("manual", "Add manually", "M4 7h16M4 12h10M4 17h13")}
+          {tab("prospects", "From my prospects", "M3 7h18M3 12h18M3 17h18")}
           {tab("linkedin", "From LinkedIn search", "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8")}
         </div>
 
@@ -125,11 +161,21 @@ export function BulkVerify({ snap, act }: { snap: Snap; act: Act }) {
           </div>
         ) : null}
 
+        {mode === "prospects" ? (
+          <div>
+            <p style={hint}>Checks the emails of everyone in your Prospects tab, and saves each verdict back on the person. Pick a list to check only that list.</p>
+            <div style={row}>
+              <select className="input" aria-label="Which prospects" value={listId} onChange={(e) => setListId(e.target.value)}><option value="">All my prospects</option>{snap.lists.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.count.toLocaleString()})</option>)}</select>
+              <button className="btn btn-secondary" onClick={loadProspects}>Load their emails</button>
+            </div>
+          </div>
+        ) : null}
+
         {mode === "linkedin" ? (
           <div>
-            <p style={hint}>Checks the emails of people in your LinkedIn database (the ones you revealed or found on the LinkedIn database results), and saves each verdict back on the person. Pick a saved search to check only its matches.</p>
+            <p style={hint}>Checks the emails of people in your LinkedIn database (the ones you revealed or found on the LinkedIn database results), and saves each verdict back on the person. Pick a saved search, or one of your saved lists, to check only those people.</p>
             <div style={row}>
-              <select className="input" aria-label="Which people" value={searchId} onChange={(e) => setSearchId(e.target.value)}><option value="">Everyone in my LinkedIn database</option>{people.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+              <select className="input" aria-label="Which people" value={searchId} onChange={(e) => setSearchId(e.target.value)}><option value="">Everyone in my LinkedIn database</option>{people.length ? <optgroup label="Saved searches">{people.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup> : null}{snap.lists.length ? <optgroup label="Saved lists">{snap.lists.map((l) => <option key={l.id} value={`list:${l.id}`}>{l.name} ({l.count.toLocaleString()})</option>)}</optgroup> : null}</select>
               <button className="btn btn-secondary" onClick={loadLinkedin}>Load their emails</button>
             </div>
           </div>
@@ -158,11 +204,11 @@ export function BulkVerify({ snap, act }: { snap: Snap; act: Act }) {
                 </div>
                 <div className="card" style={{ padding: 0, overflowX: "auto" }}>
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
-                    <thead><tr style={{ textAlign: "left", borderBottom: "1px solid var(--border)", fontSize: "0.72rem", textTransform: "uppercase" }}><th style={{ padding: 10 }}>{mode === "linkedin" ? "Prospect" : "#"}</th><th>Email</th><th>Result</th></tr></thead>
+                    <thead><tr style={{ textAlign: "left", borderBottom: "1px solid var(--border)", fontSize: "0.72rem", textTransform: "uppercase" }}><th style={{ padding: 10 }}>{mode === "linkedin" || mode === "prospects" ? "Prospect" : "#"}</th><th>Email</th><th>Result</th></tr></thead>
                     <tbody>
                       {shown.map((i, n) => { const r = results.get(i.email); const d = r ? STATUS_DOT[r.status] : STATUS_DOT.unknown; return (
                         <tr key={`${i.email}-${n}`} style={{ borderBottom: "1px solid var(--border)" }}>
-                          <td style={{ padding: 10, fontWeight: 600 }}>{mode === "linkedin" ? i.name || "—" : n + 1}</td>
+                          <td style={{ padding: 10, fontWeight: 600 }}>{mode === "linkedin" || mode === "prospects" ? i.name || "—" : n + 1}</td>
                           <td>{r ? <span aria-hidden style={{ display: "inline-block", width: 8, height: 8, borderRadius: 8, background: d[0], marginRight: 7 }} /> : null}{i.email}</td>
                           <td>{r ? <span title={r.note}>{d[1]} <span style={hint}>{r.note}</span></span> : <span style={hint}>waiting</span>}</td>
                         </tr>
@@ -178,7 +224,8 @@ export function BulkVerify({ snap, act }: { snap: Snap; act: Act }) {
                     <select className="input" aria-label="Reason for contact" value={basis} onChange={(e) => setBasis(e.target.value)}>{BASES.map((b) => <option key={b} value={b}>{BASIS_LABEL[b]}</option>)}</select>
                     <label style={{ fontSize: "0.82rem" }}><input type="checkbox" checked={onlyValid} onChange={(e) => setOnlyValid(e.target.checked)} /> Only the valid ones</label>
                     <button className="btn btn-secondary" disabled={!listName.trim()} onClick={saveList}>Save list</button>
-                    {mode === "linkedin" ? <button className="btn btn-secondary" onClick={saveLinkedin}>Save verdicts to my LinkedIn database</button> : null}
+                    {items.some((i) => i.src === "li") ? <button className="btn btn-secondary" onClick={saveLinkedin}>Save verdicts to my LinkedIn database</button> : null}
+                    {items.some((i) => i.src === "prospect") ? <button className="btn btn-secondary" onClick={saveProspects}>Save verdicts to my prospects</button> : null}
                   </div>
                 </div>
               </>

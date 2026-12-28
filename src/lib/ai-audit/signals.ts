@@ -15,6 +15,26 @@ export { reviewHealth } from "./local";
 export type Network = "instagram" | "facebook" | "linkedin" | "tiktok" | "youtube" | "x";
 const NETWORKS: Network[] = ["instagram", "facebook", "linkedin", "tiktok", "youtube", "x"];
 
+/** What Google shows about the business beyond the checks: where it is, its ids, hours and attributes (from the scraper engine's row). */
+export interface GbpDetails {
+  address: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  /** Two-letter country code, "" when unknown. */
+  country: string;
+  lat: number | null;
+  lon: number | null;
+  /** Google's place id ("ChIJ…"); "" when the row had none or it was not in that form. */
+  placeId: string;
+  /** The number in the CID link (decimal), "" when unknown. */
+  cid: string;
+  plusCode: string;
+  hours: { day: string; hours: string }[];
+  attributes: { group: string; enabled: string[] }[];
+  owner: string;
+}
+
 export interface GbpSignals {
   rating: number | null;
   reviews: number | null;
@@ -34,6 +54,8 @@ export interface GbpSignals {
   hasMenuLink?: boolean;
   hasReservationLink?: boolean;
   hasOrderLink?: boolean;
+  /** Place details for the profile report; absent on audits made before it existed. */
+  details?: GbpDetails;
   found: boolean;
 }
 
@@ -136,6 +158,28 @@ function jsonCount(v: string | undefined): number | null {
   try { const a = JSON.parse(v || "null"); return Array.isArray(a) ? a.length : null; } catch { return null; }
 }
 
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const json = <T,>(v: string | undefined): T | null => { try { const j = JSON.parse(v || "null"); return j === null || j === undefined ? null : (j as T); } catch { return null; } };
+
+/** The place details of a scraper row. Anything the row does not have is left empty, never guessed. */
+export function detailsFrom(row: RawRow): GbpDetails {
+  const addr = json<Record<string, unknown>>(row.complete_address) ?? {};
+  const s = (k: string) => (typeof addr[k] === "string" ? (addr[k] as string).trim() : "");
+  const hoursRaw = json<Record<string, unknown>>(row.open_hours) ?? {};
+  const hours = DAYS.filter((d) => d in hoursRaw).map((d) => ({ day: d, hours: (Array.isArray(hoursRaw[d]) ? (hoursRaw[d] as unknown[]).map(String).join(", ") : String(hoursRaw[d] ?? "")).replace(/[\u202f\u00a0]/g, " ").trim() })).filter((h) => h.hours);
+  const about = json<{ name?: unknown; options?: { name?: unknown; enabled?: unknown }[] }[]>(row.about);
+  const attributes = (Array.isArray(about) ? about : []).map((g) => ({ group: String(g?.name ?? "").trim(), enabled: (Array.isArray(g?.options) ? g.options : []).filter((o) => o && o.enabled === true).map((o) => String(o.name ?? "").trim()).filter(Boolean) })).filter((g) => g.group && g.enabled.length > 0).slice(0, 8);
+  const owner = json<{ name?: unknown }>(row.owner)?.name;
+  const place = text(row.place_id);
+  const lat = num(row.latitude), lon = num(row.longitude);
+  return {
+    address: text(row.address), city: s("city"), state: s("state"), pinCode: s("postal_code"), country: s("country").toUpperCase().slice(0, 2),
+    lat: lat !== null && Math.abs(lat) <= 90 ? lat : null, lon: lon !== null && Math.abs(lon) <= 180 ? lon : null,
+    placeId: /^ChIJ[A-Za-z0-9_-]{16,}$/.test(place) ? place : "", cid: /^\d{5,25}$/.test(text(row.cid)) ? text(row.cid) : "", plusCode: text(row.plus_code),
+    hours, attributes, owner: typeof owner === "string" ? owner.trim() : "",
+  };
+}
+
 export function gbpFrom(row: RawRow | undefined): GbpSignals {
   const empty: GbpSignals = { rating: null, reviews: null, histogram: null, recent: [], hasHours: false, hasPhone: false, hasWebsite: false, categories: [], priceRange: "", description: "", found: false };
   if (!row) return empty;
@@ -148,7 +192,7 @@ export function gbpFrom(row: RawRow | undefined): GbpSignals {
     }
   } catch { /* none */ }
   let categories: string[] = [];
-  try { const c = JSON.parse(row.categories || "[]"); if (Array.isArray(c)) categories = c.map(String).slice(0, 5); } catch { categories = text(row.categories) ? text(row.categories).split(/[,;]/).map((x) => x.trim()).filter(Boolean).slice(0, 5) : []; }
+  try { const c = JSON.parse(row.categories || "[]"); if (Array.isArray(c)) categories = c.map(String).slice(0, 5); } catch { categories = text(row.categories) ? text(row.categories).split(/[|,;]/).map((x) => x.trim()).filter(Boolean).slice(0, 5) : []; }
   if (categories.length === 0 && text(row.category)) categories = [text(row.category)];
   return {
     rating: num(row.review_rating), reviews: num(row.review_count), histogram, recent,
@@ -156,6 +200,7 @@ export function gbpFrom(row: RawRow | undefined): GbpSignals {
     categories, priceRange: text(row.price_range), description: text(row.descriptions).slice(0, 300),
     photos: jsonCount(row.images), hasMenuLink: !!text(row.menu), hasReservationLink: !!text(row.reservations), hasOrderLink: !!text(row.order_online),
     // A row with no rating and no review count is only a name the engine could not read details for.
+    details: detailsFrom(row),
     found: num(row.review_rating) !== null || num(row.review_count) !== null,
   };
 }

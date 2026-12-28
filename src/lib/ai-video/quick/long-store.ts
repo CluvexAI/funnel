@@ -28,6 +28,28 @@ export interface Scene {
   tries: number;
   /** Image to video: the picture this scene's clip starts from (a reference from images.ts). */
   imageRef?: string;
+  /** UGC ad: "talk" (the creator says `line`), "broll" (a product or lifestyle shot), "cta" (the end card, drawn locally, no clip). */
+  kind?: "talk" | "broll" | "cta";
+  /** talk: what the creator says (also the caption). cta: the end-card text. */
+  line?: string;
+}
+
+/** What a UGC ad needs after it is planned: the look and the product it is about. The script lives in the scenes. */
+export interface UgcSettings {
+  template: string;
+  product: string;
+  offer: string;
+  cta: string;
+  brandColor: string;
+  captions: "bold" | "clean" | "none";
+  aiTag: boolean;
+  /** A KIE_VOICES id: the talk lines are spoken in that preset voice. */
+  voice?: string;
+  /** Product photos (references from images.ts); the first also goes to the creator picture when the creator holds the product. */
+  productRefs: string[];
+  productInHand: boolean;
+  /** The captions as an .srt upload, saved when the ad is finished. */
+  srtUrl?: string;
 }
 
 export interface LongVideo {
@@ -47,8 +69,12 @@ export interface LongVideo {
   /** Build Credits the whole video needs (scenes x the clip price). 0 for the agency. */
   estimate: number;
   planner: "claude" | "builtin";
-  /** "images": made from the person's pictures (one clip each), not planned from an idea. Omitted for a text video. */
-  source?: "images";
+  /** "images": made from the person's pictures (one clip each), not planned from an idea. "character": a Character ID says a script, one line per clip. Omitted for a text video. */
+  source?: "images" | "character" | "ugc";
+  ugc?: UgcSettings;
+  /** Character video: the character, and the finished picture (a hidden Quick Studio job) every clip starts from. */
+  characterId?: string;
+  pictureJobId?: string;
   /** false: keep each clip as its own video and do not join them (Image to video with "a separate video from each picture"). Omitted means join. */
   join?: boolean;
   joinStartedAt?: number;
@@ -70,8 +96,8 @@ export const newLongId = () => rid("lv");
 export const newSceneId = () => rid("sc");
 
 /** What the browser may see: the same, without each scene's internal job id. */
-export const publicLong = (p: LongVideo): Omit<LongVideo, "scenes" | "joinStartedAt"> & { scenes: Omit<Scene, "jobId">[] } => {
-  const { joinStartedAt: _j, scenes, ...rest } = p;
+export const publicLong = (p: LongVideo): Omit<LongVideo, "scenes" | "joinStartedAt" | "pictureJobId"> & { scenes: Omit<Scene, "jobId">[] } => {
+  const { joinStartedAt: _j, pictureJobId: _p, scenes, ...rest } = p;
   return { ...rest, scenes: scenes.map(({ jobId: _id, ...s }) => s) };
 };
 

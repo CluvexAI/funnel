@@ -25,11 +25,12 @@ const CONTENT_TYPES: Record<string, string> = {
   ppt: "application/vnd.ms-powerpoint",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   txt: "text/plain; charset=utf-8",
+  srt: "application/x-subrip; charset=utf-8",
   csv: "text/csv; charset=utf-8",
   zip: "application/zip",
 };
 /** Documents are served as downloads (PDF may open in the browser) and are never sniffed as HTML. */
-const DOWNLOAD_EXTS = new Set(["doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "zip"]);
+const DOWNLOAD_EXTS = new Set(["doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "zip", "srt"]);
 
 function notFound(): Response {
   return new Response("Not found", { status: 404 });

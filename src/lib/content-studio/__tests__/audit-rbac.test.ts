@@ -2,8 +2,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chainEntry, entryHash, portalChain, pushAudit, verifyChain, GENESIS_HASH } from "@/lib/content-studio/audit";
 import { mutateCsDb, getCsDb, defaultSettings, listIdeas, listItems, listJobs, listVariants, findVariant, findIdea, uid } from "@/lib/content-studio/store";
 import { MATRIX, currentRole, deniedReason, requireRole, roleHas } from "@/lib/content-studio/rbac";
@@ -115,21 +114,23 @@ describe("RBAC (server-side)", () => {
     expect(MATRIX.owner.length).toBeGreaterThan(MATRIX.manager.length);
   });
 
+  afterEach(() => vi.unstubAllEnvs());
+
   it("requireRole blocks viewer from mutating endpoints", () => {
-    const req = new NextRequest("http://localhost/api/content-studio/p1/kill-switch", { headers: { "x-cs-role": "viewer" } });
-    const guard = requireRole(req, "kill_switch");
+    vi.stubEnv("CS_ROLE", "viewer");
+    const guard = requireRole("kill_switch");
     expect(guard.ok).toBe(false);
     if (!guard.ok) expect(guard.response.status).toBe(403);
 
-    const ownerReq = new NextRequest("http://localhost/api/content-studio/p1/kill-switch");
-    expect(requireRole(ownerReq, "kill_switch").ok).toBe(true);
+    vi.stubEnv("CS_ROLE", "");
+    expect(requireRole("kill_switch").ok).toBe(true);
   });
 
   it("currentRole sanitises unknown values to owner", () => {
-    const req = new NextRequest("http://localhost/", { headers: { "x-cs-role": "superadmin" } });
-    expect(currentRole(req)).toBe("owner");
-    const managerReq = new NextRequest("http://localhost/", { headers: { "x-cs-role": "manager" } });
-    expect(currentRole(managerReq)).toBe("manager");
+    vi.stubEnv("CS_ROLE", "superadmin");
+    expect(currentRole()).toBe("owner");
+    vi.stubEnv("CS_ROLE", "manager");
+    expect(currentRole()).toBe("manager");
   });
 
   it("deniedReason explains the denial", () => {

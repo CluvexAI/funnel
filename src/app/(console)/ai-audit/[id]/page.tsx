@@ -12,6 +12,9 @@ import { gradeFor } from "@/lib/ai-audit/analyze";
 import { METRIC_LABEL, fameLabel, inr, whatsappDigits, type Metrics } from "@/lib/ai-audit/local";
 import type { Audit } from "@/lib/ai-audit/store";
 import { DeepSections } from "@/components/ai-audit/deep-sections";
+import { useSmoothPercent } from "@/components/ai-audit/use-smooth-percent";
+import { ProfilePoints } from "@/components/ai-audit/profile-points";
+import { OpenMausBotBrowser } from "@/components/ai-audit/openmausbot-browser";
 import { SignalSections } from "@/components/ai-audit/signal-sections";
 import { contactReady } from "@/lib/ai-audit/contact";
 
@@ -44,14 +47,15 @@ function Bar({ value, color }: { value: number; color: string }) {
 
 function Progress({ audit }: { audit: Audit }) {
   const at = Math.max(0, STEPS.indexOf(audit.stage ?? ""));
+  const pct = useSmoothPercent(audit.percent);
   return (
     <div className="card" style={{ maxWidth: 640, textAlign: "center", padding: "2rem 1.5rem" }} role="status">
       <style>{`@keyframes aud-spin { to { transform: rotate(360deg); } }`}</style>
       <div aria-hidden="true" style={{ width: 34, height: 34, margin: "0 auto 1rem", borderRadius: "50%", border: "3px solid var(--bg-hover)", borderTopColor: "var(--accent)", animation: "aud-spin 0.9s linear infinite" }} />
       <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Analysing {audit.business.name}…</h2>
       <p style={{ color: "var(--text-muted)", fontSize: "0.8rem", margin: "0.3rem 0 1.25rem" }}>{audit.stage || "Starting"}</p>
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.65rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--text-muted)", marginBottom: "0.3rem" }}><span>Building your report</span><span>{audit.percent ?? 0}%</span></div>
-      <div style={{ background: "var(--bg-hover)", borderRadius: 99, height: 8 }}><div style={{ width: `${audit.percent ?? 0}%`, height: 8, borderRadius: 99, background: "var(--accent)", transition: "width .6s" }} /></div>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.65rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--text-muted)", marginBottom: "0.3rem" }}><span>Building your report</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{pct}%</span></div>
+      <div style={{ background: "var(--bg-hover)", borderRadius: 99, height: 8 }}><div style={{ width: `${pct}%`, height: 8, borderRadius: 99, background: "var(--accent)", transition: "width 1s linear" }} /></div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", justifyContent: "center", marginTop: "1.1rem" }}>
         {STEPS.map((s, i) => <span key={s} className={`badge ${i < at ? "badge-success" : i === at ? "badge-accent" : "badge-neutral"}`} style={{ fontSize: "0.68rem" }}>{i < at ? "✓ " : ""}{s}</span>)}
       </div>
@@ -104,7 +108,8 @@ function Report() {
     </div>
   );
 
-  if (audit.status === "analysing") return <div style={{ maxWidth: 860 }}>{header}<Progress audit={audit} /></div>;
+  // While the agent works, the Google profile it is auditing is on screen in the OpenMausBot browser, under the progress bar.
+  if (audit.status === "analysing") return <div style={{ maxWidth: 860 }}>{header}<Progress audit={audit} /><div style={{ marginTop: "1rem" }}><OpenMausBotBrowser /></div></div>;
   if (audit.status === "failed") return <div style={{ maxWidth: 860 }}>{header}<div className="card" role="alert"><p>{audit.stage || "The analysis failed."}</p><Link className="btn-secondary" href="/ai-audit" style={{ textDecoration: "none" }}>Back to AI Audit</Link></div></div>;
 
   const link = audit.slug ? `${window.location.origin}/audit/${audit.slug}` : "";
@@ -118,6 +123,11 @@ function Report() {
     if (!r?.ok) return toast(String(r?.error ?? "Could not update."), "error");
     await load();
     toast(contactReady(r.contact) ? "Contact details updated on this report." : "Still no contact details: save them in Settings → Branding first.", contactReady(r.contact) ? "success" : "info");
+  };
+  const openVsl = async () => {
+    const r = await fetch("/api/vsl", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ auditId: audit.id, reuse: true }) }).then((x) => x.json()).catch(() => null);
+    if (!r?.ok) return toast(String(r?.error ?? "Could not start the video sales letter."), "error");
+    window.location.assign(`/vsl?open=${encodeURIComponent(String(r.project.id))}`);
   };
   const markSent = () => {
     void fetch(`/api/ai-audit/${audit.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "sent", phone }) }).then(() => load());
@@ -171,6 +181,7 @@ function Report() {
             <label style={{ flex: 1, minWidth: 200, fontSize: "0.72rem", color: "var(--text-muted)" }}>Owner&apos;s WhatsApp number
               <input className="input" inputMode="tel" placeholder="e.g. 98310 12129" value={phone} onChange={(e) => setPhone(e.target.value)} />
             </label>
+            <button type="button" className="btn-secondary" style={{ fontSize: "0.8rem" }} onClick={() => void openVsl()}>Make a video sales letter</button>
             <a className="btn-primary" aria-disabled={!waHref} style={{ fontSize: "0.8rem", textDecoration: "none", opacity: waHref ? 1 : 0.5, pointerEvents: waHref ? "auto" : "none" }}
               href={waHref || undefined} target="_blank" rel="noopener noreferrer" onClick={markSent}>Send on WhatsApp</a>
           </div>
@@ -233,6 +244,13 @@ function Report() {
 
           <SignalSections audit={audit} onSaved={() => void load()} />
           <DeepSections audit={audit} />
+          {audit.profile ? (
+            <>
+              <h2 style={{ fontSize: "1rem", fontWeight: 800, margin: "1.2rem 0 0.2rem" }}>Google profile details &amp; links</h2>
+              <p style={{ fontSize: "0.8rem", color: "var(--text-secondary)", margin: "0 0 0.7rem" }}>Every point from the profile, its Google Maps links, the other maps, social media and ads, each one described.</p>
+              <ProfilePoints profile={audit.profile} />
+            </>
+          ) : null}
 
           {audit.competitors?.length ? (
             <div className="card" style={{ marginBottom: "0.9rem" }}>

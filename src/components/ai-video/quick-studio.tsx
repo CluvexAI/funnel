@@ -6,12 +6,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LongVideoPanel, type LongConfig } from "./long-video";
 import type { ImagesConfig } from "./image-video";
+import { CharacterPanel } from "./characters";
+import { UgcPanel, type UgcConfig } from "./ugc-ads";
 
 interface Model { id: string; label: string; provider: string; note?: string; ratios: string[]; durations: number[] }
 interface Job { id: string; kind: "image" | "video"; prompt: string; model: string; aspect: string; seconds?: number; status: "running" | "done" | "failed"; url?: string; error?: string; credits: number; createdAt: number }
 interface Config {
   configured: boolean; admin: boolean; maxPrompt: number; credits: number | null; prices: { image: number; video: number };
-  imageModels: Model[]; videoModels: Model[]; defaults: { image: string; video: string }; jobs: Job[]; long?: LongConfig; images?: ImagesConfig;
+  imageModels: Model[]; videoModels: Model[]; defaults: { image: string; video: string }; jobs: Job[]; long?: LongConfig; images?: ImagesConfig; characters?: { id: string; name: string; ready: boolean }[]; ugc?: UgcConfig;
 }
 export interface QuickPreview { config: Config }
 
@@ -32,7 +34,7 @@ async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; s
 export function QuickStudio({ preview, startOn }: { preview?: QuickPreview; startOn?: "long" }) {
   const [cfg, setCfg] = useState<Config | null>(preview?.config ?? null);
   const [loadError, setLoadError] = useState("");
-  const [tab, setTab] = useState<"image" | "video" | "images" | "long">(startOn === "long" ? "long" : "image");
+  const [tab, setTab] = useState<"image" | "video" | "images" | "long" | "characters" | "ugc">(startOn === "long" ? "long" : "image");
   const kind: "image" | "video" = tab === "image" ? "image" : "video";
   const setKind = (k: "image" | "video") => setTab(k);
   const [prompt, setPrompt] = useState("");
@@ -122,14 +124,14 @@ export function QuickStudio({ preview, startOn }: { preview?: QuickPreview; star
       <div style={{ ...card, display: "grid", gap: "0.8rem" }}>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
           <div role="tablist" aria-label="What to make" style={{ display: "flex", gap: 6 }}>
-            {(["image", "video", ...(cfg.images ? ["images" as const] : []), ...(cfg.long ? ["long" as const] : [])] as const).map((k) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "btn-primary" : "btn-secondary"} onClick={() => setTab(k)}>{k === "image" ? "AI Image" : k === "video" ? "AI Video clip" : k === "images" ? "Image to video" : "Long video"}</button>
+            {(["image", "video", ...(cfg.images ? ["images" as const] : []), ...(cfg.long ? ["long" as const] : []), ...(cfg.characters ? ["characters" as const] : []), ...(cfg.ugc && cfg.characters ? ["ugc" as const] : [])] as const).map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "btn-primary" : "btn-secondary"} onClick={() => setTab(k)}>{k === "image" ? "AI Image" : k === "video" ? "AI Video clip" : k === "images" ? "Image to video" : k === "characters" ? "Characters" : k === "ugc" ? "UGC Ads" : "Long video"}</button>
             ))}
           </div>
           {cfg.credits !== null ? <span style={muted}>{cfg.credits} Build Credits left</span> : null}
         </div>
 
-        {tab === "long" || tab === "images" ? null : (<>
+        {tab === "long" || tab === "images" || tab === "characters" || tab === "ugc" ? null : (<>
         <label style={{ display: "grid", gap: 4 }}>
           <span style={muted}>{kind === "image" ? "Describe the picture" : "Describe the clip: the subject, what moves, the camera"}</span>
           <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} maxLength={cfg.maxPrompt} rows={4} style={{ ...field, resize: "vertical" }}
@@ -169,6 +171,9 @@ export function QuickStudio({ preview, startOn }: { preview?: QuickPreview; star
         </>)}
       </div>
 
+      {tab === "ugc" && cfg.ugc && cfg.characters ? <UgcPanel config={cfg.ugc} characters={cfg.characters} credits={cfg.credits} onMade={() => { void api<Config>("/api/ai-video/quick").then((r) => { if (r.ok) { setCfg(r.data); setJobs(r.data.jobs); } setTab("long"); }); }} /> : null}
+      {tab === "characters" ? <CharacterPanel onOpenLong={() => { void api<Config>("/api/ai-video/quick").then((r) => { if (r.ok) { setCfg(r.data); setJobs(r.data.jobs); } setTab("long"); }); }} /> : null}
+
       {tab === "images" && cfg.long && cfg.images ? (
         <LongVideoPanel mode="images" images={cfg.images} config={cfg.long} credits={cfg.credits} defaultModel={cfg.defaults.video} preview={!!preview}
           models={cfg.videoModels.map((m) => ({ id: m.id, label: m.label, provider: m.provider, durations: m.durations }))} />
@@ -178,7 +183,7 @@ export function QuickStudio({ preview, startOn }: { preview?: QuickPreview; star
           models={cfg.videoModels.map((m) => ({ id: m.id, label: m.label, provider: m.provider, durations: m.durations }))} />
       ) : null}
 
-      {tab !== "long" && tab !== "images" && jobs.length ? (
+      {tab !== "long" && tab !== "images" && tab !== "characters" && tab !== "ugc" && jobs.length ? (
         <div style={{ display: "grid", gap: "0.8rem", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))" }}>
           {jobs.map((j) => (
             <div key={j.id} style={{ ...card, padding: "0.7rem", display: "grid", gap: 8, alignContent: "start" }}>

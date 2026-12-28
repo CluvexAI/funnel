@@ -7,7 +7,7 @@ import { dialCodeFor } from "@/lib/outreach/dial-codes";
 import { BASIS_LABEL, STATUS_DOT, hint, post, row, type Act, type Snap } from "./api";
 import { SerpSearch } from "./serp-search";
 import type { LeftOut } from "@/lib/outreach/extras";
-import { confirmDialog } from "@/components/ui/dialogs";
+import { confirmDialog, promptDialog } from "@/components/ui/dialogs";
 
 type Kind = "people" | "companies";
 interface Person { id: string; firstName: string; lastName: string; title: string; company: string; domain: string; email: string; emailStatus: keyof typeof STATUS_DOT; location?: string; industry?: string; linkedin: string; list: string; level: string; dept: string; basis: keyof typeof BASIS_LABEL }
@@ -96,18 +96,18 @@ const liHref = (url: string | undefined): string => {
   try { const u = new URL(String(url ?? "")); return u.protocol === "https:" && /(^|\.)linkedin\.com$/i.test(u.hostname) ? u.href : ""; } catch { return ""; }
 };
 
-function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, info, filters, refresh }: { res: LiResult; searching: boolean; searched: string; page: number; snap: Snap; act: Act; go: (pg: number) => void; back: () => void; setMsg: (m: string) => void; info: LiStatus | null; filters: Filters; refresh: () => void }) {
+function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, msg, info, filters, refresh }: { res: LiResult; searching: boolean; searched: string; page: number; snap: Snap; act: Act; go: (pg: number) => void; back: () => void; setMsg: (m: string) => void; msg: string; info: LiStatus | null; filters: Filters; refresh: () => void }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [target, setTarget] = useState("");
   const [newName, setNewName] = useState("");
   const [adding, setAdding] = useState(false);
   const ids = [...sel];
   const NEW = "__new";
-  const canAdd = ids.length > 0 && !adding && Boolean(target) && (target !== NEW || newName.trim().length > 0);
   const whyNot = !ids.length ? "Tick the people you want to add first." : !target ? "Choose a list, or create a new one, first." : target === NEW && !newName.trim() ? "Type a name for the new list." : "";
   /** Adds the ticked rows to the chosen list; a new list is created first when "Create new list" is chosen. */
   async function addToList() {
-    if (!canAdd) return;
+    if (adding) return;
+    if (whyNot) { setMsg(whyNot); return; }
     setAdding(true);
     let listId = target;
     if (target === NEW) {
@@ -125,6 +125,7 @@ function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, i
   const people = res.kind === "person";
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const [working, setWorking] = useState("");
+  const [finding, setFinding] = useState(false);
   async function reveal(r: LiRow, what: "email" | "phone") {
     const domain = "";
     setWorking(`${r.id}:${what}`);
@@ -132,6 +133,45 @@ function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, i
     setWorking("");
     setMsg(out.ok ? String(out.data.note || (what === "email" ? "Email revealed." : "Phone revealed.")) : out.error);
     if (out.ok) { go(page); refresh(); }
+  }
+  const nameOf = (r: LiRow) => `${r.firstName} ${r.lastName}`.trim() || "This person";
+  /** One person's email from their name and company website (name patterns, mail-server check, mailbox check where allowed). */
+  async function findFor(r: LiRow, domain: string): Promise<{ ok: boolean; note: string }> {
+    setWorking(`${r.id}:email`);
+    const out = await act({ action: "liReveal", id: r.id, what: "email", domain });
+    setWorking("");
+    return { ok: out.ok, note: out.ok ? String(out.data.note || "Email found.") : out.error };
+  }
+  /** The row's Find email button: asks for the company website when none is saved. */
+  async function findOne(r: LiRow) {
+    let domain = r.domain;
+    if (!domain) {
+      const typed = await promptDialog(`Company website for ${nameOf(r)}${r.company ? ` at ${r.company}` : ""} (for example acme.com):`, "");
+      if (!typed || !typed.trim()) return;
+      domain = typed.trim();
+    }
+    const o = await findFor(r, domain);
+    setMsg(`${nameOf(r)}: ${o.note}`);
+    if (o.ok) { go(page); refresh(); }
+  }
+  /** Find email for everyone ticked who has none. People whose company website isn't saved are skipped (use their own button). */
+  async function findTicked() {
+    const todo = res.rows.filter((x) => sel.has(x.id) && !x.email);
+    if (!ids.length) { setMsg("Tick the people you want to find emails for first."); return; }
+    if (!todo.length) { setMsg("Everyone ticked already has an email."); return; }
+    const ready = todo.filter((x) => x.domain).slice(0, 20);
+    const noSite = todo.filter((x) => !x.domain).length;
+    if (!ready.length) { setMsg(`None of the ${todo.length} ticked people has a company website saved. Use the Find email button on each row and type the website.`); return; }
+    setFinding(true);
+    let found = 0;
+    for (let i = 0; i < ready.length; i++) {
+      setMsg(`Finding emails… ${i + 1} of ${ready.length}`);
+      const o = await findFor(ready[i], ready[i].domain);
+      if (o.ok) found++;
+    }
+    setFinding(false);
+    setMsg(`Found ${found} of ${ready.length} emails.${noSite ? ` ${noSite} more have no company website saved: use Find email on their row.` : ""}${todo.filter((x) => x.domain).length > 20 ? " Only the first 20 were tried; run it again for the rest." : ""}`);
+    go(page); refresh();
   }
   return (
     <div>
@@ -147,10 +187,12 @@ function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, i
       <div style={{ ...row, marginBottom: 8 }}>
         <select className="input" aria-label="Add selected to list" value={target} onChange={(e) => setTarget(e.target.value)}><option value="">Add to list…</option>{snap.lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}<option value={NEW}>＋ Create new list…</option></select>
         {target === NEW ? <input className="input" aria-label="New list name" placeholder="New list name" value={newName} maxLength={80} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void addToList(); }} style={{ maxWidth: 220 }} /> : null}
-        <button className="btn btn-secondary" disabled={!canAdd} title={whyNot || undefined} onClick={() => void addToList()}>{adding ? "Adding…" : "Add"}</button>
-        {people ? <button className="btn btn-ghost" disabled={!ids.length} title="Records the opt-out, erases them from your database and lists, and blocks them from being captured again" onClick={async () => { if (!(await confirmDialog(`Opt out and erase ${ids.length}? They are removed everywhere and can't be captured again.`))) return; let n = 0; for (const r of res.rows.filter((x) => sel.has(x.id))) { const o = await act({ action: "suppress", kind: "linkedin", value: r.url, reason: "opted out" }); if (o.ok) n++; } setMsg(`Opted out and erased ${n}.`); setSel(new Set()); go(page); refresh(); }}>Opt out & erase</button> : null}
-        <button className="btn btn-ghost" style={{ color: "#EF4444" }} disabled={!ids.length} onClick={async () => { if (!(await confirmDialog(`Delete ${ids.length} from your LinkedIn database? This can't be undone.`))) return; const r = await act({ action: "liDelete", ids }); setMsg(r.ok ? `Deleted ${r.data.removed}.` : r.error); if (r.ok) { setSel(new Set()); go(page); } }}>Delete selected</button>
+        <button className="btn btn-secondary" disabled={adding} title={whyNot || undefined} onClick={() => void addToList()}>{adding ? "Adding…" : "Add"}</button>
+        {people ? <button className="btn btn-secondary" disabled={finding} title={`Finds each ticked person's email from their name and company website${info ? ` (${info.emailPrice} credits per confirmed email; guesses are free)` : ""}`} onClick={() => void findTicked()}>{finding ? "Finding…" : "Find emails"}</button> : null}
+        {people ? <button className="btn btn-ghost" title="Records the opt-out, erases them from your database and lists, and blocks them from being captured again" onClick={async () => { if (!ids.length) { setMsg("Tick the people you want to opt out first."); return; } if (!(await confirmDialog(`Opt out and erase ${ids.length}? They are removed everywhere and can't be captured again.`))) return; let n = 0; for (const r of res.rows.filter((x) => sel.has(x.id))) { const o = await act({ action: "suppress", kind: "linkedin", value: r.url, reason: "opted out" }); if (o.ok) n++; } setMsg(`Opted out and erased ${n}.`); setSel(new Set()); go(page); refresh(); }}>Opt out & erase</button> : null}
+        <button className="btn btn-ghost" style={{ color: "#EF4444" }} onClick={async () => { if (!ids.length) { setMsg("Tick the people you want to delete first."); return; } if (!(await confirmDialog(`Delete ${ids.length} from your LinkedIn database? This can't be undone.`))) return; const r = await act({ action: "liDelete", ids }); setMsg(r.ok ? `Deleted ${r.data.removed}.` : r.error); if (r.ok) { setSel(new Set()); go(page); } }}>Delete selected</button>
       </div>
+      {msg ? <p role="status" style={{ ...hint, color: "var(--text-primary)", margin: "0 0 8px" }}>{msg}</p> : null}
       <div className="card" style={{ padding: 0, overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
           <thead><tr style={{ textAlign: "left", borderBottom: "1px solid var(--border)" }}><th style={{ padding: 8 }}><input type="checkbox" aria-label="Select all" checked={res.rows.length > 0 && res.rows.every((r) => sel.has(r.id))} onChange={(e) => setSel(e.target.checked ? new Set(res.rows.map((r) => r.id)) : new Set())} /></th>{people ? <><th>Name</th><th>Job title</th><th>Company</th><th>Location</th><th>Email</th><th>Phone</th><th>LinkedIn</th><th>Saved</th></> : <><th>Company</th><th>Industry</th><th>Location</th><th>Size</th><th>Founded</th></>}</tr></thead>
@@ -176,7 +218,7 @@ function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, i
                 )}
                 {people ? (
                   <>
-                    <td>{r.email ? <span title={STATUS_DOT[r.emailStatus]?.[1]}><span aria-hidden style={{ display: "inline-block", width: 8, height: 8, borderRadius: 8, background: (STATUS_DOT[r.emailStatus] ?? STATUS_DOT.unknown)[0], marginRight: 5 }} />{r.email}<span style={hint}> {(STATUS_DOT[r.emailStatus] ?? STATUS_DOT.unknown)[1]}</span></span> : <span style={hint}>—</span>}</td>
+                    <td>{r.email ? <span title={STATUS_DOT[r.emailStatus]?.[1]}><span aria-hidden style={{ display: "inline-block", width: 8, height: 8, borderRadius: 8, background: (STATUS_DOT[r.emailStatus] ?? STATUS_DOT.unknown)[0], marginRight: 5 }} />{r.email}<span style={hint}> {(STATUS_DOT[r.emailStatus] ?? STATUS_DOT.unknown)[1]}</span></span> : <button className="btn btn-secondary" disabled={finding || working === `${r.id}:email`} onClick={() => void findOne(r)}>{working === `${r.id}:email` ? "Looking…" : "Find email"}</button>}</td>
                     <td>{r.phone ? r.phone : info?.phoneProvider ? <button className="btn btn-secondary" disabled={working === `${r.id}:phone`} onClick={() => reveal(r, "phone")}>{working === `${r.id}:phone` ? "Looking…" : `Reveal phone (${info.phonePrice})`}</button> : <span style={hint} title="Needs a phone data provider on the server">—</span>}</td>
                     <td style={{ whiteSpace: "nowrap" }}>{liHref(r.url) ? <a href={liHref(r.url)} target="_blank" rel="noopener noreferrer" title={liHref(r.url)}>View on LinkedIn ↗</a> : <span style={hint} title="No LinkedIn address was saved for this person">—</span>}</td>
                     <td style={{ whiteSpace: "nowrap", color: "var(--text-muted)" }}>{r.capturedAt ? new Date(r.capturedAt).toLocaleString() : "–"}</td>
@@ -189,6 +231,7 @@ function LiView({ res, searching, searched, page, snap, act, go, back, setMsg, i
         </table>
       </div>
       <div style={{ ...row, justifyContent: "flex-end", marginTop: 8 }}>
+        <span style={hint}>{res.total > 0 ? `Page ${page + 1} of ${Math.max(1, Math.ceil(res.total / 50))} · ${res.total} ${people ? "people" : "companies"}, 50 to a page` : ""}</span>
         <button className="btn btn-ghost" disabled={page === 0} onClick={() => go(page - 1)}>Previous</button>
         <button className="btn btn-ghost" disabled={(page + 1) * 50 >= res.total} onClick={() => go(page + 1)}>Next</button>
       </div>
@@ -404,9 +447,9 @@ export function Finder({ snap, act }: { snap: Snap; act: Act }) {
       <section>
         {gmsg ? <p role="status" style={{ ...hint, color: "var(--text-primary)" }}>{gmsg}{gmore && !busy && !gmsg.startsWith("Google search isn") ? <> <button className="btn btn-ghost" onClick={() => void searchForm(true)}>Find more on Google</button></> : null}{busy && gjob ? <> <button className="btn btn-ghost" onClick={() => void act({ action: "googleDeepStop", id: gjob })}>Stop</button></> : null}</p> : null}
         {gleft.length ? <details style={{ ...hint, margin: "0 0 8px" }}><summary>{gleft.length} left out: who, and what their Google text did not show</summary><ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{gleft.map((x) => <li key={x.url}>{liHref(x.url) ? <a href={liHref(x.url)} target="_blank" rel="noopener noreferrer">{x.name || x.url}</a> : x.name || "–"}: no {x.missing.join(", no ")} shown</li>)}</ul></details> : null}
-        {msg ? <p role="status" style={{ ...hint, color: "var(--text-primary)" }}>{msg}</p> : null}
+        {msg && !lires ? <p role="status" style={{ ...hint, color: "var(--text-primary)" }}>{msg}</p> : null}
         {lires ? (
-          <LiView res={lires} searching={searching} searched={gmsg} page={page} snap={snap} act={act} go={(pg) => run(kind, f, pg)} back={() => { setLires(null); setSearching(false); }} setMsg={setMsg} info={li} filters={f} refresh={() => void refreshLi()} />
+          <LiView res={lires} searching={searching} searched={gmsg} page={page} snap={snap} act={act} go={(pg) => run(kind, f, pg)} back={() => { setLires(null); setSearching(false); }} setMsg={setMsg} msg={msg} info={li} filters={f} refresh={() => void refreshLi()} />
         ) : !res ? (
           <div>
             <div style={{ textAlign: "center", margin: "28px 0 18px" }}>

@@ -38,6 +38,15 @@ describe("an owner's own introduction", () => {
     expect(types.introLine({ name: "John", introText: "x".repeat(2000) + " AI recorded" }, true).length).toBeLessThan(types.MAX_INTRO_CHARS + 200);
   });
 
+  it("adds the missing notices in the persona's own language, never in English", async () => {
+    const { types } = await load();
+    const out = types.introLine({ name: "Mira", language: "Hindi", introText: "सभी का स्वागत है।" }, true);
+    expect(out.startsWith("सभी का स्वागत है।")).toBe(true);
+    expect(out).toContain("AI");
+    expect(out).toContain("रिकॉर्ड");
+    expect(out).not.toMatch(/\bI'm\b|recorded and transcribed|assistant\./);
+  });
+
   it("falls back to the standard line when there is no text", async () => {
     const { types } = await load();
     expect(types.introLine({ name: "Mira", introText: "   " }, true)).toBe(types.introLine({ name: "Mira" }, true));

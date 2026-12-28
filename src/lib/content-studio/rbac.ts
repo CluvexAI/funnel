@@ -4,7 +4,6 @@
 // isolation). Mirrors components/pipeline/permissions.ts (CFG-14) with one enforcement
 // point per route.
 
-import type { NextRequest } from "next/server";
 import { jsonError } from "@/lib/client-portals/api-helpers";
 import type { AuditActorType } from "./types";
 
@@ -66,24 +65,22 @@ export function deniedReason(role: CsRole, permission: CsPermission): string | n
   return roleHas(role, permission) ? null : `Role "${role}" may not ${permission}.`;
 }
 
-/** Server-side role resolution. The console has no session layer yet (see
- * lib/client-portals/user.ts) — the role defaults to owner and can be downgraded via the
- * `x-cs-role` header so delegated-manager enforcement is testable today and plugs into a
- * real identity layer later. */
-export function currentRole(request?: NextRequest): CsRole {
-  const raw = (process.env.CS_ROLE || request?.headers.get("x-cs-role") || "owner").toLowerCase();
+/** Server-side role. Whoever passes the sign-in and tenant checks (lib/content-studio/guard.ts) is the owner; the CS_ROLE
+ * env var can only lower that. Never taken from the request: a browser must not choose its own role. */
+export function currentRole(): CsRole {
+  const raw = (process.env.CS_ROLE || "owner").toLowerCase();
   return raw === "manager" || raw === "viewer" ? raw : "owner";
 }
 
-export function currentActor(request?: NextRequest): { actor: string; actorType: AuditActorType } {
-  return { actor: `cs:${currentRole(request)}`, actorType: "user" };
+export function currentActor(): { actor: string; actorType: AuditActorType } {
+  return { actor: `cs:${currentRole()}`, actorType: "user" };
 }
 
 export type RoleGuard = { ok: true; role: CsRole } | { ok: false; response: Response };
 
-/** Route enforcement point: role check before any tenant-scoped work. */
-export function requireRole(request: NextRequest, permission: CsPermission): RoleGuard {
-  const role = currentRole(request);
+/** The permission half of the route check. Routes call guardCs, which also checks sign-in and the client. */
+export function requireRole(permission: CsPermission): RoleGuard {
+  const role = currentRole();
   const denied = deniedReason(role, permission);
   if (denied) return { ok: false, response: jsonError(denied, "forbidden", 403) };
   return { ok: true, role };

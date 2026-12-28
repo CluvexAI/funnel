@@ -7,6 +7,7 @@ import { toast } from "@/components/pipeline/ui";
 import { auditBusiness, saveForAudit } from "@/components/lead-finder/run-audit";
 import { BusinessDetails, ResultFilters, useResultFilters } from "@/components/lead-finder/business-details";
 import { LeadSearchForm, useLeadSearch } from "@/components/lead-finder/search-panel";
+import { BulkSearches } from "@/components/lead-finder/bulk-searches";
 import { captureLead, ensureSalesPipeline, patchLeadFacts } from "@/components/pipeline/store";
 import type { FoundBusiness } from "@/lib/lead-finder/search";
 
@@ -93,7 +94,8 @@ export default function LeadFinderPage() {
         </div>
       </div>
 
-      <LeadSearchForm search={search} />
+      <LeadSearchForm search={search} bulk />
+      <BulkSearches />
 
       {notConfigured ? (
         <div className="card" role="status">

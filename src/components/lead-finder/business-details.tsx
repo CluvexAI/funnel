@@ -61,8 +61,9 @@ export function BusinessDetails({ b }: { b: FoundBusiness }) {
       <div>
         {b.website ? <a href={b.website} target="_blank" rel="noopener noreferrer" style={link}>{b.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}</a> : <span style={{ color: "var(--red-400)" }}>no website</span>}
         {b.mapsUrl ? <> · <a href={b.mapsUrl} target="_blank" rel="noopener noreferrer" style={link}>Google Business Profile</a></> : null}
+        {b.listingUrl ? <> · <a href={b.listingUrl} target="_blank" rel="noopener noreferrer" style={link}>Listed on {b.source?.label ?? "a directory"}</a></> : null}
       </div>
-      <div style={dim}>{place || b.address}{b.pinCode && !place.includes(b.pinCode) ? ` ${b.pinCode}` : ""}</div>
+      <div style={dim}>{place || b.address}{b.pinCode && !place.includes(b.pinCode) ? ` ${b.pinCode}` : ""}{b.distanceKm !== undefined ? ` · ${b.distanceKm} km from the pin` : ""}</div>
       {socials.length ? <div>{socials.map(([k, u], i) => <span key={k}>{i ? " · " : ""}<a href={u} target="_blank" rel="noopener noreferrer" style={link}>{SOCIAL_LABEL[k]}</a></span>)}</div> : null}
     </div>
   );

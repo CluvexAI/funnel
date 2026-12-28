@@ -8,6 +8,10 @@ import { Field, Panel, ta, type ProfileApi } from "./shared";
 type P = { p: NonNullable<ProfileApi["profile"]>; a: ProfileApi };
 interface Draft { name: string; description: string; instructions: string; files: { path: string; content: string }[]; isNew: boolean }
 const blank = (): Draft => ({ name: "", description: "", instructions: "", files: [], isNew: true });
+const PACKS = [
+  { id: "last30days", label: "Last 30 days research", text: "How to research what people said about a topic in the last 30 days and report only dated, linked evidence. Adapted from last30days by Matt Van Horn. Meant for the Social Media agent." },
+  { id: "paid-ads", label: "Paid Ads audit and review", text: "Source-grounded paid advertising audits across the main ad platforms (Claude Ads by Daniel Agrici). Meant for the AI Ads agents." },
+] as const;
 const note = { fontSize: "0.76rem", color: "var(--text-muted)", lineHeight: 1.55, margin: "0 0 0.7rem" } as const;
 
 /** Skills: which library skills this agent may use, and the library every agent shares. */
@@ -33,6 +37,15 @@ export function SkillLibraryTab({ p, a }: P) {
         )}
         <button className="btn-primary" disabled={p.agent.cls === "C"} onClick={() => void a.act({ action: "set-agent-skills", skills: picked }, "Skills saved.")}>Save skills for this agent</button>
         {p.agent.cls === "C" ? <p style={{ ...note, marginTop: "0.6rem" }}>This agent runs on rules, not a model, so it cannot load skills.</p> : null}
+      </Panel>
+
+      <Panel title="Ready-made skill packs" subtitle="Skills written by others (MIT licence, credited inside each skill), added to the shared library with one press. They are text the agent reads: nothing in them is ever run, and nothing is installed on a computer.">
+        {PACKS.map((k) => (
+          <div key={k.id} style={{ display: "flex", justifyContent: "space-between", gap: "1rem", padding: "0.5rem 0", borderTop: "1px solid var(--border)", fontSize: "0.8rem" }}>
+            <span><strong>{k.label}</strong><span style={{ display: "block", fontSize: "0.74rem", color: "var(--text-muted)" }}>{k.text}</span></span>
+            <button className="btn-secondary" style={{ flexShrink: 0 }} disabled={p.agent.cls === "C"} onClick={async () => { if (await confirmDialog(`Add the ${k.label} skills to the library and turn them on for this agent? Skills it already has are kept.`)) void a.act({ action: "import-skill-pack", pack: k.id, enable: true }, "Skill pack added to the library and turned on for this agent."); }}>Add and use for this agent</button>
+          </div>
+        ))}
       </Panel>
 
       <Panel title="Skill library" subtitle="Shared by every agent. A skill you change here changes for all agents that have it enabled." action={<button className="btn-secondary" onClick={() => setDraft(blank())}>New skill</button>}>

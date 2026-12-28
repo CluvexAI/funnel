@@ -21,6 +21,7 @@ import { useClientMe } from "@/components/white-label/use-client-me";
 import { AccountGuard } from "@/components/white-label/account-guard";
 import { NotificationBell } from "@/components/notifications/bell";
 import { TotalIncomeChip } from "@/components/dashboard/reseller-dashboard";
+import { AssistantLauncher } from "@/components/assistant/launcher";
 
 // ─── Icons (inline SVGs for zero-dep) ───────────────────────────────────────
 
@@ -557,6 +558,7 @@ export default function ConsoleShell({
       <AttentionPopups />
       <ConfirmHost />
 
+      <AssistantLauncher />
       <Sidebar />
       <Topbar />
 

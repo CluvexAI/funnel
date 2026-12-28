@@ -153,6 +153,7 @@ function ineligible(db: Db, c: Campaign, p: Prospect, needsEmail: boolean): stri
   if (sup) return sup;
   if (needsEmail) {
     if (!p.email) return "No email address.";
+    if (c.rules.verifiedOnly && p.emailStatus !== "valid") return `Email is ${p.emailStatus === "unknown" ? "not verified yet" : p.emailStatus}: only verified emails are sent to.`;
     if (c.rules.skipStatuses.includes(p.emailStatus)) return `Email is ${p.emailStatus}.`;
     if (c.rules.skipDuplicates && db.enrollments.some((e) => e.campaignId !== c.id && ["active", "waiting-task"].includes(e.status) && db.prospects.find((x) => x.id === e.prospectId)?.email === p.email)) return "Already in another running campaign.";
   } else if (!p.linkedin) return "No LinkedIn profile link.";
@@ -232,6 +233,8 @@ export async function runCampaign(db: Db, c: Campaign, deps: Deps): Promise<RunR
         e.status = "waiting-task"; rep.tasks++; break;
       }
       // email
+      // Checked again at the moment of sending: the address may have been re-verified, or edited, since the person was enrolled.
+      if (c.rules.verifiedOnly && p.emailStatus !== "valid") { e.status = "skipped"; e.note = `Email is ${p.emailStatus}: only verified emails are sent to.`; break; }
       if (!campaignInWindow(db, c, now)) { e.nextRunAt = campaignNextWindow(db, c, now); rep.deferred++; break; }
       const isFirst = !e.events.includes("sent");
       if (campaignLeft <= 0 || (isFirst && newLeft <= 0)) { e.nextRunAt = campaignNextWindow(db, c, now + 12 * 3600000); rep.deferred++; break; }

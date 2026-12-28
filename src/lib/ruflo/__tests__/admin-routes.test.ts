@@ -21,13 +21,15 @@ describe("Ruflo admin routes are admin-only", () => {
       const policy = await import("@/app/api/control/ruflo/policy/route");
       const projects = await import("@/app/api/control/ruflo/projects/route");
       const subagents = await import("@/app/api/control/ruflo/subagents/route");
+      const claude = await import("@/app/api/control/ruflo/claude/route");
       const responses = await Promise.all([
         main.GET(get()), main.POST(post({ tool: "agent_terminate", args: { agentId: "a1" } })),
         policy.GET(get()), policy.POST(post({ enabled: false })),
         projects.GET(get()), projects.POST(post({ action: "delete", ws: "agency", projectId: "p_aaaaaaaaaaaa" })),
         subagents.GET(get()), subagents.POST(post({ action: "publish", name: "reviewer" })),
+        claude.GET(get()), claude.POST(post({ action: "connect", email: "boss@example.com" })),
       ]);
-      expect(responses.map((r) => r.status)).toEqual(Array(8).fill(status));
+      expect(responses.map((r) => r.status)).toEqual(Array(10).fill(status));
       expect(callRuflo).not.toHaveBeenCalled();
       expect(guard).toHaveBeenCalledWith(expect.anything(), ["admin"]);
     });

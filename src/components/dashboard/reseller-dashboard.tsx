@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AssistantWorkspace } from "@/components/assistant/assistant-workspace";
 import { useMe } from "@/components/auth/use-me";
 import { formatCredits, useCredits } from "@/components/credits/use-credits";
 import { fmtMoney } from "@/components/pipeline/ui";
@@ -206,6 +207,7 @@ export default function ResellerDashboard() {
       <div className="rd-eyebrow">DASHBOARD</div>
       <h1 className="rd-h1">Welcome back, {firstName(state.status === "ready" ? state.data.me.name : me?.name ?? "")} <span aria-hidden="true">👋</span></h1>
       <p className="rd-sub" style={{ marginBottom: "1.5rem" }}>Your digital income journey starts here.</p>
+      {me?.kind === "reseller" ? <div style={{ marginBottom: "1.5rem" }}><AssistantWorkspace compact /></div> : null}
       {state.status === "loading" ? <div className="rd-sub">Loading your dashboard…</div> : null}
       {state.status === "error" ? <div className="rd-card" role="alert">{state.message}</div> : null}
       {state.status === "ready" ? (

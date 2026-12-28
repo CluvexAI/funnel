@@ -53,3 +53,37 @@ export function creditsFor(ws: WorkspaceId, tool: string): { credits: number | n
 export const startingCreditsOf = (ws: string): number => resolveAccess(ws, stateOf(ws)).startingCredits;
 
 export { balanceOf };
+
+// ── Long jobs: hold the credits when the job starts, keep only what was delivered ────────────────────────────────────────────────────────────────────
+// A search for thousands of leads runs for hours and may find fewer than asked. The full amount is charged under one key at the start (so the workspace cannot
+// overspend while it runs); when the job ends, that charge is refunded and the leads actually delivered are charged. Both steps are idempotent: a crash between
+// them is repaired by running `settleHold` again.
+
+export type Hold = { ok: true; key: string | null; units: number } | { ok: false; status: 402 | 429; code: "quota" | "credits"; error: string };
+
+export function holdCredits(ws: WorkspaceId, tool: string, units: number, now = Date.now()): Hold {
+  const n = Math.max(1, Math.floor(units));
+  if (!ws) return { ok: true, key: null, units: n }; // the agency is not metered
+  const check = checkQuota(ws, tool, now);
+  if (!check.ok) return { ok: false, status: 429, code: "quota", error: quotaMessage(check) };
+  const key = `${tool}-hold:${randomUUID()}`;
+  const starting = resolveAccess(ws, stateOf(ws)).startingCredits;
+  const paid = charge(ws, tool, key, { startingCredits: starting, now, credits: priceOf(tool) * n, reason: `Held for a large search (${n} leads)` });
+  if (!paid.ok) return { ok: false, status: 402, code: "credits", error: `Not enough Build Credits (${paid.balance} left, ${paid.needed} needed to hold for this search). Ask your admin to top up, or choose fewer leads.` };
+  return { ok: true, key, units: n };
+}
+
+/** The job could not start: give the whole hold back. */
+export const releaseHold = (ws: WorkspaceId, key: string | null, now = Date.now()): void => { if (ws && key) refund(ws, key, now); };
+
+/** The job is over: refund the hold and charge for the `keptUnits` leads that were delivered. Safe to call again. */
+export function settleHold(ws: WorkspaceId, tool: string, key: string | null, keptUnits: number, now = Date.now()): { kept: number } {
+  if (!ws || !key) return { kept: 0 };
+  const kept = Math.max(0, Math.floor(keptUnits));
+  refund(ws, key, now);
+  if (kept > 0) charge(ws, tool, `${key}:delivered`, { credits: priceOf(tool) * kept, now, reason: `Large search: ${kept} lead${kept === 1 ? "" : "s"} delivered` });
+  return { kept };
+}
+
+/** Count one use of `tool` against the workspace's quota (after a held job has started). */
+export const countUse = (ws: WorkspaceId, tool: string, now = Date.now()): void => { if (ws) takeQuota(ws, tool, now); };

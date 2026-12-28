@@ -88,3 +88,11 @@ google-maps-scraper-kit/.env
 
 # Throwaway local experiments
 /scratch/
+
+# Directory reader (Python)
+directory-scraper/.venv/
+__pycache__/
+*.pyc
+
+# Other dev servers write their build output here (NEXT_DIST_DIR); Tailwind must not scan it
+/.next-3001/

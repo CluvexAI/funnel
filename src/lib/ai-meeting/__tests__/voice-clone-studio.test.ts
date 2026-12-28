@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cloneVoice, deleteVoice, speakLine, studioBase, studioConfigured, transcribeClip } from "../voice-clone";
+import { cloneVoice, deleteVoice, speakLine, studioBase, studioConfigured, studioVoices, transcribeClip } from "../voice-clone";
 
 const ENV = { VOICESTUDIO_URL: "http://127.0.0.1:3900", VOICESTUDIO_API_KEY: "studio-secret-1" };
 const wav = Buffer.from("RIFFxxxxWAVE");
@@ -103,5 +103,22 @@ describe("speech to text fallback", () => {
     const { f } = fake(() => json({}));
     const r = await transcribeClip(Buffer.from("x"), "audio/webm", "", f, {});
     expect(!r.ok && r.status).toBe(503);
+  });
+});
+
+describe("Voice Studio voice list", () => {
+  it("lists its default voice and saved profiles with the vs- prefix, sending the key", async () => {
+    const { f, calls } = fake(() => json({ voices: [{ voice_id: "default", name: "Default", category: "premade" }, { voice_id: "demo0001", name: "Demo Voice", category: "cloned" }, { name: "no id" }] }));
+    const r = await studioVoices(ENV, f);
+    expect(r).toEqual({ ok: true, voices: [{ id: "vs-default", name: "Default", cloned: false }, { id: "vs-demo0001", name: "Demo Voice", cloned: true }] });
+    expect(calls[0].url).toBe("http://127.0.0.1:3900/elevenlabs/v1/voices");
+    expect(calls[0].headers["xi-api-key"]).toBe("studio-secret-1");
+  });
+  it("says it is still starting (503), not running, or not set up, in plain words", async () => {
+    expect(await studioVoices(ENV, fake(() => json({ detail: "[starting]" }, 503)).f)).toMatchObject({ ok: false, error: expect.stringContaining("still starting") });
+    expect(await studioVoices(ENV, (async () => { throw new TypeError("fetch failed"); }) as unknown as typeof fetch)).toMatchObject({ ok: false, error: expect.stringContaining("not running") });
+    expect(await studioVoices({}, fake(() => json({})).f)).toMatchObject({ ok: false, error: expect.stringContaining("VOICESTUDIO_URL") });
+    const out = JSON.stringify(await studioVoices(ENV, fake(() => json({}, 401)).f));
+    expect(out).not.toContain("studio-secret-1");
   });
 });

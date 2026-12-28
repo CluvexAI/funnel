@@ -3,6 +3,7 @@
 // (see narrative.ts).
 
 import { socialProfilesFrom } from "./social";
+import { presenceOf } from "./presence";
 
 export type Severity = "critical" | "warning" | "info" | "good";
 export type AuditCategory = "Website basics" | "SEO" | "Mobile & speed" | "Conversion" | "Local presence";
@@ -56,6 +57,8 @@ export interface PageFacts {
   hasForm: boolean;
   hasWhatsApp: boolean;
   socialLinks: string[];
+  /** Social networks and ad tags found on the homepage. */
+  presence?: import("./presence").Presence;
   /** The business's own profile pages linked from its website (share buttons and posts excluded). */
   socialUrls: string[];
   hasAnalytics: boolean;
@@ -116,6 +119,7 @@ export function extractFacts(html: string, meta: { status: number; finalUrl: str
     hasForm: /<form\b/i.test(html),
     hasWhatsApp: hrefs.some((h) => /wa\.me|api\.whatsapp\.com|whatsapp:\/\//i.test(h)),
     socialLinks: [...social],
+    presence: presenceOf(html, meta.finalUrl),
     socialUrls: socialProfilesFrom(hrefs.map((h) => { try { return new URL(h, meta.finalUrl).toString(); } catch { return ""; } })).map((p) => p.url),
     hasAnalytics: /googletagmanager\.com|google-analytics\.com|gtag\(|fbq\(|connect\.facebook\.net|plausible\.io|clarity\.ms/i.test(html),
     hasFavicon: tags("link").some((t) => /icon/i.test(attr(t, "rel"))),

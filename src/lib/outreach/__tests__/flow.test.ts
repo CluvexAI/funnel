@@ -14,6 +14,7 @@ const CM = await import("../../../components/outreach/canvas-model");
 const M = await import("../model");
 const E = await import("../engine");
 const V = await import("../service");
+const ST = await import("../store");
 const { runInWorkspace } = await import("@/lib/workspace-context");
 
 const TUE_10AM_IST = Date.UTC(2026, 10, 17, 4, 30);
@@ -139,8 +140,11 @@ describe("the Start card's counts", () => {
       V.updateProspects([V.snapshot(list).prospects.find((p) => p.email === "bad@co.test")!.id], { basis: "unknown" }); // no reason for contact on record
       const l = V.snapshot().lists.find((x) => x.id === list)!;
       expect(l.count).toBe(3);
-      expect(l.readyEmail).toBe(1); // only Ok: Bad has no reason for contact, NoEmail has no address
-      expect(l.readyLinkedin).toBe(2); // Ok and NoEmail have a profile link; Bad has none
+      expect(l.readyEmail).toBe(0); // nobody is verified yet, and only verified emails are sent to
+      ST.mutate((db) => { db.prospects.find((p) => p.listId === list && p.email === "ok@co.test")!.emailStatus = "valid"; }); // Verify emails marked Ok as valid
+      const verified = V.snapshot().lists.find((x) => x.id === list)!;
+      expect(verified.readyEmail).toBe(1); // only Ok: Bad has no reason for contact, NoEmail has no address
+      expect(verified.readyLinkedin).toBe(2); // Ok and NoEmail have a profile link; Bad has none
     });
   });
 });

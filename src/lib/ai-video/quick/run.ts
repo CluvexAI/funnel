@@ -10,6 +10,9 @@ import { newStoredName } from "@/lib/uploads/rules";
 import { saveUploadBytes } from "@/lib/uploads/storage";
 import type { WorkspaceId } from "@/lib/workspace";
 import { getImage } from "./images";
+import { isCharacterStart, onCharacterJobEnd, startCharacterJob, type CharacterStart } from "../characters/run";
+import { continueVoiced } from "../characters/voice";
+import { KIE_AVATAR_MODEL } from "@/lib/ai-images/kie-models";
 import { addJob, countRunning, getJob, newJobId, updateJob, type JobKind, type QuickJob } from "./jobs";
 
 export const MAX_PROMPT = 2000;
@@ -21,8 +24,8 @@ const IMAGE_ASPECTS: KieImageAspect[] = ["1:1", "16:9", "9:16", "3:2", "2:3"];
 const VIDEO_ASPECTS: KieVideoAspect[] = ["16:9", "9:16", "1:1"];
 const ACTION: Record<JobKind, string> = { image: "ai-video-image", video: "ai-video-clip" };
 
-export type StartInput = { kind?: unknown; prompt?: unknown; model?: unknown; aspect?: unknown; seconds?: unknown; imageRef?: unknown };
-export type StartResult = { ok: true; job: QuickJob } | { ok: false; status: 400 | 402 | 429 | 502 | 503; code: "invalid" | "credits" | "busy" | "kie" | "config"; error: string };
+export type StartInput = { kind?: unknown; prompt?: unknown; model?: unknown; aspect?: unknown; seconds?: unknown; imageRef?: unknown } & CharacterStart;
+export type StartResult = { ok: true; job: QuickJob } | { ok: false; status: 400 | 402 | 409 | 429 | 502 | 503; code: "invalid" | "credits" | "busy" | "kie" | "config"; error: string };
 
 /** Everything the browser may choose, checked here again: only listed models, listed shapes, and lengths the model allows. */
 export function cleanInput(i: StartInput): { ok: true; kind: JobKind; prompt: string; model: string; aspect: string; seconds?: number; imageUrl?: string } | { ok: false; error: string } {
@@ -55,6 +58,10 @@ export function priceFor(kind: JobKind): number { return priceOf(ACTION[kind]); 
 
 export async function startJob(ws: WorkspaceId, input: StartInput, fetcher: typeof fetch = fetch, env: Record<string, string | undefined> = process.env, opts: { hidden?: boolean } = {}): Promise<StartResult> {
   if (!kieConfigured(env)) return { ok: false, status: 503, code: "config", error: "AI image and video making is not set up yet. Ask your admin." };
+  if (isCharacterStart(input)) {
+    if (countRunning() >= MAX_RUNNING) return { ok: false, status: 429, code: "busy", error: `You already have ${MAX_RUNNING} items being made. Wait for one to finish.` };
+    return startCharacterJob(ws, input, fetcher, env, opts);
+  }
   const c = cleanInput(input);
   if (!c.ok) return { ok: false, status: 400, code: "invalid", error: c.error };
   if (countRunning() >= MAX_RUNNING) return { ok: false, status: 429, code: "busy", error: `You already have ${MAX_RUNNING} items being made. Wait for one to finish.` };
@@ -83,6 +90,7 @@ const busy = new Set<string>(); // jobs being advanced right now: two tabs askin
 
 function giveUp(job: QuickJob, error: string, ws: WorkspaceId): QuickJob {
   if (ws && job.creditKey) refund(ws, job.creditKey);
+  onCharacterJobEnd(job, { ok: false, error });
   return updateJob(job.id, { status: "failed", error }) ?? { ...job, status: "failed", error };
 }
 
@@ -100,12 +108,19 @@ export async function advanceJob(ws: WorkspaceId, id: string, fetcher: typeof fe
       return now - job.createdAt > GIVE_UP_MS[job.kind] ? giveUp(job, `${r.error} Your credits were returned.`, ws) : job;
     }
     if (r.state === "failed") return giveUp(job, `${r.error} Your credits were returned.`, ws);
+    if (job.phase === "speech") {
+      // A voiced clip: the line is spoken; now the picture is lip-synced to it. Still one job, one charge.
+      const next = await continueVoiced(ws, job, r.url, key, fetcher);
+      if (!next.ok) return giveUp(job, `${next.error} Your credits were returned.`, ws);
+      return updateJob(id, { taskId: next.taskId, phase: "video", model: KIE_AVATAR_MODEL }) ?? job;
+    }
     const media = await kieDownload(r.url, job.kind, fetcher);
     if (!media) return now - job.createdAt > GIVE_UP_MS[job.kind] ? giveUp(job, `${lastKieError()} Your credits were returned.`, ws) : job; // try the download again next time
     const ext = media.mime.includes("png") ? "png" : media.mime.includes("webp") ? "webp" : media.mime.includes("jpeg") || media.mime.includes("jpg") ? "jpg" : job.kind === "image" ? "png" : media.mime.includes("webm") ? "webm" : "mp4";
     const name = newStoredName(ext);
     await saveUploadBytes(name, media.bytes, media.mime);
     recordUploadOwner(name, ws);
+    onCharacterJobEnd(job, { ok: true, url: `/api/uploads/${name}` });
     return updateJob(id, { status: "done", url: `/api/uploads/${name}`, mime: media.mime }) ?? job;
   } catch {
     return job;

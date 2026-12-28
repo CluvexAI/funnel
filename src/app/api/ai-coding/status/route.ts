@@ -28,6 +28,7 @@ export const GET = ownerRoute(async () => {
     ready: enabled && configured && runner.up,
     runner: runner.up ? "up" : start?.state === "starting" ? "starting" : enabled && configured ? "down" : undefined,
     queued: runner.up ? runner.queued ?? 0 : 0,
+    models: getPolicy().models, // the models a run may use (the first is the default)
     pricePerRun: money.price,
     creditsPerDollar: creditsPerUsd(),
     balance: money.credits, // null for the agency: not metered
@@ -35,5 +36,8 @@ export const GET = ownerRoute(async () => {
     // Optional extras, each off until the admin switches it on AND the server is set up for it
     livePreview: enabled && getPolicy().livePreview && previewOrigin() !== null,
     github: enabled && getPolicy().github && githubConfig() !== null,
+    userMcp: enabled && getPolicy().userMcp,
+    // Commands in a sandbox: the admin switched them on AND the runner has Docker ready
+    commands: enabled && getPolicy().commands && runner.up && runner.sandbox === "ready",
   });
 }, ["admin", "reseller"]);

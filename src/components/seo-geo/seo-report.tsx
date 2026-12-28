@@ -76,7 +76,7 @@ export function SeoReport({ id }: { id: string }) {
   }, [id]);
 
   const flash = (m: string) => { setNote(m); window.setTimeout(() => setNote(""), 3500); };
-  const back = <Link href="/seo-geo" style={{ display: "inline-flex", fontSize: "0.82rem", color: "var(--text-secondary)", textDecoration: "none", marginBottom: 8 }}>← Back to scans</Link>;
+  const back = <Link href="/seo-geo/audit" style={{ display: "inline-flex", fontSize: "0.82rem", color: "var(--text-secondary)", textDecoration: "none", marginBottom: 8 }}>← Back to scans</Link>;
 
   if (scan === undefined) return <div className="page-header">{back}<p style={{ color: "var(--text-muted)" }}>Loading…</p></div>;
   if (scan === null) return <div className="page-header">{back}<div className="card"><p style={{ margin: 0 }}>This scan could not be found.</p></div></div>;

@@ -1,5 +1,6 @@
 // AI Meeting store: personas and meetings per reseller workspace (override the file with AI_MEETING_STORE_PATH).
 
+import { cameraFrame } from "./camera";
 import { ambientDoc, currentWorkspace, runInWorkspace } from "@/lib/workspace-context";
 import {
   ANSWER_WAIT_MS, CONSENT_MONTHS, DEFAULT_TONE, MAX_KNOWLEDGE_CHARS, MAX_INTRO_CHARS, MAX_CONTENT_CHARS, MAX_PERSONAS, consentExpiry, consentLapsed, PERSONA_KINDS, botName, clip, introLine, languageKey, isPublicFigure, needsHuman, newId, platformOf, validMeetingUrl,
@@ -8,7 +9,7 @@ import {
 import { cleanDeck, clampSlide, newDeckId, slideRequest, stageSlide, type DeckInput } from "./decks";
 import { fastTranscript } from "./recall";
 import { faceAlive, faceClose, faceSay } from "./face";
-import { cleanMouth } from "./face-math";
+import { cleanEyes, cleanMouth } from "./face-math";
 import { addressProblem, ADDRESS_FIX, botConfigured as recallConfigured, botStatus, fetchTranscript, joinMeeting, leaveMeeting, postChat, speakAudio, startScreenshare, stopScreenshare, supportsScreenshare, supportsSpeech, webhookBase, type Fetch, type RecallEnv } from "./meeting-bot";
 import { MEETING_MODES } from "./types";
 import { callMeetingModel, meetingKey, meetingModelConfigured } from "@/lib/ai-meeting/model";
@@ -156,7 +157,9 @@ export function setPersonaMedia(id: string, kind: MediaKind, meta: { mime: strin
   const media = { ...(p.media ?? {}) };
   if (meta) media[kind] = { ...meta, at: Date.now() }; else delete media[kind];
   p.media = media;
-  if (kind === "photo") delete p.mouth; // a new or removed photo has its mouth somewhere else
+  if (kind === "video") delete p.vmouth; // a new or removed video has its mouth somewhere else
+  if (kind === "pose-rest") delete p.pmouth; // new posture pictures: the mouth is somewhere else
+  if (kind === "photo") { delete p.mouth; delete p.eyes; } // a new or removed photo has its mouth and eyes somewhere else
   if (kind === "voice" && p.voiceId) { void deleteVoice(p.voiceId); delete p.voiceId; } // a new or removed sample makes the old clone stale
   p.updatedAt = Date.now();
   write(db);
@@ -164,11 +167,24 @@ export function setPersonaMedia(id: string, kind: MediaKind, meta: { mime: strin
 }
 
 /** Where the mouth is on the persona's face photo, for the animated face. Kept inside the picture; null puts it back to the default. */
-export function setPersonaMouth(id: string, mouth: unknown): Result<Persona> {
+export function setPersonaMouth(id: string, mouth: unknown, target: "photo" | "video" | "pose" = "photo"): Result<Persona> {
   const db = read();
   const p = db.personas.find((x) => x.id === id);
   if (!p) return fail("Persona not found.", 404);
-  if (mouth === null) delete p.mouth; else p.mouth = cleanMouth(mouth);
+  const field = target === "video" ? "vmouth" : target === "pose" ? "pmouth" : "mouth";
+  if (mouth === null) delete p[field]; else p[field] = cleanMouth(mouth);
+  p.updatedAt = Date.now();
+  write(db);
+  return { ok: true, value: p };
+}
+
+/** Where the eyes are on the persona's face photo, for blinking. null puts it back to the estimate. */
+export function setPersonaEyes(id: string, eyes: unknown): Result<Persona> {
+  const db = read();
+  const p = db.personas.find((x) => x.id === id);
+  if (!p) return fail("Persona not found.", 404);
+  if (eyes === null) delete p.eyes;
+  else { const e = cleanEyes(eyes); if (!e) return fail("Click the left eye, then the right eye.", 400); p.eyes = e; }
   p.updatedAt = Date.now();
   write(db);
   return { ok: true, value: p };
@@ -332,7 +348,7 @@ async function startMeetingNow(id: string, env: RecallEnv, f: Fetch): Promise<Re
   const deaf = await hearingProblem(env, f);
   try {
     const face = faceCamera(m, p, env);
-    const botId = await joinMeeting({ url: m.url, name: botName(p), intro: introLine(p, true), bigBot: Boolean(m.deckId || m.demoId), webhookUrl: hookUrl(id, env), cameraJpeg: cameraOf(p), ...(face.url ? { faceUrl: face.url } : {}), language: p.language }, env, f);
+    const botId = await joinMeeting({ url: m.url, name: botName(p), intro: await introIn(p, true), bigBot: Boolean(m.deckId || m.demoId), webhookUrl: hookUrl(id, env), cameraJpeg: await cameraOf(p), ...(face.url ? { faceUrl: face.url } : {}), language: p.language }, env, f);
     const out = patch(id, (x) => { x.botId = botId; x.faceOn = Boolean(face.url); x.faceNote = face.note; x.slowTranscript = !fastTranscript(p.language, env); x.deafNote = deaf; x.state = "joining"; x.startedAt = runId; x.billedMinutes = 1; x.error = undefined; x.endedAt = undefined; x.minutes = 0; x.openedAt = undefined; x.extraMin = 0; x.wrapWarned = false; });
     return { ok: true, value: out! };
   } catch (e) {
@@ -356,13 +372,13 @@ async function openConversation(m: Meeting, env: RecallEnv, f: Fetch): Promise<v
   patch(m.id, (x) => { x.openedAt = Date.now(); });
   let opener = "";
   if (m.mode !== "notetaker" && m.autoReply !== false && meetingModelConfigured()) {
-    const r = await reply(p, m, [{ speaker: "Meeting", text: "The meeting has just started. Greet everyone briefly and say why you are here, in one or two short sentences." }], false, callMeetingModel);
+    const r = await reply(p, m, [{ speaker: "Meeting", text: "The meeting has just started. You have already introduced yourself (name, that you are an AI, and that the meeting is recorded), so do NOT introduce yourself again and do not say hello again. In one or two short sentences, only say why you are here and what you will cover." }], false, callMeetingModel);
     if (r && !r.deferred) opener = r.text;
   }
   if (opener) {
     try { await postChat(m.botId, opener, env, f); patch(m.id, (x) => { x.transcript.push({ t: Date.now(), speaker: botName(p), text: opener, ai: true }); }); } catch { /* the spoken line still goes out */ }
   }
-  await speakInMeeting(p, m.botId, [introLine(p, true), opener].filter(Boolean).join(" "), env, f);
+  await speakInMeeting(p, m.botId, [await introIn(p, true), opener].filter(Boolean).join(" "), env, f);
   await autoPresent(m.id, env, f);
   armNudge(m.id);
 }
@@ -601,15 +617,36 @@ const MAX_LINES = 3000;
 export function faceCamera(m: Pick<Meeting, "id" | "face" | "platform">, p: Persona, env: RecallEnv): { url?: string; note?: string } {
   if (!m.face || m.platform === "cluvex") return {};
   if (!supportsScreenshare(env)) return { note: "The animated face needs Recall as the meeting service. Set MEETING_BOT_PROVIDER=recall." };
-  if (!p.media?.photo) return { note: "The animated face needs a face photo. Add one in the persona's Face step." };
+  if (!p.media?.photo && !p.media?.video) return { note: "The animated face needs a face photo or a face video. Add one in the persona's Face step." };
   const base = stageUrl(m.id, env);
   if (!base) return { note: "The animated face needs APP_BASE_URL (or MEETING_WEBHOOK_BASE_URL) set to this app's public https address." };
   return { url: `${base}/face` };
 }
 
-function cameraOf(p: Persona): Buffer | undefined {
+/**
+ * The introduction in the persona's chosen language. The standard line is already written in every language we offer; an owner's own greeting
+ * typed in English for a regional-language persona is translated once (and remembered), so the AI never opens in a language the persona is not set to.
+ * With no model key, or if the translation fails, the owner's own words are used as written.
+ */
+const introCache = new Map<string, string>();
+const mostlyLatin = (t: string): boolean => { const letters = t.match(/\p{L}/gu) ?? []; return letters.length > 0 && letters.filter((c) => /[A-Za-z]/.test(c)).length / letters.length > 0.6; };
+async function introIn(p: Persona, recording: boolean): Promise<string> {
+  const custom = p.introText?.trim();
+  const lang = languageKey(p.language);
+  if (!custom || lang === "English" || lang === "Hinglish" || !mostlyLatin(custom) || !meetingModelConfigured()) return introLine(p, recording);
+  const ck = `${lang}|${custom}`;
+  let t = introCache.get(ck);
+  if (!t) {
+    const r = await callMeetingModel({ system: `You translate a short meeting greeting into ${lang}. Keep names, the word "AI" and numbers as they are. Reply with the translation only: no quotes, no notes.`, user: custom, model: REPLY_MODEL, maxTokens: 400, noThinking: true, timeoutMs: 12_000 });
+    t = r?.text.trim();
+    if (t) introCache.set(ck, t);
+  }
+  return introLine(t ? { ...p, introText: t } : p, recording);
+}
+
+async function cameraOf(p: Persona): Promise<Buffer | undefined> {
   const m = p.media?.photo ? readMedia(p.id, "photo") : null;
-  return m && m.mime === "image/jpeg" ? m.bytes : undefined;
+  return m ? cameraFrame(m.bytes) : undefined;
 }
 
 /** Says the reply out loud in the meeting, in the persona's cloned or ready-made voice. Never throws; the written reply is already in the chat. */

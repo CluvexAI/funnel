@@ -4,6 +4,7 @@
 import { publicHost, type DemoRunner, type PageState, type StepResult } from "./demo-runner";
 import { httpsUrl } from "./demos";
 import type { DemoStep } from "./types";
+import { keyFromFile } from "@/lib/openmausbot/key";
 
 type Env = Record<string, string | undefined>;
 type Fetcher = typeof fetch;
@@ -11,19 +12,20 @@ const DEFAULT_URL = "http://127.0.0.1:8812";
 
 export interface OmbConfig { base: string; key: string }
 export function ombConfig(env: Env = process.env): OmbConfig | null {
-  const key = env.OPENMAUSBOT_DEMO_KEY?.trim();
+  // The key the launcher saved is used only for the real environment, so a test that passes its own settings gets exactly those.
+  const key = env.OPENMAUSBOT_DEMO_KEY?.trim() || (env === process.env ? keyFromFile() : "");
   if (!key) return null;
   const raw = (env.OPENMAUSBOT_DEMO_URL?.trim() || DEFAULT_URL).replace(/\/+$/, "");
   try { const u = new URL(raw); if (u.protocol !== "http:" && u.protocol !== "https:") return null; return { base: `${u.origin}/demo-browser/v1`, key }; } catch { return null; }
 }
 
 /** Is the OpenMausBot demo browser set up here, and does it answer? Never returns the key. */
-export async function ombStatus(env: Env = process.env, f: Fetcher = fetch): Promise<{ configured: boolean; reachable: boolean; sessions?: number; max?: number; message: string }> {
+export async function ombStatus(env: Env = process.env, f: Fetcher = fetch): Promise<{ configured: boolean; reachable: boolean; sessions?: number; max?: number; message: string; keyRejected?: boolean }> {
   const c = ombConfig(env);
   if (!c) return { configured: false, reachable: false, message: "The OpenMausBot browser is not set up. Set OPENMAUSBOT_DEMO_URL and OPENMAUSBOT_DEMO_KEY on the server." };
   try {
     const r = await f(`${c.base}/status`, { headers: { authorization: `Bearer ${c.key}` }, cache: "no-store", signal: AbortSignal.timeout(5000) });
-    if (r.status === 401) return { configured: true, reachable: false, message: "OpenMausBot did not accept the key. Check OPENMAUSBOT_DEMO_KEY." };
+    if (r.status === 401) return { configured: true, reachable: false, keyRejected: true, message: "OpenMausBot did not accept the key. Check OPENMAUSBOT_DEMO_KEY." };
     const j = (await r.json().catch(() => null)) as { ok?: boolean; sessions?: number; max?: number } | null;
     if (!r.ok || !j?.ok) return { configured: true, reachable: false, message: "OpenMausBot answered, but not as a demo browser." };
     return { configured: true, reachable: true, sessions: j.sessions, max: j.max, message: "The OpenMausBot browser is ready." };
@@ -90,7 +92,13 @@ export function createOpenMausBotRunner(env: Env = process.env, f: Fetcher = fet
 
   return {
     async open(id, startUrl) {
-      if (sessions.has(id)) return { ok: true };
+      const known = sessions.get(id);
+      if (known && !known.closed) {
+        // Our copy says it is open. OpenMausBot may have been restarted, or have closed it by itself, since: ask before believing it.
+        const alive = await api(`/sessions/${encodeURIComponent(id)}/state`, { timeoutMs: 8_000 });
+        if (alive.status === 200) return { ok: true };
+        known.closed = true; sessions.delete(id); wake(known);
+      }
       const u = httpsUrl(startUrl, env);
       if (!u || !(await hostOk(u.hostname))) return { ok: false, error: "That start address is not allowed." };
       const r = await api("/sessions", { method: "POST", body: { id, url: u.toString() }, timeoutMs: 90_000 });

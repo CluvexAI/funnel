@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MoneyKeywords } from "./money-keywords";
+import { useSeoProject, NeedProject } from "./seo-shell";
 import {
   ENGINES, ENGINE_LABEL, SOURCE_LABEL, authorBoxHtml, briefGaps, definitionLine, keywordGaps, linkGap, parseDomains, parseKeywordPaste, personJsonLd, sourceMap, visibility,
   type Brief, type Engine, type Extras, type Keyword, type KeywordIntent, type Outcome, type Person, type Prompt, type PromptTag, type Run,
@@ -26,10 +27,12 @@ async function call<T>(url: string, method = "GET", body?: unknown): Promise<{ o
   } catch { return { ok: false, error: "Could not reach the server.", data: {} as T }; }
 }
 
-/** Working data for the guide: keyword list, AI visibility tracker, links workspace, brand brief and named experts. Everything is typed or pasted in: no outside data is fetched. */
+/** Working data for the guide: keyword list, AI visibility tracker, links workspace, brand brief and named experts. Search volumes, link lists, the brief and experts are typed or pasted in; AI answers can also be checked automatically (Visibility tab). */
 export function Toolkit() {
   const params = useSearchParams();
-  const host = (params.get("host") ?? "").trim().toLowerCase().replace(/^www\./, "");
+  const { active, projects } = useSeoProject();
+  // The website comes from the address, else from the project chosen in the side menu.
+  const host = ((params.get("host") ?? "") || active?.host || "").trim().toLowerCase().replace(/^www\./, "");
   const wanted = params.get("tab") ?? "";
   const [tab, setTab] = useState<Tab>(TABS.some((t) => t.id === wanted) ? (wanted as Tab) : "money");
   const [mounted, setMounted] = useState(false);
@@ -54,7 +57,7 @@ export function Toolkit() {
     setD(r.data.data); flash("Saved.");
   };
 
-  if (!host) return <div className="page-header"><h1 className="page-title">Optimization toolkit</h1><p className="page-subtitle">Open this from the <Link href="/seo-geo">guide of a website</Link>.</p></div>;
+  if (!host) return projects === null ? <p className="page-subtitle">Loading…</p> : <NeedProject what="this page" />;
   if (!mounted || !d) return <div className="page-header"><h1 className="page-title">Optimization toolkit</h1><p className="page-subtitle" role={err ? "alert" : undefined}>{err || "Loading…"}</p></div>;
 
   return (
@@ -62,7 +65,7 @@ export function Toolkit() {
       <div className="page-header">
         <Link href={`/seo-geo/guide?host=${encodeURIComponent(host)}`} style={{ display: "inline-flex", fontSize: "0.82rem", color: "var(--text-secondary)", textDecoration: "none", marginBottom: 8 }}>← Back to the guide</Link>
         <h1 className="page-title">Toolkit for {host}</h1>
-        <p className="page-subtitle">Your working lists for the guide. Search volumes, AI answers and link lists are typed or pasted from the tools you already use; this app does not fetch them. Finishing a list can complete the matching guide step.</p>
+        <p className="page-subtitle">Your working lists for the guide. Search volumes and link lists are typed or pasted from the tools you already use. AI answers can be recorded by hand or checked automatically. Finishing a list can complete the matching guide step.</p>
       </div>
       {msg ? <p role="status" style={{ fontSize: "0.84rem" }}>{msg}</p> : null}
       {err ? <p role="alert" style={{ fontSize: "0.84rem", color: "var(--danger, #EF4444)" }}>{err}</p> : null}
@@ -71,7 +74,7 @@ export function Toolkit() {
       </div>
       {tab === "money" ? <MoneyKeywords host={host} d={d} onSave={save} /> : null}
       {tab === "keywords" ? <Keywords list={d.keywords} onSave={(v) => save("keywords", v)} /> : null}
-      {tab === "visibility" ? <Visibility d={d} competitors={competitors} onSave={save} /> : null}
+      {tab === "visibility" ? <Visibility host={host} d={d} competitors={competitors} onSave={save} onChanged={load} /> : null}
       {tab === "links" ? <Links d={d} onSave={save} /> : null}
       {tab === "brand" ? <BrandPeople d={d} host={host} onSave={save} /> : null}
     </div>
@@ -116,9 +119,21 @@ function Keywords({ list, onSave }: { list: Keyword[]; onSave: (v: Keyword[]) =>
   );
 }
 
-function Visibility({ d, competitors, onSave }: { d: Extras; competitors: string[]; onSave: <K extends keyof Extras>(k: K, v: Extras[K]) => Promise<void> }) {
+function Visibility({ host, d, competitors, onSave, onChanged }: { host: string; d: Extras; competitors: string[]; onSave: <K extends keyof Extras>(k: K, v: Extras[K]) => Promise<void>; onChanged: () => Promise<void> }) {
   const [q, setQ] = useState("");
   const [tag, setTag] = useState<PromptTag>("discovery");
+  const [asking, setAsking] = useState(false);
+  const [askMsg, setAskMsg] = useState<{ text: string; bad: boolean } | null>(null);
+  // Asks the AI engines the tracked questions now (ChatGPT, Gemini and Google's AI Overview) and records each answer as a run.
+  const ask = async () => {
+    setAsking(true); setAskMsg(null);
+    const r = await call<{ recorded: number; unanswered: number; failed: number }>("/api/seo-geo/playbook/ai-run", "POST", { host });
+    setAsking(false);
+    if (!r.ok) { setAskMsg({ text: r.error ?? "Could not ask the AI engines.", bad: true }); return; }
+    const x = r.data;
+    setAskMsg({ text: `Recorded ${x.recorded} answer${x.recorded === 1 ? "" : "s"}${x.unanswered ? `; ${x.unanswered} had no answer to count` : ""}${x.failed ? `; ${x.failed} could not be asked` : ""}.`, bad: false });
+    await onChanged();
+  };
   const [run, setRun] = useState<{ promptId: string; engine: Engine; outcome: Outcome; date: string; sources: string; named: string }>({ promptId: "", engine: "chatgpt", outcome: "absent", date: today(), sources: "", named: "" });
   const v = useMemo(() => visibility(d.runs, d.prompts), [d.runs, d.prompts]);
   const src = useMemo(() => sourceMap(d.runs, competitors), [d.runs, competitors]);
@@ -139,6 +154,11 @@ function Visibility({ d, competitors, onSave }: { d: Extras; competitors: string
       <div className="card" style={{ display: "grid", gap: 8 }}>
         <strong>2. Record what an AI tool answered</strong>
         <p style={hint}>Ask the question in the tool yourself, then note whether your business was linked, only named, or absent, and the sites it cited. Answers change from run to run: ask twice.</p>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <button type="button" className="btn btn-secondary" disabled={asking || d.prompts.length === 0} onClick={() => void ask()}>{asking ? "Asking…" : "Check automatically"}</button>
+          <span style={hint}>Asks ChatGPT, Gemini and Google AI your questions now and records each answer. Up to 12 answers a run; the questions checked least come first.</span>
+          {askMsg ? <span role={askMsg.bad ? "alert" : "status"} style={{ fontSize: "0.8rem", fontWeight: 700, color: askMsg.bad ? "var(--danger, #EF4444)" : undefined }}>{askMsg.text}</span> : null}
+        </div>
         <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
           <div><label style={lab} htmlFor="r-q">Question</label><select id="r-q" className="input" style={full} value={run.promptId} onChange={(e) => setRun({ ...run, promptId: e.target.value })}><option value="">Choose…</option>{d.prompts.map((p) => <option key={p.id} value={p.id}>{p.q.slice(0, 60)}</option>)}</select></div>
           <div><label style={lab} htmlFor="r-e">Tool</label><select id="r-e" className="input" style={full} value={run.engine} onChange={(e) => setRun({ ...run, engine: e.target.value as Engine })}>{ENGINES.map((e) => <option key={e} value={e}>{ENGINE_LABEL[e]}</option>)}</select></div>

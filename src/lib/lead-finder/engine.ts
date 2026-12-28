@@ -4,6 +4,7 @@
 // Jobs take a minute or more, so this is create + poll, not one request. Server-side only.
 
 import { mapBusiness, type FoundBusiness } from "./search";
+import { distanceKm, parseRadiusId, radiusId, searchPoints, validPoint, type GeoPoint, type RadiusKm } from "./radius";
 
 export interface EngineConfig { url: string; apiKey: string }
 
@@ -47,6 +48,9 @@ async function call(cfg: EngineConfig, path: string, init: RequestInit = {}): Pr
   });
 }
 
+/** One call to the engine (its key and a 15 second limit). Large searches use it for their own job requests. */
+export const engineCall = call;
+
 /** Coordinates for the typed place from the engine's own city list; null when it is not a known city (the keyword still names the place). */
 export async function locate(cfg: EngineConfig, location: string): Promise<{ lat: string; lon: string } | null> {
   for (const q of [location, location.split(",")[0]]) {
@@ -60,7 +64,7 @@ export async function locate(cfg: EngineConfig, location: string): Promise<{ lat
 }
 
 /** `location` is "City, State, Country"; or `pin` (a point on the map) with no location. `count` is how many leads to return. */
-export async function startJob(cfg: EngineConfig, input: { query: string; location?: string; pin?: { lat: number; lon: number } | null; workspace: string | null; count?: number; /** skip the website pass (emails, WhatsApp, socials): much faster */ light?: boolean }): Promise<{ id: string } | { error: string }> {
+export async function startJob(cfg: EngineConfig, input: { query: string; location?: string; pin?: { lat: number; lon: number } | null; workspace: string | null; count?: number; /** skip the website pass (emails, WhatsApp, socials): much faster */ light?: boolean; /** map zoom for a pin search (a radius search uses a wider view) */ zoom?: number; /** pages of ~20 places; defaults to what `count` needs */ depth?: number }): Promise<{ id: string } | { error: string }> {
   const query = input.query.trim().slice(0, 80);
   const location = (input.location ?? "").trim().slice(0, 120);
   const pin = input.pin && Math.abs(input.pin.lat) <= 90 && Math.abs(input.pin.lon) <= 180 ? input.pin : null;
@@ -74,7 +78,8 @@ export async function startJob(cfg: EngineConfig, input: { query: string; locati
       keywords: [pin ? query : `${query} in ${location}`],
       lang: "en",
       ...(at ?? {}),
-      depth: Math.ceil(count / 20), // ~20 places per batch; extra rows are cut off on read
+      ...(input.zoom && Number.isInteger(input.zoom) && input.zoom >= 1 && input.zoom <= 21 ? { zoom: input.zoom } : {}),
+      depth: input.depth ?? Math.ceil(count / 20), // ~20 places per batch; extra rows are cut off on read
       max_time: 300,
       email: !input.light,
       whatsapp: !input.light,
@@ -90,7 +95,7 @@ export async function startJob(cfg: EngineConfig, input: { query: string; locati
 interface RawJob { ID: string; Name?: string; Status: string; Error?: string; Progress?: { percent?: number; places?: number } }
 
 /** Status and rows so far. `null` when the job is not this workspace's (or does not exist) — callers answer 404 either way. */
-export async function readJob(cfg: EngineConfig, id: string, workspace: string | null): Promise<{ job: EngineJob; businesses: FoundBusiness[] } | null> {
+export async function readJob(cfg: EngineConfig, id: string, workspace: string | null): Promise<{ job: EngineJob; businesses: FoundBusiness[]; count: number } | null> {
   if (!/^[0-9a-f-]{36}$/.test(id)) return null;
   const res = await call(cfg, `/api/v1/jobs/${id}`);
   if (!res.ok) return null;
@@ -105,7 +110,7 @@ export async function readJob(cfg: EngineConfig, id: string, workspace: string |
     const dl = await call(cfg, `/api/v1/jobs/${id}/download?format=json`);
     if (dl.ok) businesses = mapRows((await dl.json().catch(() => [])) as Record<string, string>[]).slice(0, count);
   }
-  return { job, businesses };
+  return { job, businesses, count };
 }
 
 const num = (v: string | undefined): number | undefined => { const n = Number(v); return v && Number.isFinite(n) ? n : undefined; };
@@ -154,11 +159,13 @@ export function mapRows(rows: Record<string, string>[]): FoundBusiness[] {
       const u = httpUrl(r[k]);
       if (u) socials[k] = u;
     }
+    const lat = num(r.latitude), lon = num(r.longitude);
     const whatsapp = text(r.whatsapp);
     const thumbnail = httpUrl(r.thumbnail);
     out.push({
       ...b,
       ...(email ? { email } : {}),
+      ...(lat !== undefined && lon !== undefined && (lat !== 0 || lon !== 0) ? { lat, lon } : {}),
       ...(whatsapp ? { whatsapp } : {}),
       ...(thumbnail ? { thumbnail } : {}),
       ...(parts.street ? { street: parts.street } : {}),
@@ -259,4 +266,55 @@ export async function awaitRawRows(cfg: EngineConfig, id: string, workspace: str
     }
   }
   return null;
+}
+
+/**
+ * Radius search: the same search at a few points inside the circle (see radius.ts), one engine job each. `id` is one string the page polls.
+ * A point whose job cannot start is skipped; the search fails only when none can.
+ */
+export async function startRadiusJob(cfg: EngineConfig, input: { query: string; center: GeoPoint; radiusKm: RadiusKm; workspace: string | null; count?: number; light?: boolean }): Promise<{ id: string } | { error: string }> {
+  if (!validPoint(input.center)) return { error: "Enter what kind of business." };
+  const count = LEAD_COUNTS.includes(input.count as never) ? (input.count as number) : 20;
+  const jobs: string[] = [];
+  let lastError = "";
+  for (const p of searchPoints(input.center, input.radiusKm, count)) {
+    const job = await startJob(cfg, { query: input.query, pin: { lat: p.lat, lon: p.lon }, zoom: p.zoom, depth: 1, workspace: input.workspace, count, light: input.light });
+    if ("error" in job) lastError = job.error;
+    else jobs.push(job.id);
+  }
+  if (!jobs.length) return { error: lastError || "The scraper engine rejected the search." };
+  return { id: radiusId({ radiusKm: input.radiusKm, center: { lat: Number(input.center.lat.toFixed(5)), lon: Number(input.center.lon.toFixed(5)) }, jobs }) };
+}
+
+/** Status and the businesses inside the circle so far, over all the points' jobs. `null` unless every job is this workspace's. */
+export async function readRadiusJob(cfg: EngineConfig, id: string, workspace: string | null): Promise<{ job: EngineJob; businesses: FoundBusiness[] } | null> {
+  const parsed = parseRadiusId(id);
+  if (!parsed) return null;
+  const reads = await Promise.all(parsed.jobs.map((j) => readJob(cfg, j, workspace)));
+  if (reads.some((r) => r === null)) return null;
+  const done = reads as { job: EngineJob; businesses: FoundBusiness[]; count: number }[];
+  const finished = done.every((r) => r.job.status === "ok" || r.job.status === "failed");
+  const anyOk = done.some((r) => r.job.status === "ok");
+  const status: EngineJob["status"] = !finished ? "working" : anyOk ? "ok" : "failed";
+  const seen = new Set<string>();
+  const inside: FoundBusiness[] = [];
+  for (const r of done) for (const b of r.businesses) {
+    if (seen.has(b.placeId) || b.lat === undefined || b.lon === undefined) continue; // a place with no coordinates cannot be placed in the circle
+    const km = distanceKm(parsed.center, { lat: b.lat, lon: b.lon });
+    if (km > parsed.radiusKm) continue;
+    seen.add(b.placeId);
+    inside.push({ ...b, distanceKm: Math.round(km * 10) / 10 });
+  }
+  const count = Math.max(...done.map((r) => r.count), 1);
+  inside.sort((a, b) => b.score - a.score);
+  return {
+    job: {
+      id,
+      status,
+      percent: status === "ok" ? 100 : Math.round(done.reduce((s, r) => s + r.job.percent, 0) / done.length),
+      places: done.reduce((s, r) => s + r.job.places, 0),
+      error: status === "failed" ? done.find((r) => r.job.error)?.job.error || "The search failed. Try again." : "",
+    },
+    businesses: inside.slice(0, count),
+  };
 }

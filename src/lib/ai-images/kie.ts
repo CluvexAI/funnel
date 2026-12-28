@@ -8,6 +8,7 @@ import { KIE_IMAGE_MODEL, KIE_VIDEO_MODEL, kieImageInput, kieVideoInput, type Ki
 export { KIE_IMAGE_MODEL, KIE_VIDEO_MODEL };
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 
 export type KieAspect = KieImageAspect;
 export interface KieMedia { bytes: Buffer; mime: string; model: string }
@@ -84,15 +85,15 @@ export async function kieTask(key: string, model: string, input: Record<string, 
 }
 
 /** Download a finished result. Null on failure; `lastKieError` says why. */
-export async function kieDownload(url: string, kind: "image" | "video", fetcher: typeof fetch = fetch): Promise<KieMedia | null> {
-  const maxBytes = kind === "image" ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
+export async function kieDownload(url: string, kind: "image" | "video" | "audio", fetcher: typeof fetch = fetch): Promise<KieMedia | null> {
+  const maxBytes = kind === "image" ? MAX_IMAGE_BYTES : kind === "audio" ? MAX_AUDIO_BYTES : MAX_VIDEO_BYTES;
   try {
     const file = await fetcher(url, { signal: AbortSignal.timeout(60_000) });
     if (!file.ok) { lastError = `The result could not be downloaded (${file.status}).`; return null; }
     const bytes = Buffer.from(await file.arrayBuffer());
     if (!bytes.length) { lastError = "Kie AI returned an empty file."; return null; }
     if (bytes.length > maxBytes) { lastError = "The result file is too large."; return null; }
-    const mime = (file.headers.get("content-type") ?? "").split(";")[0].trim() || (kind === "image" ? "image/png" : "video/mp4");
+    const mime = (file.headers.get("content-type") ?? "").split(";")[0].trim() || (kind === "image" ? "image/png" : kind === "audio" ? "audio/mpeg" : "video/mp4");
     return { bytes, mime, model: "" };
   } catch (e) { lastError = failTimeout(e); return null; }
 }

@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { SeoHome } from "@/components/seo-geo/seo-home";
+import { SeoDashboard } from "@/components/seo-geo/seo-dashboard";
 
 export const metadata: Metadata = { title: "SEO, AEO & GEO Optimizer" };
 
-// Scan a website, read the report, fix what holds it back.
+// The project overview: scores, what to do next, and every tool. Scanning lives in Site Audit.
 export default function SeoGeoPage() {
-  return <SeoHome />;
+  return <SeoDashboard />;
 }

@@ -4,10 +4,13 @@
 
 import { randomBytes } from "node:crypto";
 import { ambientDoc } from "@/lib/workspace-context";
+import { isKind, type ProjectKind } from "./templates";
 
 export interface CodingProject {
   id: string;
   name: string;
+  /** What the project started as (see templates.ts); absent on projects made before kinds existed. */
+  kind?: ProjectKind;
   createdAt: number;
   updatedAt: number;
   /** The runner's conversation to continue; lost when the runner restarts, then a new one starts. */
@@ -58,12 +61,13 @@ export const getProject = (id: string): CodingProject | null => read().projects.
 
 export type Created = { ok: true; project: CodingProject } | { ok: false; error: string; code: "invalid" | "limit" };
 
-export function createProject(input: { name?: unknown }, now = Date.now()): Created {
+export function createProject(input: { name?: unknown; kind?: unknown }, now = Date.now()): Created {
   const name = clean(input.name, 60);
   if (!name) return { ok: false, error: "Give the project a name.", code: "invalid" };
+  if (input.kind !== undefined && !isKind(input.kind)) return { ok: false, error: "Choose a kind of project from the list.", code: "invalid" };
   const db = read();
   if (db.projects.length >= MAX_PROJECTS) return { ok: false, error: `You can keep up to ${MAX_PROJECTS} projects. Delete one first.`, code: "limit" };
-  const project: CodingProject = { id: `p_${randomBytes(6).toString("hex")}`, name, createdAt: now, updatedAt: now, runs: 0, costUsd: 0, credits: 0 };
+  const project: CodingProject = { id: `p_${randomBytes(6).toString("hex")}`, name, ...(input.kind ? { kind: input.kind } : {}), createdAt: now, updatedAt: now, runs: 0, costUsd: 0, credits: 0 };
   db.projects.push(project);
   write(db);
   return { ok: true, project };

@@ -4,7 +4,7 @@ import { currentWorkspace } from "@/lib/workspace-context";
 import { NextResponse } from "next/server";
 import { failure, readJson, str } from "@/lib/auth/http";
 import { guard } from "@/lib/auth/session";
-import { deleteAudit, getAudit, markSent, refreshContact, saveManualFigures } from "@/lib/ai-audit/store";
+import { deleteAudit, getAudit, markSent, profileOf, refreshContact, saveManualFigures } from "@/lib/ai-audit/store";
 import { appendInternal } from "@/lib/crm/store";
 import { NEW_LEADS, REPORT_SENT } from "@/lib/crm/events";
 import { ownerRoute } from "@/lib/workspace-guard";
@@ -18,7 +18,8 @@ async function GET_(request: NextRequest, ctx: Ctx): Promise<Response> {
   const audit = getAudit((await ctx.params).id);
   // What the deep parts cost us is the agency's business, not the reseller's.
   const { measured, ...visible } = audit ?? ({} as NonNullable<typeof audit>);
-  return audit ? NextResponse.json({ ok: true, audit: currentWorkspace() ? visible : audit }) : failure({ error: "Audit not found.", code: "missing", status: 404 });
+  const withProfile = audit ? { ...(currentWorkspace() ? visible : audit), profile: profileOf(audit) } : null;
+  return withProfile ? NextResponse.json({ ok: true, audit: withProfile }) : failure({ error: "Audit not found.", code: "missing", status: 404 });
 }
 
 // {action: "sent", phone} — remembers that the share link went to the owner's WhatsApp.

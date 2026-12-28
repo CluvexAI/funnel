@@ -19,6 +19,16 @@ const make = (name: string) => {
   return c.project;
 };
 
+describe("project kinds", () => {
+  it("keeps the kind a project started as, and refuses one that is not on the list", () => {
+    const c = createProject({ name: "Phone app", kind: "mobile" });
+    expect(c.ok && c.project.kind).toBe("mobile");
+    expect(createProject({ name: "Bad", kind: "../../x" })).toMatchObject({ ok: false, code: "invalid" });
+    const plain = createProject({ name: "Plain" });
+    expect(plain.ok && plain.project.kind).toBeUndefined();
+  });
+});
+
 describe("projects", () => {
   it("creates a project with an id the runner accepts and a cleaned name", () => {
     const p = make("  Dental   <b>clinic</b> \n site ");

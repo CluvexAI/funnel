@@ -15,9 +15,12 @@ import { runConversationWorker } from "@/lib/agents/gateway/worker";
 import { runBioDomainTick } from "@/lib/link-in-bio/domain";
 import { runSiteDomainTick } from "@/lib/websites/domain";
 import { runMonthlyRescans } from "@/lib/seo-geo/store";
+import { runAutoChecks } from "@/lib/seo-geo/auto-checks";
+import { runCrawlTick } from "@/lib/seo-geo/crawl";
 import { runOutreachTick } from "@/lib/outreach/service";
 import { runSocialTick } from "@/lib/social/tick";
 import { tickMeetings } from "@/lib/ai-meeting/store";
+import { runVslTick } from "@/lib/vsl/deliver";
 import { heldKind } from "@/lib/admin/access";
 import { purgeExpired } from "@/lib/files/private-store";
 import { eraseExpiredKyc } from "@/lib/kyc/store";
@@ -53,11 +56,13 @@ export interface TickReport {
   bioDomains: StepResult;
   siteDomains: StepResult;
   seoRescans: StepResult;
+  seoAutoChecks: StepResult;
   outreach: StepResult;
   socialMedia: StepResult;
   tracking: StepResult;
   resellerTransfers: StepResult;
   aiMeetings: StepResult;
+  vslReminders: StepResult;
 }
 
 export async function runPlatformTick(now: number = Date.now()): Promise<TickReport> {
@@ -96,6 +101,18 @@ export async function runPlatformTick(now: number = Date.now()): Promise<TickRep
   const siteDomains = await step(() => runSiteDomainTick(now));
   // SEO, AEO & GEO Optimizer: monthly re-scans for the scans whose owner turned that on. A held (paused or blocked) workspace is skipped.
   const seoRescans = await step(() => ({ started: allWorkspaces().reduce((n, ws) => n + (heldKind(ws) ? 0 : runInWorkspace(ws, () => runMonthlyRescans(now).started)), 0) }));
+  // SEO, AEO & GEO Optimizer: the position, backlink and AI-answer checks a project owner switched on, and the next step of any full site crawl in progress. Each is charged like the manual button, counted against the
+  // project's monthly credit cap, and pauses with a reason when the cap or the credits run out. A held workspace is skipped.
+  const seoAutoChecks = await step(async () => {
+    const t = { ran: 0, paused: 0, failed: 0, skipped: 0, crawled: 0 };
+    for (const ws of allWorkspaces()) {
+      if (heldKind(ws)) continue;
+      const r = await runInWorkspace(ws, () => runAutoChecks(now)); t.ran += r.ran; t.paused += r.paused; t.failed += r.failed; t.skipped += r.skipped;
+      // Full site crawls in progress carry on, so one finishes even when no one is watching the page.
+      t.crawled += (await runInWorkspace(ws, () => runCrawlTick(now))).stepped;
+    }
+    return t;
+  });
   // Outreach: due follow-ups and first emails for every running campaign, once per workspace (a held workspace is skipped).
   const outreach = await step(async () => {
     let sent = 0, tasks = 0, failed = 0;
@@ -114,5 +131,11 @@ export async function runPlatformTick(now: number = Date.now()): Promise<TickRep
     for (const ws of allWorkspaces()) { if (heldKind(ws)) continue; const r = await runInWorkspace(ws, () => tickMeetings(now)); t.joined += r.joined; t.billed += r.billed; t.stopped += r.stopped; t.refreshed += r.refreshed; }
     return t;
   });
-  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, agentMemory, agentProactivity, agentLongTasks, agentConversations, bioDomains, siteDomains, seoRescans, outreach, socialMedia, tracking, resellerTransfers, aiMeetings };
+  // Video Sales Letter: the one reminder, three days after sending, for videos nobody opened (a held workspace is skipped).
+  const vslReminders = await step(async () => {
+    const t = { sent: 0, skipped: 0 };
+    for (const ws of allWorkspaces()) { if (heldKind(ws)) continue; const r = await runVslTick(ws); t.sent += r.sent; t.skipped += r.skipped; }
+    return t;
+  });
+  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, agentMemory, agentProactivity, agentLongTasks, agentConversations, bioDomains, siteDomains, seoRescans, seoAutoChecks, outreach, socialMedia, tracking, resellerTransfers, aiMeetings, vslReminders };
 }

@@ -24,7 +24,7 @@ import { PREVIEW_PREFIX, previewOrigin } from "@/lib/ai-coding/live-preview";
 const CONSOLE_PREFIXES = [
   "/ai-ads", "/analytics", "/automation", "/calendar", "/client-portals", "/contacts", "/courses",
   "/inbox", "/lead-magnets", "/pipeline", "/reselling", "/settings", "/tasks", "/webinars", "/account",
-  "/lead-finder", "/ai-audit", "/sales-pipeline", "/record-sale", "/digital-products", "/online-store", "/social-media", "/short-video-reels", "/link-in-bio", "/coming-soon", "/apps", "/control", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/ai-video", "/ai-voice-assistant", "/ai-meeting", "/whatsapp-automation", "/outreach", "/ai-coding-agent",
+  "/lead-finder", "/assistant", "/ai-audit", "/sales-pipeline", "/record-sale", "/digital-products", "/online-store", "/social-media", "/short-video-reels", "/link-in-bio", "/coming-soon", "/apps", "/control", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/ai-video", "/ai-voice-assistant", "/ai-meeting", "/whatsapp-automation", "/outreach", "/vsl", "/ai-coding-agent", "/ideal-persona",
 ];
 /** What non-admin accounts may open. Admins may open every console page. */
 export const KIND_HOME: Record<string, { home: string; allow: string[] }> = {
@@ -38,7 +38,7 @@ export const KIND_HOME: Record<string, { home: string; allow: string[] }> = {
     allow: [
       "/", "/apps", "/reselling", "/account", "/coming-soon", "/lead-magnets", "/pipeline", "/inbox", "/contacts", "/client-portals",
       "/courses", "/webinars", "/link-in-bio", "/calendar", "/digital-products", "/online-store", "/social-media", "/ai-audit", "/lead-finder", "/ai-ads", "/analytics",
-      "/tasks", "/automation", "/record-sale", "/sales-pipeline", "/settings", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/ai-video", "/ai-voice-assistant", "/ai-meeting", "/whatsapp-automation", "/short-video-reels", "/outreach", "/ai-coding-agent",
+      "/tasks", "/automation", "/record-sale", "/sales-pipeline", "/assistant", "/settings", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/ai-video", "/ai-voice-assistant", "/ai-meeting", "/whatsapp-automation", "/short-video-reels", "/outreach", "/vsl", "/ai-coding-agent", "/ideal-persona",
     ],
   },
   client: { home: "/account", allow: ["/account"] },
@@ -197,6 +197,7 @@ const GLOBAL_PREFIXES = [
   "/disclaimer/",
   "/refund/",
   "/terms/",
+  "/gmb-everywhere/",
   "/login",
   "/signin",
   "/admin/login",

@@ -13,7 +13,7 @@ import { getConfig, isRealOAuth } from "@/lib/facebook/config";
 import { resultPage } from "@/lib/facebook/result-page";
 import { findPortalByPreviousSlug, findPortalBySlug, getPortalsDb } from "@/lib/client-portals/store";
 import { verifyOwnerSession } from "@/lib/client-portals/sessions";
-import { requireRole } from "@/lib/content-studio/rbac";
+import { guardCs } from "@/lib/content-studio/guard";
 import { fbSocialConfigId, fbSocialScopes } from "@/lib/content-studio/social-oauth";
 import { allowSmStart } from "@/lib/social/oauth-guard";
 
@@ -46,7 +46,7 @@ export async function GET(request: NextRequest): Promise<Response> {
   // callback, lists the Pages / Instagram accounts to pick from. Needs the studio's connections permission.
   if (url.searchParams.get("purpose") === "social") {
     const studioPortal = url.searchParams.get("portalId") ?? "";
-    const allowed = requireRole(request, "connections.manage");
+    const allowed = guardCs(request, studioPortal, "connections.manage");
     if (!studioPortal || !(allowed.ok || allowSmStart(request, studioPortal))) {
       return new NextResponse(
         resultPage(cfg.appOrigin, { type: "fb-auth-error", code: "forbidden", reason: "You are not allowed to connect accounts for this client." }, "Facebook sign-in unavailable"),

@@ -51,6 +51,20 @@ describe("coding run route follows the admin policy", () => {
     expect(res.status).toBe(400);
     expect(callRunner).not.toHaveBeenCalled();
   });
+  it("passes a known effort to the runner, sends none when not asked, and refuses an unknown one before any credit is held", async () => {
+    const sent = async (body: Record<string, unknown>) => { callRunner.mockClear(); const res = await POST(run({ prompt: "x", ...body }), ctx); return { res, opts: callRunner.mock.calls[0]?.[2] as { body: Record<string, unknown> } | undefined }; };
+    expect((await sent({ effort: "xhigh" })).opts?.body.effort).toBe("xhigh");
+    const plain = await sent({});
+    expect(plain.res.status).toBe(200);
+    expect(plain.opts && "effort" in plain.opts.body).toBe(false);
+    hold.mockClear();
+    for (const effort of ["extreme", 3, "", "__proto__"]) {
+      const bad = await sent({ effort });
+      expect(bad.res.status).toBe(400);
+      expect(bad.opts).toBeUndefined();
+    }
+    expect(hold).not.toHaveBeenCalled();
+  });
   it("sends the policy's limits and default model to the runner", async () => {
     policy.setPolicy({ models: ["claude-haiku-5-5"], maxTurns: 7, runSeconds: 90, web: true }, "admin");
     const res = await POST(run({ prompt: "build a page" }), ctx);

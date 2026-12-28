@@ -11,8 +11,12 @@ import { auditBusiness, saveForAudit } from "@/components/lead-finder/run-audit"
 import { BusinessDetails, ResultFilters, useResultFilters } from "@/components/lead-finder/business-details";
 import { SavedLeads } from "@/components/lead-finder/saved-leads";
 import { LeadSearchForm, useLeadSearch } from "@/components/lead-finder/search-panel";
+import { GmbEverywhereCard } from "@/components/ai-audit/gmb-everywhere-card";
+import { OpenMausBotBrowser } from "@/components/ai-audit/openmausbot-browser";
+import { AuditProgress } from "@/components/ai-audit/audit-progress";
+import { SmoothBadge } from "@/components/ai-audit/use-smooth-percent";
 
-interface Row { id: string; createdAt: number; business: { name: string; website: string; city?: string }; scores: { overall: number }; leadId: string | null; status?: string; percent?: number; fame?: number | null }
+interface Row { id: string; createdAt: number; business: { name: string; website: string; city?: string }; scores: { overall: number }; leadId: string | null; status?: string; percent?: number; stage?: string; fame?: number | null }
 
 const tone = (score: number) => (score >= 70 ? "badge-success" : score >= 45 ? "badge-warning" : "badge-danger");
 
@@ -41,12 +45,17 @@ function AuditForm() {
     setRows(r?.ok ? r.audits : []);
   }, []);
   useEffect(() => { void load(); }, [load]);
-  // Audits still being analysed update themselves.
+  // Audits still being analysed update themselves, and a new one shows up as soon as it starts (not only after the report page has loaded).
   useEffect(() => {
     if (!rows?.some((r) => r.status === "analysing")) return;
-    const t = setTimeout(() => void load(), 3000);
+    const t = setTimeout(() => void load(), 2000);
     return () => clearTimeout(t);
   }, [rows, load]);
+  useEffect(() => {
+    const on = () => void load();
+    window.addEventListener(AUDITS_CHANGED_EVENT, on);
+    return () => window.removeEventListener(AUDITS_CHANGED_EVENT, on);
+  }, [load]);
 
   const remove = async (id: string) => {
     await fetch(`/api/ai-audit/${id}`, { method: "DELETE" });
@@ -82,6 +91,10 @@ function AuditForm() {
           <p className="page-subtitle">Check a prospect's website and Google listing, then get a report and an opening message you can send.</p>
         </div>
       </div>
+
+      <GmbEverywhereCard />
+      <AuditProgress rows={rows} />
+      <OpenMausBotBrowser />
 
       <LeadSearchForm search={search} />
 
@@ -123,7 +136,7 @@ function AuditForm() {
               {rows.map((a) => (
                 <div key={a.id} style={{ display: "flex", alignItems: "center", gap: "0.75rem", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "0.6rem 0.9rem", flexWrap: "wrap" }}>
                   {a.status === "analysing"
-                    ? <span className="badge badge-accent" style={{ minWidth: 56, textAlign: "center" }}>{a.percent ?? 0}%</span>
+                    ? <SmoothBadge percent={a.percent} />
                     : a.status === "failed"
                       ? <span className="badge badge-danger" style={{ minWidth: 56, textAlign: "center" }}>failed</span>
                       : <span className={`badge ${tone(a.fame ?? a.scores.overall)}`} style={{ minWidth: 56, textAlign: "center" }}>{a.fame ?? a.scores.overall}{a.fame == null ? ` · ${gradeFor(a.scores.overall)}` : ""}</span>}
