@@ -9,8 +9,10 @@ import { createElement, useEffect, useRef, useState, type ReactNode } from "reac
 import { submitLead } from "@/components/pipeline/store";
 import { recordLead } from "@/components/funnel/storage";
 import { CheckoutWindow, formatPrice, useProduct } from "@/components/digital-products/checkout";
-import { IMAGE_ACCEPT, isInstagramPostUrl, isVideoFileUrl, placeholderImage, uploadMedia } from "./media";
+import { embedProviderOf, embedUrl, IMAGE_ACCEPT, isInstagramPostUrl, isVideoFileUrl, placeholderImage, uploadMedia } from "./media";
 import type { ElementTypeName, NodeStyle, Props } from "./model";
+import { useVideoWatch } from "./video-watch";
+import { clock, offerOf } from "./video-offer";
 import { sanitizeHtml, sanitizeSvg } from "./sanitize";
 import { platformByKey, socialIconStyle, type SocialVariant } from "./social-presets";
 import { timerBoxStyle, type TimerVariant } from "./timer-presets";
@@ -32,6 +34,8 @@ export interface PropField {
 export interface RenderCtx {
   mode: "editor" | "preview" | "live";
   selected: boolean;
+  /** The element being drawn. */
+  nodeId?: string;
   navigate(pageId: string): void;
   onEditText(propKey: string, value: string): void;
   /** Lets widgets update their own props (e.g. self-hosted image uploads). */
@@ -133,6 +137,8 @@ function FormWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
       return;
     }
     recordLead(values.name);
+    // A funnel step: remember that this visitor converted, so the campaign link can send them elsewhere next time.
+    if (props.funnelId) document.cookie = `fnl_done_${String(props.funnelId)}=1; path=/; max-age=31536000; samesite=lax`;
     if (ctx.pipelineId) {
       submitLead({
         pipelineId: ctx.pipelineId,
@@ -147,6 +153,7 @@ function FormWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
         sourceMeta: {
           pageTitle: typeof document !== "undefined" ? document.title || undefined : undefined,
           url: typeof window !== "undefined" ? window.location.href : undefined,
+          funnelId: props.funnelId ? String(props.funnelId) : undefined,
         },
         consent: props.consentEnabled
           ? {
@@ -169,7 +176,7 @@ function FormWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
     padding: "12px 14px",
     borderRadius: "var(--radius)",
     border: "1px solid var(--muted)",
-    background: "rgba(255,255,255,0.06)",
+    background: "var(--surface, rgba(255,255,255,0.06))",
     color: "var(--text)",
     fontSize: "0.95rem",
     boxSizing: "border-box",
@@ -184,8 +191,8 @@ function FormWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
         width: "100%",
         padding: "24px",
         borderRadius: "var(--radius)",
-        border: "1px solid rgba(255,255,255,0.12)",
-        background: "rgba(255,255,255,0.05)",
+        border: "1px solid var(--border-color, rgba(255,255,255,0.12))",
+        background: "var(--surface, rgba(255,255,255,0.05))",
         boxSizing: "border-box",
       }}
     >
@@ -228,7 +235,7 @@ function FormWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
           <span>{props.consentText || "I agree to be contacted about this enquiry."}</span>
         </label>
       )}
-      {error && <div style={{ fontSize: "0.78rem", color: "#F87171", marginBottom: 10 }}>{error}</div>}
+      {error && <div style={{ fontSize: "0.78rem", color: "var(--destructive, #F87171)", marginBottom: 10 }}>{error}</div>}
       <button
         type="submit"
         style={{
@@ -258,9 +265,9 @@ function FaqWidget({ items }: { items: Array<{ q: string; a: string }> }) {
         <details
           key={i}
           style={{
-            border: "1px solid rgba(255,255,255,0.12)",
+            border: "1px solid var(--border-color, rgba(255,255,255,0.12))",
             borderRadius: "var(--radius)",
-            background: "rgba(255,255,255,0.05)",
+            background: "var(--surface, rgba(255,255,255,0.05))",
             padding: "12px 16px",
           }}
         >
@@ -278,12 +285,18 @@ function withAutoplay(src: string): string {
   return `${src}${src.includes("?") ? "&" : "?"}autoplay=1`;
 }
 
-function VideoWidget({ props }: { props: Props }) {
+function VideoWidget({ props, nodeId, editing }: { props: Props; nodeId: string; editing: boolean }) {
   const url = String(props.url ?? "");
   const showStart = props.showPlayButton !== false;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [embedSrc, setEmbedSrc] = useState<string | null>(null);
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const watchedSrc = embedSrc ?? embedUrl(url);
+  const offer = offerOf(props);
+  const { tracked: watching, recorded, offerReached, clicked } = useVideoWatch(videoRef, frameRef, nodeId, isVideoFileUrl(url) ? url : watchedSrc, isVideoFileUrl(url) ? null : embedProviderOf(watchedSrc), offer && !editing ? offer.at : null);
+  // A followed player (watched, or waited on for its button) is bound to one frame and needs YouTube's player script switched on.
+  const followed = watching || (!!offer && !editing);
 
   // Start-button design options (color, size, opacity, shadow).
   const size = Math.min(180, Math.max(24, Number(props.playButtonSize) || 58));
@@ -339,6 +352,8 @@ function VideoWidget({ props }: { props: Props }) {
   // (served with range support, so seeking works); everything else embeds.
   const isFile = isVideoFileUrl(url);
   const awaitingStart = isFile ? !playing : !embedSrc;
+  const frameSrc = isFile ? "" : watchedSrc;
+  const provider = isFile ? null : embedProviderOf(frameSrc);
 
   return (
     <div style={{ position: "relative", width: "100%" }}>
@@ -356,7 +371,11 @@ function VideoWidget({ props }: { props: Props }) {
         />
       ) : (
         <iframe
-          src={embedSrc ?? embedUrl(url)}
+          // A tracked player is bound to one frame, so a new address gets a new one.
+          key={followed ? frameSrc : "video"}
+          ref={frameRef}
+          // YouTube only answers its player script when asked to in the address.
+          src={followed && provider === "youtube" ? `${frameSrc}${frameSrc.includes("?") ? "&" : "?"}enablejsapi=1` : frameSrc}
           title="Video"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture"
           allowFullScreen
@@ -380,6 +399,19 @@ function VideoWidget({ props }: { props: Props }) {
         >
           ▶
         </button>
+      )}
+      {recorded && (isFile || provider) && <p style={{ margin: "6px 0 0", fontSize: "0.72rem", color: "var(--muted)" }}>Your viewing of this video may be recorded, and linked to your details if you send a form here or opened a link sent to you.</p>}
+      {offer && (offerReached || editing) && (
+        <div style={{ marginTop: 14, textAlign: "center" }}>
+          <a
+            href={editing ? undefined : offer.url}
+            onClick={clicked}
+            style={{ display: "inline-block", padding: "14px 28px", borderRadius: "var(--radius)", background: "var(--button-bg, var(--accent))", color: "var(--button-text, #fff)", fontWeight: 800, textDecoration: "none" }}
+          >
+            {offer.text}
+          </a>
+          {editing ? <p style={{ margin: "6px 0 0", fontSize: "0.72rem", color: "var(--muted)" }}>Visitors see this button at {clock(offer.at)} of the video.</p> : null}
+        </div>
       )}
     </div>
   );
@@ -405,8 +437,8 @@ function BlogPostsWidget({ props }: { props: Props }) {
             style={{
               padding: 16,
               borderRadius: "var(--radius)",
-              border: "1px solid rgba(255,255,255,0.12)",
-              background: "rgba(255,255,255,0.05)",
+              border: "1px solid var(--border-color, rgba(255,255,255,0.12))",
+              background: "var(--surface, rgba(255,255,255,0.05))",
               display: "flex",
               flexDirection: "column",
               gap: 8,
@@ -437,7 +469,7 @@ function CategoryNavWidget({ props }: { props: Props }) {
           style={{
             padding: "7px 14px",
             borderRadius: 999,
-            border: "1px solid rgba(255,255,255,0.16)",
+            border: "1px solid var(--border-color, rgba(255,255,255,0.16))",
             background: i === 0 ? "var(--accent)" : "rgba(255,255,255,0.06)",
             color: i === 0 ? "var(--btn-text)" : "var(--text)",
             fontSize: "0.8rem",
@@ -488,8 +520,8 @@ function ShareWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
               width: 38,
               height: 38,
               borderRadius: "50%",
-              border: "1px solid rgba(255,255,255,0.16)",
-              background: "rgba(255,255,255,0.06)",
+              border: "1px solid var(--border-color, rgba(255,255,255,0.16))",
+              background: "var(--surface, rgba(255,255,255,0.06))",
               color: "var(--text)",
               display: "inline-flex",
               alignItems: "center",
@@ -517,7 +549,7 @@ function ShareWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
             width: 38,
             height: 38,
             borderRadius: "50%",
-            border: "1px solid rgba(255,255,255,0.16)",
+            border: "1px solid var(--border-color, rgba(255,255,255,0.16))",
             background: copied ? "var(--accent)" : "rgba(255,255,255,0.06)",
             color: copied ? "var(--btn-text)" : "var(--text)",
             display: "inline-flex",
@@ -593,8 +625,8 @@ function SubscribeWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
         width: "100%",
         padding: 18,
         borderRadius: "var(--radius)",
-        border: "1px solid rgba(255,255,255,0.12)",
-        background: "rgba(255,255,255,0.05)",
+        border: "1px solid var(--border-color, rgba(255,255,255,0.12))",
+        background: "var(--surface, rgba(255,255,255,0.05))",
         boxSizing: "border-box",
       }}
     >
@@ -613,7 +645,7 @@ function SubscribeWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
             padding: "11px 14px",
             borderRadius: "var(--radius)",
             border: "1px solid var(--muted)",
-            background: "rgba(255,255,255,0.06)",
+            background: "var(--surface, rgba(255,255,255,0.06))",
             color: "var(--text)",
             fontSize: "0.92rem",
             boxSizing: "border-box",
@@ -640,7 +672,7 @@ function SubscribeWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
           <span>{String(props.consentText ?? "I agree to receive emails and can unsubscribe at any time.")}</span>
         </label>
       )}
-      {error && <div style={{ fontSize: "0.75rem", color: "#F87171", marginTop: 8 }}>{error}</div>}
+      {error && <div style={{ fontSize: "0.75rem", color: "var(--destructive, #F87171)", marginTop: 8 }}>{error}</div>}
     </form>
   );
 }
@@ -849,7 +881,7 @@ function LogoShowcaseWidget({ props }: { props: Props }) {
       ) : null}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 18, alignItems: "center", justifyContent: "center" }}>
         {logos.map((logo, i) => (
-          <div key={i} title={logo.name || undefined} style={{ height: 48, minWidth: 96, display: "flex", alignItems: "center", justifyContent: "center", padding: "6px 12px", borderRadius: "var(--radius)", border: "1px solid rgba(255,255,255,0.12)", background: "rgba(255,255,255,0.05)" }}>
+          <div key={i} title={logo.name || undefined} style={{ height: 48, minWidth: 96, display: "flex", alignItems: "center", justifyContent: "center", padding: "6px 12px", borderRadius: "var(--radius)", border: "1px solid var(--border-color, rgba(255,255,255,0.12))", background: "var(--surface, rgba(255,255,255,0.05))" }}>
             {logo.url ? (
               <img src={logo.url} alt={logo.name || `Logo ${i + 1}`} style={{ maxHeight: 34, maxWidth: 120, objectFit: "contain", display: "block", filter: grayscale ? "grayscale(1)" : "none", opacity: grayscale ? 0.85 : 1 }} />
             ) : (
@@ -883,8 +915,8 @@ function TestimonialsWidget({ props }: { props: Props }) {
             margin: 0,
             padding: 18,
             borderRadius: "var(--radius)",
-            border: "1px solid rgba(255,255,255,0.12)",
-            background: "rgba(255,255,255,0.05)",
+            border: "1px solid var(--border-color, rgba(255,255,255,0.12))",
+            background: "var(--surface, rgba(255,255,255,0.05))",
             display: "flex",
             flexDirection: "column",
             gap: 8,
@@ -1004,8 +1036,8 @@ function QuestionnaireWidget({ props, ctx, scored }: { props: Props; ctx: Render
     width: "100%",
     padding: 20,
     borderRadius: "var(--radius)",
-    border: "1px solid rgba(255,255,255,0.12)",
-    background: "rgba(255,255,255,0.05)",
+    border: "1px solid var(--border-color, rgba(255,255,255,0.12))",
+    background: "var(--surface, rgba(255,255,255,0.05))",
     boxSizing: "border-box",
   };
 
@@ -1056,7 +1088,7 @@ function QuestionnaireWidget({ props, ctx, scored }: { props: Props; ctx: Render
               padding: "11px 14px",
               borderRadius: "var(--radius)",
               border: "1px solid var(--muted)",
-              background: "rgba(255,255,255,0.06)",
+              background: "var(--surface, rgba(255,255,255,0.06))",
               color: "var(--text)",
               fontSize: "0.92rem",
               boxSizing: "border-box",
@@ -1069,7 +1101,7 @@ function QuestionnaireWidget({ props, ctx, scored }: { props: Props; ctx: Render
             Submit
           </button>
         </div>
-        {error && <div style={{ fontSize: "0.75rem", color: "#F87171", marginTop: 8 }}>{error}</div>}
+        {error && <div style={{ fontSize: "0.75rem", color: "var(--destructive, #F87171)", marginTop: 8 }}>{error}</div>}
       </form>
     );
   }
@@ -1138,8 +1170,8 @@ function QuestionnaireWidget({ props, ctx, scored }: { props: Props; ctx: Render
 const CARD_SURFACE: React.CSSProperties = {
   padding: 16,
   borderRadius: "var(--radius)",
-  border: "1px solid rgba(255,255,255,0.12)",
-  background: "rgba(255,255,255,0.05)",
+  border: "1px solid var(--border-color, rgba(255,255,255,0.12))",
+  background: "var(--surface, rgba(255,255,255,0.05))",
   display: "flex",
   flexDirection: "column",
   gap: 6,
@@ -1319,7 +1351,7 @@ function ReviewsWidget({ props }: { props: Props }) {
                 <span style={{ opacity: 0.35 }}>{"★".repeat(5 - review.rating)}</span>
               </div>
               {review.source && (
-                <span style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.05em", textTransform: "uppercase", color: "var(--muted)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: 999, padding: "2px 8px" }}>
+                <span style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.05em", textTransform: "uppercase", color: "var(--muted)", border: "1px solid var(--border-color, rgba(255,255,255,0.16))", borderRadius: 999, padding: "2px 8px" }}>
                   {review.source}
                 </span>
               )}
@@ -1581,8 +1613,8 @@ function NavMenuWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
         gap: 8,
         padding: "10px 14px",
         borderRadius: "var(--radius)",
-        border: "1px solid rgba(255,255,255,0.12)",
-        background: "rgba(255,255,255,0.05)",
+        border: "1px solid var(--border-color, rgba(255,255,255,0.12))",
+        background: "var(--surface, rgba(255,255,255,0.05))",
         boxSizing: "border-box",
       }}
     >
@@ -2026,7 +2058,7 @@ function OrderFormWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
     padding: "11px 14px",
     borderRadius: "var(--radius)",
     border: "1px solid var(--muted)",
-    background: "rgba(255,255,255,0.06)",
+    background: "var(--surface, rgba(255,255,255,0.06))",
     color: "var(--text)",
     fontSize: "0.92rem",
     boxSizing: "border-box",
@@ -2041,8 +2073,8 @@ function OrderFormWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
         width: "100%",
         padding: 20,
         borderRadius: "var(--radius)",
-        border: "1px solid rgba(255,255,255,0.12)",
-        background: "rgba(255,255,255,0.05)",
+        border: "1px solid var(--border-color, rgba(255,255,255,0.12))",
+        background: "var(--surface, rgba(255,255,255,0.05))",
         boxSizing: "border-box",
       }}
     >
@@ -2068,7 +2100,7 @@ function OrderFormWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
           <span>{String(props.consentText ?? "I agree to be contacted about this order.")}</span>
         </label>
       )}
-      {error && <div style={{ fontSize: "0.78rem", color: "#F87171", marginBottom: 10 }}>{error}</div>}
+      {error && <div style={{ fontSize: "0.78rem", color: "var(--destructive, #F87171)", marginBottom: 10 }}>{error}</div>}
       <button
         type="submit"
         style={{
@@ -2210,7 +2242,7 @@ function SearchBarWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) {
           padding: "11px 14px",
           borderRadius: "var(--radius)",
           border: "1px solid var(--muted)",
-          background: "rgba(255,255,255,0.06)",
+          background: "var(--surface, rgba(255,255,255,0.06))",
           color: "var(--text)",
           fontSize: "0.92rem",
           boxSizing: "border-box",
@@ -2265,7 +2297,7 @@ function CollectionListWidget({ props, ctx }: { props: Props; ctx: RenderCtx }) 
             <div style={{ padding: 12, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
               <span style={{ fontWeight: 800, color: "var(--text)" }}>{collection.name || "Collection"}</span>
               {collection.count && (
-                <span style={{ fontSize: "0.7rem", fontWeight: 800, color: "var(--muted)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: 999, padding: "2px 8px" }}>
+                <span style={{ fontSize: "0.7rem", fontWeight: 800, color: "var(--muted)", border: "1px solid var(--border-color, rgba(255,255,255,0.16))", borderRadius: 999, padding: "2px 8px" }}>
                   {collection.count}
                 </span>
               )}
@@ -2717,7 +2749,7 @@ function ImagePicker({
             padding: "4px 8px",
             borderRadius: 6,
             background: "rgba(0,0,0,0.7)",
-            color: "#F87171",
+            color: "var(--destructive, #F87171)",
             fontSize: "0.64rem",
             whiteSpace: "nowrap",
           }}
@@ -2730,14 +2762,6 @@ function ImagePicker({
 }
 
 // ─── Registry ─────────────────────────────────────────────────────────────────
-
-function embedUrl(url: string): string {
-  const yt = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{6,})/);
-  if (yt) return `https://www.youtube.com/embed/${yt[1]}`;
-  const vimeo = url.match(/vimeo\.com\/(\d+)/);
-  if (vimeo) return `https://player.vimeo.com/video/${vimeo[1]}`;
-  return url;
-}
 
 export const WIDGETS: Record<ElementTypeName, WidgetDef> = {
   headline: {
@@ -2808,8 +2832,8 @@ export const WIDGETS: Record<ElementTypeName, WidgetDef> = {
                   width: 18,
                   height: 18,
                   borderRadius: 5,
-                  background: "var(--accent)",
-                  color: "#fff",
+                  background: "var(--secondary, var(--accent))",
+                  color: "var(--secondary-text, #fff)",
                   fontSize: 11,
                   fontWeight: 900,
                   display: "inline-flex",
@@ -2842,6 +2866,7 @@ export const WIDGETS: Record<ElementTypeName, WidgetDef> = {
         type: "select",
         options: [
           { value: "page", label: "Funnel page" },
+          { value: "next", label: "Next step in funnel" },
           { value: "url", label: "URL" },
           { value: "phone", label: "Phone call" },
           { value: "whatsapp", label: "WhatsApp" },
@@ -2872,7 +2897,9 @@ export const WIDGETS: Record<ElementTypeName, WidgetDef> = {
           e.preventDefault();
           return;
         }
-        if (linkType === "page" && props.pageId) {
+        if (linkType === "next") {
+          e.preventDefault(); // only a published funnel page knows its next step
+        } else if (linkType === "page" && props.pageId) {
           e.preventDefault();
           ctx.navigate(String(props.pageId));
         } else if (linkType === "phone") {
@@ -2977,8 +3004,11 @@ export const WIDGETS: Record<ElementTypeName, WidgetDef> = {
         key: "url",
         label: "Video URL (YouTube/Vimeo or self-hosted)",
         type: "text",
-        help: "Use the Upload button to self-host a video file on this server.",
+        help: "Use the Upload button to self-host a video file on this server. Funnel watch tracking works with uploaded files, YouTube and Vimeo.",
       },
+      { key: "offerText", label: "Offer button text", type: "text", help: "A button that appears under the video. Needs a link too." },
+      { key: "offerUrl", label: "Offer button link", type: "text" },
+      { key: "offerAt", label: "Show it at (seconds)", type: "number", help: "Uploaded files, YouTube and Vimeo." },
       {
         key: "showPlayButton",
         label: "Center start button",
@@ -2996,7 +3026,7 @@ export const WIDGETS: Record<ElementTypeName, WidgetDef> = {
       { key: "playButtonOpacity", label: "Opacity (%)", type: "number", help: "0–100." },
       { key: "playButtonShadow", label: "Glow shadow", type: "toggle" },
     ],
-    render: (props) => <VideoWidget props={props} />,
+    render: (props, ctx) => <VideoWidget props={props} nodeId={ctx.nodeId ?? ""} editing={ctx.mode === "editor"} />,
   },
   blogPosts: {
     type: "blogPosts",
@@ -3794,7 +3824,7 @@ export const WIDGETS: Record<ElementTypeName, WidgetDef> = {
     icon: "—",
     defaultProps: {},
     fields: [],
-    render: () => <hr style={{ width: "100%", border: "none", borderTop: "1px solid var(--muted)", opacity: 0.35, margin: 0 }} />,
+    render: () => <hr style={{ width: "100%", border: "none", borderTop: "1px solid var(--border-color, var(--muted))", opacity: 0.35, margin: 0 }} />,
   },
   spacer: {
     type: "spacer",
@@ -3838,6 +3868,7 @@ export const WIDGETS: Record<ElementTypeName, WidgetDef> = {
         options: [
           { value: "message", label: "Show message" },
           { value: "page", label: "Go to page" },
+          { value: "next", label: "Next step in funnel" },
           { value: "url", label: "Redirect URL" },
         ],
       },

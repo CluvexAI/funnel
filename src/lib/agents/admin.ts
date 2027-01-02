@@ -13,6 +13,7 @@ import { indexStatus } from "./memory-index";
 import { checkAgent } from "./conformance";
 import { PARAM_SCHEMAS } from "./params";
 import { wiringFor } from "./wiring";
+import { decisionView } from "./decision";
 import { keyStatus, PROVIDERS, providerFor } from "./keys";
 import { listOutputs } from "./output-store";
 import { isOverlayAgent } from "./use";
@@ -87,6 +88,7 @@ export function profilePayload(slug: string, now = Date.now()) {
     agent: { ...agent, classLabel: CLASS_LABEL[agent.cls], overlay: isOverlayAgent(slug) },
     paramSchema: PARAM_SCHEMAS[slug] ?? [],
     apiKey: keyStatus(slug),
+    decision: decisionView(slug, now),
     wiring: wiringFor(slug, agent.codePath),
     conformance: checkAgent(slug),
     live, draft, versions: listVersions(slug),

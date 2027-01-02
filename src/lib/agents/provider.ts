@@ -7,13 +7,17 @@
 //   - the main call fails (network error, timeout, 401, 403, 408, 429 or 5xx): the SAME request is sent once through OmniRoute;
 //   - the agent has no main key: OmniRoute answers by itself, when "use when no key" is on;
 //   - OmniRoute fails too: the caller gets the original response or error, so the agent uses its built-in fallback exactly as before.
-// A 400, 404, 413 or 422 is a bug in the request itself, so it is not retried elsewhere. One retry only, never a loop.
+// The Decision model (decision.ts) goes first: the agent's own chain of other models (Claude, OpenAI, LM Studio) is tried in order, each once, and a model
+// that just failed rests for a few minutes so the next calls skip it. OmniRoute stays the last route after the chain.
+// A 400, 404, 413 or 422 is a bug in the request itself, so it is not retried elsewhere. One retry only per model, never a loop.
 //
 // Server only.
 
+import { decisionSteps, isCoolingDown, noteFailure, type ResolvedStep } from "./decision";
 import { guardRequestInit, guardResponse } from "./guard-http";
 import { agentApiKey, backupFor, lmSettings, LM_DEFAULT_MODEL, LM_NO_KEY, openaiModel, openaiSettings, providerFor } from "./keys";
-import { getBackup } from "./store";
+import { CLAUDE_API_URL } from "./model";
+import { getBackup, getDecision } from "./store";
 import type { AgentRun } from "./types";
 
 type Block = { type?: string; text?: string; source?: { type?: string; url?: string; media_type?: string; data?: string } };
@@ -82,11 +86,50 @@ const MIN_BACKUP_MS = 5_000;
 export const ENGINE_HEADER = "x-agent-engine";
 export const MODEL_HEADER = "x-agent-backup-model";
 export const REASON_HEADER = "x-agent-failover-reason";
+/** The engine tag of an answer that came from the agent's Decision chain (another provider's model), as against "omniroute-backup". */
+export const PROVIDER_ENGINE = "provider-backup";
 
 const reasonOf = (err: unknown): string => {
   const name = (err as { name?: string } | null)?.name;
   return name === "TimeoutError" || name === "AbortError" ? "timeout" : "network";
 };
+
+const STEP_MS = 30_000;
+const cooldownMinutes = (slug: string): number => { try { return getDecision(slug).cooldownMin; } catch { return 10; } };
+
+/** One model of the Decision chain, answered in the Anthropic shape. A failure rests that model and returns null. */
+async function callStep(slug: string, s: ResolvedStep, body: Record<string, unknown>, signal: AbortSignal): Promise<Response | null> {
+  try {
+    let res: Response;
+    if (s.provider === "claude") {
+      res = await fetch(CLAUDE_API_URL, { method: "POST", headers: { "content-type": "application/json", "x-api-key": s.key, "anthropic-version": "2023-06-01" }, body: JSON.stringify({ ...body, model: s.model }), signal });
+    } else if (s.provider === "openai") {
+      res = await chatCompletions({ baseUrl: openaiSettings().baseUrl, key: s.key, body, model: s.model, signal, openai: true });
+    } else {
+      res = await chatCompletions({ baseUrl: lmSettings().baseUrl, key: s.key, body, model: s.model, signal });
+    }
+    if (!res.ok) { noteFailure(s.provider, s.model, String(res.status), cooldownMinutes(slug)); return null; }
+    return res;
+  } catch (err) {
+    noteFailure(s.provider, s.model, reasonOf(err), cooldownMinutes(slug));
+    return null;
+  }
+}
+
+/** The same request through the agent's Decision chain: each model in order until one answers. Tagged so the run log says which model answered and why. Null when the chain is off, empty or every model failed. */
+async function callChain(slug: string, body: Record<string, unknown>, signal: AbortSignal | undefined, reason: string, timeoutMs: number, mainModel: string): Promise<Response | null> {
+  const deadline = Date.now() + Math.max(MIN_BACKUP_MS, timeoutMs);
+  for (const s of decisionSteps(slug, mainModel)) {
+    const left = deadline - Date.now();
+    if (left < 1_000) break;
+    const res = await callStep(slug, s, body, AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(Math.min(left, STEP_MS))]));
+    if (!res) continue;
+    const text = await res.text().catch(() => "");
+    if (!text) continue;
+    return new Response(text, { status: 200, headers: { "content-type": "application/json", [ENGINE_HEADER]: PROVIDER_ENGINE, [MODEL_HEADER]: s.model, [REASON_HEADER]: reason, "x-agent-backup-provider": s.provider } });
+  }
+  return null;
+}
 
 /** The same request through OmniRoute, answered in the Anthropic shape and tagged so the run log can say who answered. Null when it is not set up or it fails too. */
 async function callBackup(slug: string, body: Record<string, unknown>, signal: AbortSignal | undefined, reason: string, timeoutMs: number): Promise<Response | null> {
@@ -109,14 +152,24 @@ export async function backupAnswer(
   body: { system?: string; user: string; maxTokens?: number; temperature?: number },
   reason: string,
   budgetMs = DEFAULT_BUDGET_MS,
-): Promise<{ text: string; model: string; reason: string; tokensIn: number; tokensOut: number } | null> {
+  mainModel = "",
+): Promise<{ text: string; model: string; reason: string; tokensIn: number; tokensOut: number; /** Who answered: a provider of the Decision chain, or OmniRoute. */ via: "claude" | "openai" | "lmstudio" | "omniroute" } | null> {
+  const asked = { system: body.system ?? "", messages: [{ role: "user", content: body.user }], max_tokens: body.maxTokens ?? 2048, ...(body.temperature !== undefined ? { temperature: body.temperature } : {}) };
+  const chained = await callChain(slug, asked, undefined, reason, budgetMs, mainModel);
+  if (chained) {
+    try {
+      const j = (await chained.json()) as { content?: { text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
+      const text = String(j.content?.[0]?.text ?? "");
+      if (text) return { text, model: chained.headers.get(MODEL_HEADER) ?? "", reason, tokensIn: Number(j.usage?.input_tokens) || 0, tokensOut: Number(j.usage?.output_tokens) || 0, via: (chained.headers.get("x-agent-backup-provider") ?? "claude") as "claude" | "openai" | "lmstudio" };
+    } catch { /* fall through to OmniRoute */ }
+  }
   if (reason === "missing-key" && !getBackup(slug).onMissingKey) return null;
   const res = await callBackup(slug, { system: body.system ?? "", messages: [{ role: "user", content: body.user }], max_tokens: body.maxTokens ?? 2048, ...(body.temperature !== undefined ? { temperature: body.temperature } : {}) }, undefined, reason, budgetMs);
   if (!res) return null;
   try {
     const j = (await res.json()) as { content?: { text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
     const text = String(j.content?.[0]?.text ?? "");
-    return { text, model: res.headers.get(MODEL_HEADER) ?? "", reason, tokensIn: Number(j.usage?.input_tokens) || 0, tokensOut: Number(j.usage?.output_tokens) || 0 };
+    return { text, model: res.headers.get(MODEL_HEADER) ?? "", reason, tokensIn: Number(j.usage?.input_tokens) || 0, tokensOut: Number(j.usage?.output_tokens) || 0, via: "omniroute" };
   } catch {
     return null;
   }
@@ -124,6 +177,7 @@ export async function backupAnswer(
 
 /** What a finished call tells the run log: the engine, and for a backup answer the model and why the main call was not used. Spread it into `call.log({ ... })`. */
 export function runTags(res: Response | undefined | null, base: "claude" | "local" = "claude"): { engine: AgentRun["engine"]; backupModel?: string; failoverReason?: string } {
+  if (res?.headers?.get(ENGINE_HEADER) === PROVIDER_ENGINE) return { engine: PROVIDER_ENGINE, backupModel: res.headers.get(MODEL_HEADER) ?? "", failoverReason: res.headers.get(REASON_HEADER) ?? "" };
   if (res?.headers?.get(ENGINE_HEADER) === "omniroute-backup") return { engine: "omniroute-backup", backupModel: res.headers.get(MODEL_HEADER) ?? "", failoverReason: res.headers.get(REASON_HEADER) ?? "" };
   return { engine: base };
 }
@@ -153,8 +207,18 @@ function modelFetchInner(slug: string, opts: { budgetMs?: number; noTools?: bool
     }
 
     const started = Date.now();
+    // The model this call asks first, and the other models the agent may move to (its Decision chain) if this one cannot answer.
+    const mainModel = oa ? openaiModel(body.model, openaiSettings().model) : lm ? lmModel(body.model, lmSettings().model) : String(body.model ?? "");
+    const restMin = cooldownMinutes(slug);
+    const hasChain = decisionSteps(slug, mainModel).length > 0;
+    const hasBackup = Boolean(backup) || hasChain;
+    // A model that failed a moment ago (out of quota, a refused key) is left alone: go straight to the chain, and come back to it only if the chain cannot answer.
+    if (hasChain && isCoolingDown(prov, mainModel)) {
+      const early = await callChain(slug, body, init?.signal ?? undefined, "cooling-down", budget, mainModel);
+      if (early) return early;
+    }
     // With a backup ready the main call gets a share of the time; without one it runs exactly as today, on the caller's own signal.
-    const signal = backup ? AbortSignal.any([...(init?.signal ? [init.signal] : []), AbortSignal.timeout(Math.round(budget * PRIMARY_SHARE))]) : init?.signal ?? undefined;
+    const signal = hasBackup ? AbortSignal.any([...(init?.signal ? [init.signal] : []), AbortSignal.timeout(Math.round(budget * PRIMARY_SHARE))]) : init?.signal ?? undefined;
     const main = async (): Promise<Response> => {
       if (oa) {
         // OpenAI: the agent's own request (system, messages, limits) is sent as a chat request. Tools (function calling) are Claude-only for now.
@@ -162,7 +226,7 @@ function modelFetchInner(slug: string, opts: { budgetMs?: number; noTools?: bool
         return chatCompletions({ baseUrl: s.baseUrl, key, body, model: openaiModel(body.model, s.model), signal, openai: true });
       }
       if (!lm) {
-        const sent = backup ? { ...init, signal } : init;
+        const sent = hasBackup ? { ...init, signal } : init;
         // An agent with tools (Connectors tab) gets them attached and the calls run for it; an agent with none sends exactly this request, untouched.
         if (!opts.noTools) {
           const withTools = await (await import("./tools")).claudeToolLoop(slug, input, sent, body, { depth: opts.depth, trail: opts.trail });
@@ -179,12 +243,18 @@ function modelFetchInner(slug: string, opts: { budgetMs?: number; noTools?: bool
       res = await main();
     } catch (err) {
       if (init?.signal?.aborted) throw err; // the caller gave up: nothing to retry
+      noteFailure(prov, mainModel, reasonOf(err), restMin);
+      const chained = hasChain ? await callChain(slug, body, init?.signal ?? undefined, reasonOf(err), budget - (Date.now() - started), mainModel) : null;
+      if (chained) return chained;
       const rescued = backup ? await callBackup(slug, body, init?.signal ?? undefined, reasonOf(err), budget - (Date.now() - started)) : null;
       if (rescued) return rescued;
       throw err;
     }
-    if (backup && shouldFailOver(res.status)) {
-      const rescued = await callBackup(slug, body, init?.signal ?? undefined, String(res.status), budget - (Date.now() - started));
+    if (hasBackup && shouldFailOver(res.status)) {
+      noteFailure(prov, mainModel, String(res.status), restMin);
+      const chained = hasChain ? await callChain(slug, body, init?.signal ?? undefined, String(res.status), budget - (Date.now() - started), mainModel) : null;
+      if (chained) return chained;
+      const rescued = !backup ? null : await callBackup(slug, body, init?.signal ?? undefined, String(res.status), budget - (Date.now() - started));
       if (rescued) return rescued;
     }
     return res;

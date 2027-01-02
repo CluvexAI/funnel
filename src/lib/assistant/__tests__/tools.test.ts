@@ -31,7 +31,7 @@ describe("the day and the limit", () => {
 
 describe("which tools need a tap", () => {
   it("only the two that spend credits wait for a confirm", () => {
-    expect([...CONFIRM_TOOLS]).toEqual(["find_leads", "run_audit"]);
+    expect([...CONFIRM_TOOLS]).toEqual(["find_leads", "run_audit", "build_funnel"]);
     for (const t of CONFIRM_TOOLS) expect(needsConfirm(t)).toBe(true);
     for (const t of READ_TOOLS) { expect(needsConfirm(t), t).toBe(false); expect(isTool(t)).toBe(true); }
     expect(isTool("send_whatsapp")).toBe(false);

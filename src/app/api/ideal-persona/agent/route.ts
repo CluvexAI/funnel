@@ -5,7 +5,9 @@ import { connection } from "next/server";
 import type { NextRequest } from "next/server";
 import { done, failure, readJson } from "@/lib/auth/http";
 import { metered } from "@/lib/credits/meter";
+import { openIcpCall, pausedMessage } from "@/lib/ideal-persona/agent-config";
 import { AgentError, askAgent, checkTurns, MAX_SETS_IN_CONTEXT } from "@/lib/ideal-persona/agent";
+import { ICP_AGENTS } from "@/lib/ideal-persona/slugs";
 import { getSet } from "@/lib/ideal-persona/store";
 import { currentWorkspace } from "@/lib/workspace-context";
 import { ownerRoute } from "@/lib/workspace-guard";
@@ -23,6 +25,7 @@ function tooFast(key: string, now = Date.now()): boolean {
 }
 
 const STATUS: Record<string, number> = { not_configured: 503, model_missing: 503, rejected: 502, busy: 429, upstream: 502, empty: 502 };
+const PAUSED = "paused";
 
 export const POST = ownerRoute(async (request: NextRequest) => {
   await connection();
@@ -40,7 +43,10 @@ export const POST = ownerRoute(async (request: NextRequest) => {
   if (tooFast(ws ?? "agency")) return failure({ error: "Too many questions. Wait a minute and try again.", code: "throttled", status: 429 });
 
   try {
-    const paid = await metered(ws, TOOL, () => askAgent(turns, sets), { units: 1 });
+    // The agent is registered in Admin > AI agents: its pause switch, spend cap, key, model and extra instructions apply
+    const call = openIcpCall(ICP_AGENTS.analyst, { maxTokens: 1200, task: turns[turns.length - 1].content.slice(0, 200), action: "answer" });
+    if (call.stopped) return failure({ error: pausedMessage(call.why), code: PAUSED, status: 503 });
+    const paid = await metered(ws, TOOL, () => askAgent(turns, sets, { call: { ...call, rescue: async (r) => { const out = await call.backup({ system: r.system, user: r.user, maxTokens: r.maxTokens }, r.reason, r.mainModel); return out ? { ...out, engine: out.via === "omniroute" ? "omniroute-backup" as const : "provider-backup" as const } : null; } } }), { units: 1 });
     if (!paid.ok) return failure({ error: paid.error, code: paid.code, status: paid.status });
     return done({ reply: paid.value.reply, model: paid.value.model, sets: sets.length });
   } catch (error) {

@@ -3,6 +3,8 @@
 // Everything here works through `ToolDeps`, so it can be tested without the real search, audit store or credits.
 
 import { LIBRARY_TOOLS } from "@/lib/tool-library/catalogue";
+import { STEP_TYPES } from "@/lib/websites/funnels/graph";
+import { FUNNEL_KINDS, cleanFunnelSpec, stepNames, type BuiltFunnel, type FunnelSpec } from "@/lib/websites/funnels/build";
 import { appOn, libraryOn } from "./admin-store";
 import { indiaDay } from "./limits";
 import type { Card } from "./store";
@@ -23,6 +25,8 @@ export interface ToolDeps {
   /** The reseller's saved pipeline document, or null when there is none yet. */
   crm: () => unknown | null;
   actionsRanToday: () => number;
+  /** Makes a new website with the funnel's pages, and the funnel joining them. Nothing is published. */
+  buildFunnel: (spec: FunnelSpec) => BuiltFunnel;
   /** Charges credits for the work and returns them if it throws (lib/credits/meter.ts). */
   charge: <T>(tool: string, units: number, run: () => Promise<T>) => Promise<Charged<T>>;
 }
@@ -37,6 +41,7 @@ export const OPENABLE: Record<string, { label: string; href: string }> = {
   "social-media": { label: "Social Media", href: "/social-media" },
   "client-portals": { label: "Client Portals", href: "/client-portals" },
   "ideal-persona": { label: "Ideal Customer Persona", href: "/ideal-persona" },
+  funnels: { label: "Funnels", href: "/website-builder" },
   apps: { label: "All apps", href: "/apps" },
 };
 
@@ -48,7 +53,7 @@ export function openableNow(): Record<string, { label: string; href: string }> {
   return out;
 }
 
-export const CONFIRM_TOOLS = ["find_leads", "run_audit"] as const;
+export const CONFIRM_TOOLS = ["find_leads", "run_audit", "build_funnel"] as const;
 export const READ_TOOLS = ["audit_status", "draft_whatsapp", "list_pipeline", "daily_summary", "open_tool"] as const;
 export const needsConfirm = (name: string): boolean => (CONFIRM_TOOLS as readonly string[]).includes(name);
 export const isTool = (name: string): boolean => needsConfirm(name) || (READ_TOOLS as readonly string[]).includes(name);
@@ -57,6 +62,7 @@ const str = (_kind: "s", description: string) => ({ type: "string", description 
 const BASE_DEFS = [
   { name: "find_leads", description: "Search local businesses by kind and city. Costs credits, so the reseller confirms first.", input_schema: { type: "object", properties: { query: str("s", "Kind of business, for example dentist or yoga studio"), city: str("s", "City or area, for example Pune") }, required: ["query", "city"] } },
   { name: "run_audit", description: "Run an AI audit report for one business. Costs credits, so the reseller confirms first. quick is cheaper; deep also crawls the website.", input_schema: { type: "object", properties: { name: str("s", "Business name"), website: str("s", "Business website, if known"), city: str("s", "City, if known"), depth: { type: "string", enum: ["quick", "deep"] } }, required: ["name"] } },
+  { name: "build_funnel", description: "You CAN build funnels with this tool: use it whenever the reseller asks for a funnel, even if older instructions list other tools only. It builds a new funnel (a new website with one page per step, joined in order) for any business. The reseller confirms first; it is free and nothing is published. Write short plain copy for each step from what the reseller told you. Never invent prices, discounts, reviews, guarantees or results: leave a field out and the page keeps an 'Add your ...' placeholder. Leave steps out to use the usual steps for the kind.", input_schema: { type: "object", properties: { name: str("s", "Funnel name, for example Smile Dental free check-up"), kind: { type: "string", enum: Object.keys(FUNNEL_KINDS) }, steps: { type: "array", maxItems: 8, items: { type: "object", properties: { type: { type: "string", enum: [...STEP_TYPES] }, headline: str("s", "Page headline"), text: str("s", "One or two sentences under the headline"), button: str("s", "Button or form button label"), bullets: { type: "array", items: { type: "string" }, maxItems: 6 } }, required: ["type"] } } }, required: ["name", "kind"] } },
   { name: "audit_status", description: "Progress, score and report link of an audit the reseller already started. Give the audit id or the business name.", input_schema: { type: "object", properties: { id: str("s", "Audit id"), name: str("s", "Business name (or part of it)") } } },
   { name: "draft_whatsapp", description: "Make a WhatsApp link with your drafted message. Nothing is sent; the reseller presses send.", input_schema: { type: "object", properties: { phone: str("s", "Phone number with country code, if known"), message: str("s", "The message you wrote, short and polite") }, required: ["message"] } },
   { name: "list_pipeline", description: "The reseller's leads by stage, and follow-ups that are overdue. Optionally one pipeline by name.", input_schema: { type: "object", properties: { pipeline: str("s", "Pipeline name, optional") } } },
@@ -90,6 +96,11 @@ export function propose(name: string, raw: unknown, d: ToolDeps): Proposal {
     const depth = a.depth === "deep" ? "deep" : "quick";
     return { ok: true, args: { business: biz, depth }, summary: `${depth === "deep" ? "Deep" : "Quick"} audit of ${String(biz.name)}`, credits: depth === "deep" ? price.deep : price.quick };
   }
+  if (name === "build_funnel") {
+    const spec = cleanFunnelSpec(a);
+    if (!spec) return { ok: false, text: "The funnel needs a name." };
+    return { ok: true, args: { spec }, summary: `Build the ${FUNNEL_KINDS[spec.kind].label.toLowerCase()} "${spec.name}": ${stepNames(spec).join(" → ")}`, credits: 0 };
+  }
   return { ok: false, text: `${name} does not need a confirm step.` };
 }
 
@@ -115,6 +126,13 @@ export async function runConfirmed(tool: string, args: Record<string, unknown>, 
     if (!out.ok) return { ok: false, text: out.error, cards: [] };
     const a = out.value;
     return { ok: true, text: `Audit started for ${a.name}. It takes a few minutes; ask me for its status.`, cards: [{ type: "audit", id: a.id, name: a.name, status: a.status, percent: a.percent, score: a.score, href: `/ai-audit/${a.id}` }] };
+  }
+  if (tool === "build_funnel") {
+    const spec = cleanFunnelSpec(args.spec);
+    if (!spec) return { ok: false, text: "That funnel description could not be read. Ask me again.", cards: [] };
+    const built = d.buildFunnel(spec);
+    if (!built.ok) return { ok: false, text: built.error, cards: [] };
+    return { ok: true, text: `Built "${built.name}" with ${built.steps.length} steps. Open it to edit the pages; nothing is published yet.`, cards: [{ type: "funnel", name: built.name, steps: built.steps, href: `/website-builder/funnels/${built.id}`, editHref: `/website-builder/${built.siteId}/editor` }] };
   }
   return { ok: false, text: "That action is not one the assistant can run.", cards: [] };
 }

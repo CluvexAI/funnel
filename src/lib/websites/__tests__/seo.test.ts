@@ -215,3 +215,45 @@ describe("other-language versions and template titles", () => {
     }
   });
 });
+
+describe("Build structured data", () => {
+  const withSeo = (seo: Record<string, unknown>): FunnelDoc => {
+    const d = mk();
+    d.pages[0] = { ...d.pages[0], seo: { title: "", description: "", image: "", noindex: false, ...seo } } as (typeof d.pages)[number];
+    return migrateDoc(JSON.parse(JSON.stringify(d)))!;
+  };
+  const graphOf = (d: FunnelDoc) => jsonLd(d, d.pages[0], "Hearth Bakery", W)["@graph"] as Record<string, unknown>[];
+
+  it("writes the page types from the dropdown", () => {
+    for (const [schema, type] of [["localbusiness", "LocalBusiness"], ["organization", "Organization"], ["product", "Product"], ["event", "Event"]] as const) {
+      const d = withSeo({ schema });
+      expect(graphOf(d).some((n) => n["@id"] === "https://hearth.example/#page" && n["@type"] === type), schema).toBe(true);
+    }
+  });
+
+  it("turns a block into JSON-LD, leaves empty properties out and turns an address into a PostalAddress", () => {
+    const d = withSeo({ blocks: [{ type: "LocalBusiness", props: [
+      { name: "name", value: "Hearth Bakery" }, { name: "telephone", value: "+91 20 5550 1234" }, { name: "priceRange", value: "" },
+      { name: "address", value: "12 Baker Street, Pune" }, { name: "image", value: "/api/uploads/u1/shop.jpg" },
+    ] }] });
+    const node = graphOf(d).find((n) => n["@type"] === "LocalBusiness")!;
+    expect(node.name).toBe("Hearth Bakery");
+    expect(node.telephone).toBe("+91 20 5550 1234");
+    expect("priceRange" in node).toBe(false);
+    expect(node.address).toEqual({ "@type": "PostalAddress", streetAddress: "12 Baker Street, Pune" });
+    expect(node.image).toBe("https://hearth.example/api/uploads/u1/shop.jpg");
+  });
+
+  it("drops what is not allowed: unknown types, bad property names, markup, non-https links, empty blocks, and caps the count", () => {
+    const d = withSeo({ blocks: [
+      { type: "Hacker", props: [{ name: "name", value: "x" }] },
+      { type: "Product", props: [{ name: "@type", value: "Evil" }, { name: "bad name", value: "x" }, { name: "name", value: "<b>Loaf</b>" }, { name: "url", value: "javascript:alert(1)" }, { name: "image", value: "http://insecure.example/a.png" }] },
+      { type: "Event", props: [{ name: "name", value: "" }] },
+      ...Array.from({ length: 10 }, (_, i) => ({ type: "Person", props: [{ name: "name", value: `P${i}` }] })),
+    ] });
+    const blocks = d.pages[0].seo!.blocks!;
+    expect(blocks.length).toBe(6);
+    expect(blocks[0]).toEqual({ type: "Product", props: [{ name: "name", value: "bLoafb" }] });
+    expect(jsonLdText(jsonLd(d, d.pages[0], "Hearth Bakery", W))).not.toContain("javascript:");
+  });
+});

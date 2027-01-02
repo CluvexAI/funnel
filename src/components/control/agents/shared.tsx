@@ -20,6 +20,7 @@ export const TABS = [
   { id: "rules", label: "Rules" },
   { id: "tiers", label: "Approval tiers" },
   { id: "connectors", label: "Connectors" },
+  { id: "decision", label: "Decision model" },
   { id: "skill-library", label: "Skill library" },
   { id: "memory", label: "Memory" },
   { id: "talk", label: "Talk" },

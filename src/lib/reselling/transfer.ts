@@ -11,6 +11,7 @@ import { resolveAccess } from "@/lib/admin/access";
 import { effectiveAccountState } from "@/lib/auth/account-state";
 import { getAuthDb, type AuthUser } from "@/lib/auth/store";
 import { moveInbox, readCrm, readInbox, writeCrm } from "@/lib/crm/store";
+import { carryOptOuts } from "@/lib/reactivation/run";
 import { readReselling, writeReselling } from "@/lib/reselling/store";
 import { safeWs } from "@/lib/workspace";
 
@@ -151,6 +152,7 @@ export function runResellerTransfers(now = Date.now()): TransferReport[] {
     try {
       const fromName = names.get(from) || u.name || "a former reseller";
       const crm = moveCrm(from, host.id, fromName);
+      carryOptOuts(from, host.id);
       const clients = moveClients(from, host.id);
       if (crm.leads || crm.waiting || clients) {
         out.push({ from, to: host.id, leads: crm.leads, waiting: crm.waiting, clients, note: crm.note });

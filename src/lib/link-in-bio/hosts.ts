@@ -5,9 +5,11 @@
 
 import { docIO } from "@/lib/insforge/doc-store";
 import { currentWorkspace } from "@/lib/workspace-context";
-import { dnsHolds, domainServes, wantsCertificate, type BioDomain, type BioPage, type DomainSsl, type DomainStatus } from "./shared";
+import { dnsHolds, domainServes, wantsCertificate, type BioDomain, type BioPage, type DomainSsl, type DomainStatus, wwwPairOf } from "./shared";
 
 export interface HostEntry {
+  /** The paired www or bare name of a website domain. */
+  alias?: boolean;
   /** Workspace id ("" = the agency). */
   ws: string;
   pageId: string;
@@ -55,10 +57,18 @@ export const entryOf = (ws: string | null, p: BioPage): HostEntry | null =>
     : null;
 
 /** The host names a domain answers to: a name-server domain also answers on www. */
-export const hostKeysOf = (d: { hostname: string; method?: string }): string[] => {
+export const hostKeysOf = (d: { hostname: string; method?: string; pairWww?: boolean }): string[] => {
   const h = hostKey(d.hostname);
+  const other = d.pairWww ? wwwPairOf(h) : null;
+  if (other) return [h, other];
   return d.method === "nameservers" && !h.startsWith("www.") ? [h, `www.${h}`] : [h];
 };
+
+/** The index rows for one domain. A paired www or bare name is marked, so a claim made by name always wins over it. */
+export function withAliases(entry: HostEntry, domain: { hostname: string; method?: string; pairWww?: boolean }): Record<string, HostEntry> {
+  const alias = domain.pairWww ? wwwPairOf(hostKey(domain.hostname)) : null;
+  return Object.fromEntries(hostKeysOf(domain).map((k) => [k, k === alias ? { ...entry, alias: true } : entry]));
+}
 
 /** Called by the store after every change to a page (or its removal) so the index never drifts. */
 export function syncHost(ws: string | null, page: BioPage | { id: string }, removed = false): void {
@@ -74,12 +84,15 @@ export function syncHost(ws: string | null, page: BioPage | { id: string }, remo
 }
 
 /** The same bookkeeping for a Website Builder site: forget what this id held, record what it holds now (nothing when `entry` is null). */
-export function syncHostFor(ws: string | null, id: string, domain: { hostname: string; method?: string } | null | undefined, entry: HostEntry | null): void {
+export function syncHostFor(ws: string | null, id: string, domain: { hostname: string; method?: string; pairWww?: boolean } | null | undefined, entry: HostEntry | null): void {
   const db = load(true);
   const key = wsKey(ws);
   let changed = false;
   for (const [h, e] of Object.entries(db.hosts)) if (e.pageId === id && e.ws === key) { delete db.hosts[h]; changed = true; }
-  if (entry && domain) { for (const k of hostKeysOf(domain)) db.hosts[k] = entry; changed = true; }
+  if (entry && domain) {
+    for (const [k, e] of Object.entries(withAliases(entry, domain))) if (!e.alias || !db.hosts[k]) db.hosts[k] = e;
+    changed = true;
+  }
   if (changed) save(db);
 }
 
@@ -102,7 +115,7 @@ export function lookupHost(host: string): HostEntry | null {
 }
 /** The domain a website is live on right now, for a site's public name; null when it has none. Answers from the cached index. */
 export function liveSiteHost(slug: string): string | null {
-  for (const [host, e] of Object.entries(load().hosts)) if (e.kind === "site" && e.slug === slug && servesNow(e)) return host;
+  for (const [host, e] of Object.entries(load().hosts)) if (e.kind === "site" && !e.alias && e.slug === slug && servesNow(e)) return host;
   return null;
 }
 export const servesNow = (e: HostEntry, now = Date.now()): boolean => domainServes(e, e.published, now);

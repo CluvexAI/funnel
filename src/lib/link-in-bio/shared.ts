@@ -103,6 +103,8 @@ export interface BioDomain {
   sslNextAt?: number;
   /** "records": the owner adds DNS records at their registrar (any host). "nameservers": the owner points a main domain's name servers at the platform's DNS provider. */
   method?: "records" | "nameservers";
+  /** Websites, records method: the bare domain and its www name answer as one. */
+  pairWww?: boolean;
   /** Name-server method: the provider's zone for this domain and the name servers it assigned. */
   zoneId?: string;
   nameServers?: string[];
@@ -121,6 +123,12 @@ export const wantsCertificate = (d: DomainShape, published: boolean, now: number
 export const domainServes = (d: DomainShape | null | undefined, published: boolean, now: number): boolean => !!d && wantsCertificate(d, published, now) && sslOf(d) === "active";
 /** The domain visitors can use today, or "". */
 export const liveHostOf = (p: { domain?: (BioDomain) | null; published: boolean }, now = Date.now()): string => (p.domain && domainServes(p.domain, p.published, now) ? p.domain.hostname : "");
+
+const TWO_PART_ENDINGS = /\.(co|net|org|gen|firm|ind|ac|edu)\.in$|\.(co|org)\.uk$|\.(com|net|org)\.au$|\.(co\.nz|co\.za|com\.sg|com\.br)$/;
+/** "brand.com" or "brand.co.in": a domain itself, not a name under one. */
+export const isBareDomain = (host: string): boolean => host.split(".").length === (TWO_PART_ENDINGS.test(host) ? 3 : 2);
+/** The www name of a bare domain and the other way round; null for any other subdomain. */
+export const wwwPairOf = (host: string): string | null => (isBareDomain(host) ? `www.${host}` : host.startsWith("www.") && isBareDomain(host.slice(4)) ? host.slice(4) : null);
 
 export interface BioPage {
   id: string;

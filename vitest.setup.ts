@@ -10,3 +10,7 @@ process.env.AI_MEETING_DEMOS_PATH ||= path.join(mkdtempSync(path.join(os.tmpdir(
 process.env.AGENT_NOTIFICATIONS_PATH ||= path.join(mkdtempSync(path.join(os.tmpdir(), "cluvex-test-notify-")), "agent-notifications.json");
 // And conversations with agents.
 process.env.AGENT_CONVERSATIONS_PATH ||= path.join(mkdtempSync(path.join(os.tmpdir(), "cluvex-test-convo-")), "agent-conversations.json");
+// Websites, funnels and their leads: a suite that restores its env too early once added test funnels to the owner's list.
+const scratch = mkdtempSync(path.join(os.tmpdir(), "cluvex-test-sites-"));
+for (const [k, f] of [["WEBSITES_STORE_PATH", "sites"], ["WEBSITE_FUNNELS_STORE_PATH", "funnels"], ["CRM_STORE_PATH", "crm"], ["CRM_INBOX_PATH", "inbox"], ["SLUG_REGISTRY_PATH", "slugs"], ["LINK_IN_BIO_HOSTS_PATH", "hosts"]])
+  process.env[k] ||= path.join(scratch, `${f}.json`);

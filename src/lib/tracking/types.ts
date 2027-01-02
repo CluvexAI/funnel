@@ -35,7 +35,13 @@ export interface Destination {
   /** Meta only: also load this pixel's browser script on funnel pages (base code + PageView), so Meta can detect it and the page view is tracked. */
   loadPixel?: boolean;
   createdAt: number;
+  /** Set on a funnel's own destination (entered on its Ads tracking tab): it gets that funnel's events only, in that workspace. */
+  funnelId?: string;
+  workspaceId?: string | null;
 }
+
+/** "lead" and "won" are about a contact; the others are something a visitor did on a funnel page. */
+export type EventName = "lead" | "won" | "demo50" | "demo90" | "offer";
 
 export interface TrackedEvent {
   id: string; // event_id
@@ -43,7 +49,10 @@ export interface TrackedEvent {
   workspaceId: string | null;
   pipelineId: string;
   page: string;
-  name: "lead" | "won";
+  name: EventName;
+  funnelId?: string;
+  /** The visitor declined the funnel's consent banner: recorded, and sent to no ad platform. */
+  withheld?: boolean;
   value?: number; currency?: string;
   consented: boolean;
   /** Raw server-side only: used to build the platform payloads at send time. Trimmed when the event is pruned. */

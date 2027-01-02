@@ -4,6 +4,8 @@ import { NextResponse } from "next/server";
 import { done, failure, readJson } from "@/lib/auth/http";
 import { nameserversAvailable } from "@/lib/link-in-bio/nameservers";
 import { ownerRoute } from "@/lib/workspace-guard";
+import { domainSetup } from "@/lib/websites/domain-setup";
+import { currentWorkspace } from "@/lib/workspace-context";
 import { connectSiteDomain, connectSiteNameservers, removeSiteDomain, siteDomainView, verifySiteDomain } from "@/lib/websites/domain";
 import { getSite } from "@/lib/websites/store";
 
@@ -15,7 +17,9 @@ export const GET = ownerRoute(async (_request: NextRequest, { params }: Ctx) => 
   await connection();
   const s = getSite((await params).id);
   if (!s) return failure({ error: "Website not found.", code: "not_found", status: 404 });
-  return done({ domain: siteDomainView(s), nameserversAvailable: nameserversAvailable() });
+  const nameservers = nameserversAvailable();
+  const setup = await domainSetup({ admin: currentWorkspace() === null, nameservers });
+  return done({ domain: siteDomainView(s), nameserversAvailable: nameservers, setup });
 }, ["admin", "reseller"]);
 
 export const POST = ownerRoute(async (request: NextRequest, { params }: Ctx) => {

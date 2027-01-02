@@ -558,7 +558,10 @@ export default function ConsoleShell({
       <AttentionPopups />
       <ConfirmHost />
 
-      <AssistantLauncher />
+      {/* usePathname() is runtime-only data: keep it inside Suspense, like the sidebar, so the route can still prerender */}
+      <Suspense fallback={null}>
+        <AssistantLauncher />
+      </Suspense>
       <Sidebar />
       <Topbar />
 

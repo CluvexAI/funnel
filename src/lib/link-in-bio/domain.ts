@@ -17,7 +17,7 @@ import { allWorkspaces, currentWorkspace, runInWorkspace } from "@/lib/workspace
 import { allHosts, domainCap, entryOf, hostKey, hostKeysOf, indexBuilt, replaceIndex, setDomainCap, wsKey, type HostEntry } from "./hosts";
 import { nameserversAvailable, zoneProviderFromEnv, zoneTarget, checkDelegation, type DnsZoneProvider, type NsResolver } from "./nameservers";
 import { probeTls, provisionerFromEnv, requestedProvisioner, type DomainProvisioner } from "./provision";
-import { LAPSE_AFTER_MISSES, LAPSE_GRACE_MS, dnsHolds, domainServes, sslOf, type BioDomain, type BioPage } from "./shared";
+import { LAPSE_AFTER_MISSES, LAPSE_GRACE_MS, dnsHolds, domainServes, sslOf, wwwPairOf, type BioDomain, type BioPage } from "./shared";
 import { getPageById, listPages, saveDomain } from "./store";
 import { siteHostEntries } from "@/lib/websites/store";
 
@@ -45,6 +45,8 @@ export interface Deps { resolver?: AnyResolver; zones?: DnsZoneProvider; probe?:
 
 const platformIpv4 = (): string => (process.env.BIO_PLATFORM_IPV4 ?? "").trim();
 
+const RESERVED_NOTE = "This is the platform's own address, so it can't be used. Remove it and connect your own domain.";
+
 export function domainState(d: BioDomain, now = Date.now()): DomainState {
   if (d.suspended) return "attention";
   if (d.status === "pending") return "waiting";
@@ -66,16 +68,24 @@ function nextStep(d: BioDomain, state: DomainState, published: boolean): string 
 }
 
 export function domainView(d: BioDomain, published = true, now = Date.now()): DomainView {
-  const state = domainState(d, now);
+  const reserved = isReservedHostname(d.hostname);
+  const state = reserved ? "attention" : domainState(d, now);
   const apex = isApexHostname(d.hostname);
   const ip = platformIpv4();
   const ns = d.method === "nameservers";
   const base = ns ? [] : dnsRecordsFor(d.hostname, d.token);
   // A bare domain can't carry a CNAME at most registrars: with a platform address configured, show an A record instead.
-  const records: BioRecord[] = ns ? [] : apex && ip
-    ? [{ type: "A", name: "@", value: ip, purpose: "Points your bare domain at the platform." }, base[1]]
-    : base;
-  return { ...d, state, next: nextStep(d, state, published), live: domainServes(d, published, now), records, cnameTarget: cnameTarget(), isApex: apex, recommendSubdomain: apex && !ip && !ns, provisioner: requestedProvisioner(), method: d.method ?? "records", nameServers: d.nameServers ?? [] };
+  const own: BioRecord[] = apex && ip ? [{ type: "A", name: "@", value: ip, purpose: "Points your bare domain at the platform." }, base[1]] : base;
+  const other = d.pairWww ? wwwPairOf(d.hostname) : null;
+  const records: BioRecord[] = ns || reserved ? [] : other ? [...own, pairRecord(other, ip)] : own;
+  return { ...d, state, next: reserved ? RESERVED_NOTE : nextStep(d, state, published), live: !reserved && domainServes(d, published, now), records, cnameTarget: cnameTarget(), isApex: apex, recommendSubdomain: apex && !ip && !ns, provisioner: requestedProvisioner(), method: d.method ?? "records", nameServers: d.nameServers ?? [] };
+}
+
+/** The second name of a paired domain only has to point here; the first one's TXT record already proves who owns it. */
+function pairRecord(host: string, ip: string): BioRecord {
+  const purpose = `So ${host} works too.`;
+  if (!isApexHostname(host)) return { type: "CNAME", name: "www", value: cnameTarget(), purpose };
+  return ip ? { type: "A", name: "@", value: ip, purpose } : { type: "CNAME", name: "@ (or ALIAS / ANAME)", value: cnameTarget(), purpose };
 }
 
 // ─── Host index ──────────────────────────────────────────────────────────────
@@ -92,7 +102,8 @@ export function rebuildHostIndex(): number {
     });
   }
   // Websites with a domain too, so a rebuild never drops them.
-  for (const [k, e] of Object.entries(siteHostEntries())) hosts[k] = e;
+  // A paired www or bare name never takes a host that someone else connected by name.
+  for (const [k, e] of Object.entries(siteHostEntries())) if (!e.alias || !hosts[k]) hosts[k] = e;
   replaceIndex(hosts);
   return Object.keys(hosts).length;
 }
@@ -122,7 +133,7 @@ export function allowDomainCall(ws: string | null, now = Date.now()): boolean {
 export function provenElsewhere(hostname: string, pageId: string): boolean {
   ensureHostIndex();
   const hit = allHosts()[hostKey(hostname)];
-  if (hit && hit.pageId !== pageId) return true;
+  if (hit && !hit.alias && hit.pageId !== pageId) return true;
   return getPortalsDb().domains.some((d) => d.status === "verified" && d.hostname.toLowerCase() === hostname);
 }
 
@@ -244,6 +255,7 @@ export async function checkBioDns(hostname: string, token: string, resolver?: Dn
 
 /** One check for either method: records (TXT proof + CNAME/A) or name servers (delegated to the assigned pair and the zone still exists). */
 export async function checkDomain(d: BioDomain, deps: Deps): Promise<{ ok: boolean; problems: string[] }> {
+  if (isReservedHostname(d.hostname)) return { ok: false, problems: [RESERVED_NOTE] };
   if (d.method === "nameservers") {
     const provider = deps.zones ?? zoneProviderFromEnv();
     let zone;

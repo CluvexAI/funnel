@@ -111,6 +111,7 @@ export function sanitizeCapture(raw: unknown): Record<string, unknown> | null {
       device: clip(meta.device, 20) || undefined,
       attribution: sanitizeAttribution(meta.attribution),
       eventId: /^[A-Za-z0-9_-]{16,64}$/.test(clip(meta.eventId, 64)) ? clip(meta.eventId, 64) : undefined,
+      funnelId: /^fnl_[a-f0-9]{16}$/.test(clip(meta.funnelId, 32)) ? clip(meta.funnelId, 32) : undefined,
     },
     consent: consent
       ? {

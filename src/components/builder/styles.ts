@@ -2,7 +2,7 @@
  * Style engine (plan §7.2): compiles node styles into scoped CSS classes with
  * per-breakpoint media queries (desktop-first inheritance, plan §5.6).
  */
-import { isContainer, type AnyNode, type DeviceKey, type NodeStyle } from "./model";
+import { isContainer, type AnyNode, type DeviceKey, type NodeStyle, type GlobalStyles} from "./model";
 
 /**
  * Breakpoints (plan §5.6) as **named container queries** (plan §4.4): they
@@ -102,7 +102,7 @@ function classOf(node: AnyNode): string {
 
 export function nodeCss(node: AnyNode, defaults: NodeStyle = {}): string {
   const sel = `.${classOf(node)}`;
-  let css = cssBlock(sel, { ...baseStyleFor(node), ...defaults, ...(node.styles.desktop ?? {}) });
+  let css = cssBlock(sel, themed(node, { ...baseStyleFor(node), ...defaults, ...(node.styles.desktop ?? {}) }));
 
   const tablet = { ...node.styles.tablet };
   if (Object.keys(tablet).length) {
@@ -128,18 +128,27 @@ export function treeCss(nodes: AnyNode[], defaultsFor: (node: AnyNode) => NodeSt
     .join("\n");
 }
 
-/** CSS custom properties for global styles (plan §5.5 theme variables). */
-export function globalCss(global: {
-  accent: string;
-  pageBg: string;
-  text: string;
-  muted: string;
-  font: string;
-  radius: string;
-  buttonBg: string;
-  buttonText: string;
-}, selector = ":root"): string {
-  return `${selector}{--accent:${global.accent};--page-bg:${global.pageBg};--text:${global.text};--muted:${global.muted};--font:${global.font};--radius:${global.radius};--btn-bg:${global.buttonBg};--btn-text:${global.buttonText};}`;
+/** CSS custom properties for global styles (plan §5.5 theme variables). The optional ones are written only when set. */
+export function globalCss(global: GlobalStyles, selector = ":root"): string {
+  const safe = (v: string) => v.replace(/[<>{};]/g, "");
+  const vars: Array<[string, string | undefined]> = [
+    ["--accent", global.accent], ["--page-bg", global.pageBg], ["--text", global.text], ["--muted", global.muted], ["--font", global.font],
+    ["--radius", global.radius], ["--btn-bg", global.buttonBg], ["--btn-text", global.buttonText], ["--secondary", global.secondary],
+    ["--secondary-text", global.secondaryText], ["--accent-text", global.accentText], ["--heading", global.heading],
+    ["--heading-font", global.headingFont], ["--border-color", global.border], ["--surface", global.surface], ["--destructive", global.destructive],
+  ];
+  return `${selector}{${vars.filter((v): v is [string, string] => !!v[1]).map(([k, v]) => `${k}:${safe(v)};`).join("")}}`;
+}
+
+/** Headings take the heading colour and font; a section with its own text colour keeps its headings readable with it. */
+function themed(node: AnyNode, style: NodeStyle): NodeStyle {
+  const out: Record<string, unknown> = { ...style };
+  if (out["--text"] && !out["--heading"]) out["--heading"] = out["--text"];
+  if (node.type === "headline") {
+    if (out.color === "var(--text)") out.color = "var(--heading, var(--text))";
+    if (!out.fontFamily) out.fontFamily = "var(--heading-font, inherit)";
+  }
+  return out as NodeStyle;
 }
 
 /**

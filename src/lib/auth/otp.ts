@@ -5,23 +5,17 @@
 // way and returns at once whether or not an email was sent, so it can't be used to find out which emails have accounts.
 // A correct code proves the mailbox, so the email counts as verified. Admins never use codes.
 
-import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
+import { randomInt, timingSafeEqual } from "node:crypto";
 import { isLocked } from "@/lib/client-portals/codes";
-import { sessionSecret } from "@/lib/security/secrets";
 import { escapeHtml, sendAccountEmail } from "./mail";
+import { hashOtp, OTP_MAX_TRIES, OTP_MINUTES, OTP_PER_HOUR, OTP_RESEND_GAP_MS } from "./otp-rules";
 import { canSignInWithCode } from "./policy";
 import { provisionFromResellerRecord, syncLoginFromResellerRecord } from "./provision";
 import { ipHit, ipWait, openSession, toPublic, type LoginOutcome } from "./service";
 import { MFA_TOKEN_MINUTES, serializeToken } from "./session";
 import { EMAIL_RE, findUserByEmail, getAuthDb, mutateAuthDb, newId, normalizeEmail } from "./store";
 
-export const OTP_MINUTES = 10;
-export const OTP_MAX_TRIES = 5;
-export const OTP_RESEND_GAP_MS = 60_000;
-export const OTP_PER_HOUR = 5;
-
-export const hashOtp = (userId: string, code: string): string =>
-  createHmac("sha256", sessionSecret(["SESSION_SECRET", "AUTH_ENC_KEY", "TOKEN_ENC_KEY"])).update(`signin-code-v1|${userId}|${code}`).digest("hex");
+export { hashOtp, OTP_MAX_TRIES, OTP_MINUTES, OTP_PER_HOUR, OTP_RESEND_GAP_MS };
 
 export interface OtpCtx { ip: string; userAgent?: string; now: number; remember?: boolean }
 type Fail = { ok: false; error: string; code: string; status: number; retryInMs?: number };

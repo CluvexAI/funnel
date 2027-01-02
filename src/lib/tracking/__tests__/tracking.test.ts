@@ -93,6 +93,17 @@ describe("dispatch", () => {
     expect(by.tiktok.error).toMatch(/500/);
   });
 
+  it("never sends a reseller's lead to the agency's ad accounts, not even when asked to again", async () => {
+    addDest(m, "meta");
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await m.dispatch.dispatchEvent(lead(m, { workspaceId: "rs-1" }));
+    expect((await m.dispatch.resend("ev_0123456789abcdef")).ok).toBe(false);
+    expect(m.store.allDeliveries()).toEqual([]);
+    expect(m.dispatch.destinationsFor("rs-1")).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("retries a due delivery and stops after the maximum attempts", async () => {
     addDest(m, "tiktok");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 503 })));

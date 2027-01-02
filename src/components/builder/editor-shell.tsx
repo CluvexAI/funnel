@@ -8,7 +8,8 @@
  *    keyboard alternatives (§5), mini toolbar and clickable breadcrumb (§6)
  *  · Design / Focus / Preview modes (§4.3) with sandboxed preview forms (§8)
  */
-import { Fragment, Suspense, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactElement, Fragment, Suspense, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Inspector } from "@/components/builder/inspector";
@@ -63,6 +64,18 @@ import {
 } from "@/components/builder/dnd";
 import { QUICK_ADD_GROUPS, widgetOf } from "@/components/builder/registry";
 import { PREBUILT_SECTIONS, buildPrebuilt } from "@/components/builder/prebuilt";
+import { DesignAgentPanel } from "./design-agent-panel";
+import { GlobalStylesPanel as SiteStylesPanel } from "./global-styles-panel";
+import { LayersPanel } from "./layers-panel";
+import { ElementsPanel } from "./elements-panel";
+import { EditorIcon } from "./editor-icons";
+import { freshNode, type CatalogItem } from "./element-catalog";
+import { SiteHeader } from "./site-header";
+import { FilesView } from "@/components/websites/files/files-view";
+import { applyOps, isBlankPage, sectionTitle, type DesignOp } from "./design-ops";
+import { DomainSettings } from "@/components/websites/domain/domain-settings";
+import type { BioDomain } from "@/lib/link-in-bio/shared";
+import { SectionGallery } from "@/components/builder/section-gallery";
 import { buildStarterTree, starterByKey } from "@/components/builder/starters";
 import { loadInstalls, MARKETPLACE_APPS, MARKETPLACE_AUTHOR, saveInstalls, subscribeInstalls, toggleInstall } from "@/components/builder/marketplace";
 import { installStore, isStoreInstalled, uninstallStore } from "@/components/builder/store";
@@ -89,7 +102,9 @@ import {
   type ZoomKey,
 } from "@/components/builder/ui-state";
 import { saveBuilderDoc, useBuilderDoc } from "@/components/builder/storage";
-import { SeoPanel } from "@/components/websites/seo-panel";
+import { PageSettings } from "@/components/websites/page/page-settings";
+import { pageHealth } from "@/lib/websites/page-health";
+import { CUSTOM_CODE_NOTICE } from "@/lib/websites/custom-code";
 import { getMagnetSlug, setMagnetSlug, useFunnel } from "@/components/funnel/storage";
 import { SLUG_BY_ID, slugify } from "@/components/funnel/presets";
 
@@ -100,10 +115,10 @@ const ZOOMS: ZoomKey[] = ["fit", "50", "75", "100", "125"];
 /** Quick Add category rail (plan §5.3 element library). */
 const ADD_CATEGORIES: Array<{ key: "quick" | "sections" | "rows" | "elements" | "prebuilt" | "marketplace" | "store" | "buttons" | "forms" | "social" | "timers" | "images" | "progress" | "socialWidgets"; label: string; isNew?: boolean }> = [
   { key: "quick", label: "Quick Add" },
-  { key: "sections", label: "Sections" },
+  { key: "prebuilt", label: "Sections" },
+  { key: "sections", label: "Blank Sections" },
   { key: "rows", label: "Rows" },
   { key: "elements", label: "Elements" },
-  { key: "prebuilt", label: "Prebuilt Sections" },
   { key: "marketplace", label: "Widget Marketplace" },
   { key: "store", label: "Store" },
   { key: "buttons", label: "Buttons" },
@@ -283,93 +298,6 @@ function RailButton({ icon, label, active, onClick }: { icon: string; label: str
     >
       {icon}
     </button>
-  );
-}
-
-// ─── Layers panel (§6.3) ──────────────────────────────────────────────────────
-
-function LayersPanel({
-  tree,
-  device,
-  selectedId,
-  onSelect,
-  onToggleHidden,
-}: {
-  tree: AnyNode[];
-  device: DeviceKey;
-  selectedId: string | null;
-  onSelect: (id: string) => void;
-  onToggleHidden: (id: string) => void;
-}) {
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-
-  const rows: Array<{ node: AnyNode; depth: number; hasChildren: boolean }> = [];
-  const walk = (nodes: AnyNode[], depth: number) => {
-    for (const node of nodes) {
-      const kids = childrenOf(node);
-      if (!collapsed.has(node.id)) walk(kids, depth + 1);
-      rows.push({ node, depth, hasChildren: kids.length > 0 });
-    }
-  };
-  walk(tree, 0);
-  rows.reverse(); // parents after children reads top-down like the canvas
-
-  return (
-    <div style={{ padding: 8 }}>
-      {rows.map(({ node, depth, hasChildren }) => {
-        const hidden = node.hiddenDevices?.includes(device);
-        const selected = node.id === selectedId;
-        return (
-          <div
-            key={node.id}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 4,
-              paddingLeft: depth * 12,
-              padding: "4px 6px 4px " + (6 + depth * 12) + "px",
-              borderRadius: 6,
-              background: selected ? "var(--accent-glow)" : "transparent",
-              cursor: "pointer",
-              opacity: hidden ? 0.55 : 1,
-            }}
-            onClick={() => onSelect(node.id)}
-          >
-            <button
-              type="button"
-              aria-label={collapsed.has(node.id) ? `Expand ${node.name}` : `Collapse ${node.name}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                setCollapsed((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(node.id)) next.delete(node.id);
-                  else next.add(node.id);
-                  return next;
-                });
-              }}
-              style={{ width: 16, border: "none", background: "none", color: "var(--text-muted)", cursor: hasChildren ? "pointer" : "default", fontSize: 9, padding: 0 }}
-            >
-              {hasChildren ? (collapsed.has(node.id) ? "▶" : "▼") : "·"}
-            </button>
-            <span style={{ fontSize: "0.72rem", fontWeight: selected ? 700 : 500, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
-              {node.name || node.type}
-            </span>
-            <button
-              type="button"
-              title={hidden ? `Show on ${DEVICE_LABEL[device]}` : `Hide on ${DEVICE_LABEL[device]}`}
-              aria-label={hidden ? `Show ${node.name} on ${DEVICE_LABEL[device]}` : `Hide ${node.name} on ${DEVICE_LABEL[device]}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleHidden(node.id);
-              }}
-              style={{ border: "none", background: "none", cursor: "pointer", fontSize: 11, padding: 0, color: "var(--text-muted)" }}
-            >
-              {hidden ? "🚫" : "👁"}
-            </button>
-          </div>
-        );
-      })}
-    </div>
   );
 }
 
@@ -557,6 +485,9 @@ function TrackingEditor({ value, onChange }: { value: string; onChange: (next: s
  * and published, and where "Back" goes. Absent = the lead-magnet behaviour, unchanged.
  */
 export interface EditorSite {
+  /** Where the website's own web address is connected. */
+  domain?: BioDomain | null;
+  domainEndpoint?: string;
   initialDoc: FunnelDoc;
   /** Autosave. Resolves true when the server holds the change. */
   save: (doc: FunnelDoc) => Promise<boolean>;
@@ -567,7 +498,20 @@ export interface EditorSite {
   backHref: string;
   /** Shown above the canvas: the address of the page being edited, without the page slug. */
   pathBase: string;
+  /** The page to open on, instead of the start page. */
+  initialPageId?: string;
+  /** Open with the section library showing (a funnel step's Edit), not the blank Quick Add list. */
+  startInLibrary?: boolean;
 }
+
+type SitePanel = "pages" | "elements" | "layers" | "styles" | "agent";
+const SITE_PANELS: Array<{ key: SitePanel; label: string }> = [
+  { key: "pages", label: "Pages" },
+  { key: "elements", label: "Elements" },
+  { key: "layers", label: "Layers" },
+  { key: "styles", label: "Global styles" },
+  { key: "agent", label: "AI Design Agent" },
+];
 
 export function BuilderContent({ magnetId, site }: { magnetId: string; site?: EditorSite }) {
   const stored = useBuilderDoc(magnetId);
@@ -599,7 +543,7 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
   }, [magnetId, seedTitle, starterKey]);
 
   const [docOverride, setDocOverride] = useState<FunnelDoc | null>(null);
-  const [pageIdOverride, setPageIdOverride] = useState<string | null>(null);
+  const [pageIdOverride, setPageIdOverride] = useState<string | null>(site?.initialPageId ?? null);
   const doc = docOverride ?? site?.initialDoc ?? stored ?? seeded;
   const currentPageId = pageIdOverride ?? doc.startPageId;
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -614,9 +558,6 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
   const [showSectionPicker, setShowSectionPicker] = useState(false);
   const [sectionPickerTarget, setSectionPickerTarget] = useState<string | null>(null);
   const [showTracking, setShowTracking] = useState(false);
-  const [showSeo, setShowSeo] = useState(false);
-  // How ready the working copy is for search and AI (the "SEO" badge by the Publish button). Worked out on the server from the document alone.
-  const [seoBadge, setSeoBadge] = useState<{ geo: number | null; open: number; top: string[] } | null>(null);
   const [trackingTab, setTrackingTab] = useState<"header" | "footer">("header");
   const [trackingDraft, setTrackingDraft] = useState<TrackingCode>(EMPTY_TRACKING);
   // Popups (per page): drawer view + which popup is being edited on the canvas.
@@ -625,9 +566,13 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
   const [popupSettingsTab, setPopupSettingsTab] = useState<"general" | "styles">("general");
   const [addCategory, setAddCategory] = useState<
     "quick" | "sections" | "rows" | "elements" | "prebuilt" | "marketplace" | "store" | "buttons" | "forms" | "social" | "timers" | "images" | "progress" | "socialWidgets"
-  >("quick");
-  const [prebuiltCategory, setPrebuiltCategory] = useState(PREBUILT_SECTIONS[0].key);
-  const [prebuiltSearch, setPrebuiltSearch] = useState("");
+  >(site ? "prebuilt" : "quick");
+  // Website editor: the sidebar is one stack of panels (one open at a time), led by the AI Design Agent.
+  const [sitePanel, setSitePanel] = useState<SitePanel | null>("agent");
+  // Websites keep the inspector closed until it is asked for, without changing the saved layout of the funnel builder.
+  const [siteInspector, setSiteInspector] = useState(false);
+  // Website editor: what the top bar's tabs show under it.
+  const [siteView, setSiteView] = useState<"design" | "page" | "files" | "domain">("design");
   const [marketplaceTab, setMarketplaceTab] = useState<"all" | "installed">("all");
   const [marketplaceSearch, setMarketplaceSearch] = useState("");
   const [socialWidgetSearch, setSocialWidgetSearch] = useState("");
@@ -799,7 +744,8 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
   // ── Pointer drag state machine (§5.4) ──
   const startDrag = useCallback(
     (payload: DragPayload, e: React.PointerEvent, label: string) => {
-      if (activeMode === "preview" || dragActiveRef.current) return;
+      // Websites are built with clicks and the AI agent, not by dragging.
+      if (site || activeMode === "preview" || dragActiveRef.current) return;
       // Plan §5.4: dragging is disabled while a text element is being edited —
       // exit editing first (Esc/blur), otherwise selection would eat the drag.
       const focused = document.activeElement;
@@ -923,7 +869,7 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
       window.addEventListener("blur", onCancel);
       setDragView({ x: startX, y: startY, label, copy: alt, line: null, targetLabel: null });
     },
-    [activeMode, activeTree, commitDrop, page, ui.device],
+    [activeMode, activeTree, commitDrop, page, site, ui.device],
   );
 
   // ── Keyboard drag (§5.6): Space lifts, arrows walk valid spots, Enter drops ──
@@ -966,6 +912,7 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
       } else if (action === "parent") {
         setSelectedId(hit.parent ? hit.parent.id : null);
       } else if (action === "settings") {
+        setSiteInspector(true);
         setUiState({ rightPanel: { ...ui.rightPanel, collapsed: false, tab: "inspector" } });
       } else if (action === "save") {
         setToast({ message: "Saved assets library is on the roadmap — this section stays in the page for now." });
@@ -1031,7 +978,8 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
         setUiState({ leftPanel: { ...ui.leftPanel, collapsed: !ui.leftPanel.collapsed } });
       } else if (mod && e.key === "]") {
         e.preventDefault();
-        setUiState({ rightPanel: { ...ui.rightPanel, collapsed: !ui.rightPanel.collapsed } });
+        if (site) setSiteInspector((v) => !v);
+        else setUiState({ rightPanel: { ...ui.rightPanel, collapsed: !ui.rightPanel.collapsed } });
       } else if (mod && e.key === "\\") {
         e.preventDefault();
         const focus = ui.leftPanel.collapsed && ui.rightPanel.collapsed;
@@ -1082,6 +1030,7 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
     return () => window.removeEventListener("keydown", onKey);
   });
 
+
   if (!mounted || !page) {
     return <div style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)" }}>Loading builder…</div>;
   }
@@ -1117,17 +1066,6 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
     applyDoc(uninstallStore(doc));
     setToast({ message: "Store removed — the store pages were deleted.", undo });
   };
-
-  useEffect(() => {
-    if (!site) return;
-    const t = window.setTimeout(() => {
-      fetch("/api/seo-geo/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ doc, name: doc.title, slug: site.pathBase.replace(/^\/site\//, "") }) })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j: { scores?: { geo: number | null }; open?: number; top?: { title: string }[] } | null) => { if (j?.scores) setSeoBadge({ geo: j.scores.geo, open: j.open ?? 0, top: (j.top ?? []).map((x) => x.title) }); })
-        .catch(() => { /* the badge is a convenience */ });
-    }, 2500);
-    return () => window.clearTimeout(t);
-  }, [doc, site]);
 
   // Tracking code (Header / Footer snippets) — plan §5.11.
   const openTracking = () => {
@@ -1264,6 +1202,70 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
     setToast({ message: `Added ${widgetOf(node.type)?.name ?? node.name}`, undo });
   };
 
+  const applyAgentOps = (pageId: string, ops: DesignOp[]) => {
+    const out = applyOps(doc, pageId, ops);
+    if (out.done.length) {
+      applyDoc(out.doc);
+      setPageIdOverride(pageId);
+      setEditingPopupId(null);
+      setSelectedId((id) => (id && out.doc.pages.some((p) => p.id === pageId && findNode(p.tree, id)) ? id : null));
+    }
+    return { done: out.done, skipped: out.skipped };
+  };
+
+  /** Puts a design from the Elements library on the page: a popup becomes a popup, a section goes after the selected one, anything
+      smaller goes into the selected column (or a new section of its own). */
+  const insertDesign = (item: CatalogItem) => {
+    if (!page) return;
+    if (item.popup) {
+      const popup = item.popup();
+      applyDoc(addPopup(doc, page.id, popup));
+      setEditingPopupId(popup.id);
+      setPopupSettingsTab("general");
+      setPopupDrawer("settings");
+      setSelectedId(null);
+      return;
+    }
+    const node = freshNode(item);
+    let tree = !editingPopup && isBlankPage(activeTree) && node.type === "section" ? [] : activeTree;
+    const path = selectedId ? nodePath(tree, selectedId) : [];
+    let placed: AnyNode = node;
+    const column = [...path].reverse().find((n) => n.type === "column");
+    if (node.type !== "section" && node.type !== "row" && column) {
+      tree = insertNode(tree, column.id, childrenOf(column).length, node);
+    } else {
+      if (node.type === "row") { const wrap = createSection(1); wrap.children = [node]; placed = wrap; }
+      else if (node.type !== "section") placed = wrapInSection(node);
+      const after = path[0] ? tree.findIndex((n) => n.id === path[0].id) : -1;
+      tree = insertNode(tree, null, after >= 0 ? after + 1 : tree.length, placed);
+    }
+    editTree(() => tree);
+    setSelectedId(placed.id);
+    setAriaMsg(`Added ${item.name}`);
+  };
+  const locate = (id: string) => {
+    setSelectedId(id);
+    (document.querySelector(`[data-bid="${id}"]`) as HTMLElement | null)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+
+  const leftTab = site ? (sitePanel === "elements" ? "add" : sitePanel) : ui.leftPanel.tab;
+  const rightCollapsed = site ? !siteInspector : ui.rightPanel.collapsed;
+  const toggleRight = () => (site ? setSiteInspector((v) => !v) : setUiState({ rightPanel: { ...ui.rightPanel, collapsed: !ui.rightPanel.collapsed } }));
+  const openIndex = SITE_PANELS.findIndex((p) => p.key === sitePanel);
+  const panelHeader = (p: (typeof SITE_PANELS)[number]) => (
+    <button
+      key={p.key}
+      type="button"
+      aria-expanded={sitePanel === p.key}
+      onClick={() => setSitePanel(sitePanel === p.key ? null : p.key)}
+      style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "10px 12px", border: "none", borderBottom: "1px solid var(--border)", background: "var(--bg-elevated)", color: "var(--text-secondary)", fontSize: "0.7rem", fontWeight: 800, letterSpacing: "0.07em", textTransform: "uppercase", cursor: "pointer", textAlign: "left", flexShrink: 0 }}
+    >
+      <span aria-hidden style={{ width: 8 }}>{sitePanel === p.key ? "⌄" : "›"}</span>
+      <EditorIcon name={p.key} size={14} />
+      {p.label}
+    </button>
+  );
+
   const toggleHidden = (id: string) =>
     editTree((tree) =>
       updateNode(tree, id, (n) => {
@@ -1346,9 +1348,13 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
     { key: "globals", icon: "🎨", label: "Global styles" },
   ];
 
+  // A website is edited full screen. The console's sidebar and header sit above anything inside the page, so it is drawn on the body.
+  // (Website mode only renders after its site has loaded in the browser, so there is a body to draw on.)
+  const fullScreen = (node: ReactElement) => (site ? createPortal(<div className="wb-editor" style={{ position: "fixed", inset: 0, zIndex: 60, overflow: "hidden", background: "var(--bg-base)" }}>{node}</div>, document.body) : node);
+
   // ── Preview mode (§4.3 / §8): chrome hidden, page interactive, sandboxed forms ──
   if (activeMode === "preview") {
-    return (
+    return fullScreen(
       <div style={{ display: "flex", flexDirection: "column", height: "100vh", background: "var(--c-0b0b10)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", background: "var(--bg-panel)", borderBottom: "1px solid var(--border)" }}>
           <strong style={{ fontSize: "0.8rem" }}>👁 Preview</strong>
@@ -1396,11 +1402,46 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
     );
   }
 
-  return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100vh", background: "var(--bg-base)" }}>
+  return fullScreen(
+    <div style={{ display: "flex", flexDirection: "column", background: "var(--bg-base)", height: "100vh" }}>
       {/* ── Top bar (§4.1 toolbar) ── */}
+      {site ? (
+        <SiteHeader
+          backHref={site.backHref}
+          title={doc.title}
+          pages={doc.pages}
+          pageId={page.id}
+          onPage={(id) => { setPageIdOverride(id); setSelectedId(null); setEditingPopupId(null); setPopupDrawer((d) => (d === "settings" ? "list" : d)); }}
+          address={`${typeof window !== "undefined" ? window.location.origin : ""}${site.pathBase}/${page.slug}`}
+          previewUrl={previewUrl}
+          liveUrl={liveUrl}
+          saveState={saveState === "saved" ? "saved" : "unsaved"}
+          device={device}
+          onDevice={(d) => setUiState({ device: d })}
+          zoom={ui.zoom}
+          zoomPercent={Math.round(scale * 100)}
+          onZoom={(z) => setUiState({ zoom: z })}
+          onSeo={() => { setSelectedId(null); setSiteView("page"); }}
+          seoScore={pageHealth(doc, page).score}
+          onFiles={() => { setSelectedId(null); setSiteView("files"); }}
+          onDomain={site.domainEndpoint ? () => { setSelectedId(null); setSiteView("domain"); } : undefined}
+          view={siteView}
+          onDesign={() => setSiteView("design")}
+          onPopups={() => setPopupDrawer("list")}
+          onSections={() => { setSectionPickerTarget(null); setShowSectionPicker(true); }}
+          onTracking={openTracking}
+          onPreview={() => setMode("preview")}
+          onUndo={past.length ? undo : undefined}
+          onRedo={future.length ? redo : undefined}
+          onSave={() => void site.save(doc).then((ok) => { setSaveState(ok ? "saved" : "unsaved"); setToast({ message: ok ? "Saved" : "Could not save. Check your connection and try again." }); })}
+          onPublish={publish}
+          publishing={publishing}
+          panelOpen={!rightCollapsed}
+          onPanel={toggleRight}
+        />
+      ) : (
       <header style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", borderBottom: "1px solid var(--border)", background: "var(--bg-panel)", flexWrap: "wrap" }}>
-        <Link href={site ? site.backHref : `/lead-magnets/${magnetId}/editor`} style={{ fontSize: "0.8rem", color: "var(--text-secondary)", textDecoration: "none" }}>
+        <Link href={`/lead-magnets/${magnetId}/editor`} style={{ fontSize: "0.8rem", color: "var(--text-secondary)", textDecoration: "none" }}>
           ← Back
         </Link>
         <strong style={{ fontSize: "0.86rem" }}>{doc.title}</strong>
@@ -1443,20 +1484,6 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
         >
           {"</>"}
         </button>
-        {site && (
-          <button
-            type="button"
-            onClick={() => setShowSeo(true)}
-            title={seoBadge ? `Search & AI readiness ${seoBadge.geo ?? "not measured"} out of 100.${seoBadge.top.length ? ` To improve: ${seoBadge.top.join(", ")}.` : ""} Click to edit page titles, descriptions and business details.` : "Search & AI visibility: page title, description, business details"}
-            aria-label={seoBadge && seoBadge.geo !== null ? `Search and AI visibility, readiness ${seoBadge.geo} out of 100` : "Search and AI visibility"}
-            style={{ padding: "5px 10px", borderRadius: 8, border: "1px solid var(--border)", background: "transparent", color: "var(--text-secondary)", cursor: "pointer", fontSize: "0.72rem", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6 }}
-          >
-            SEO
-            {seoBadge && seoBadge.geo !== null ? (
-              <span style={{ padding: "1px 7px", borderRadius: 999, fontSize: "0.68rem", color: "#0B0B0B", background: seoBadge.geo >= 75 ? "#22C55E" : seoBadge.geo >= 60 ? "#EAB308" : seoBadge.geo >= 40 ? "#F97316" : "#EF4444" }}>{seoBadge.geo}</span>
-            ) : null}
-          </button>
-        )}
         <button
           type="button"
           onClick={() => setPopupDrawer(popupDrawer === "closed" ? "list" : "closed")}
@@ -1495,7 +1522,7 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
           <button type="button" onClick={() => setUiState({ leftPanel: { ...ui.leftPanel, collapsed: !ui.leftPanel.collapsed } })} title="Toggle elements panel (Ctrl+[)" aria-label="Toggle elements panel" aria-expanded={!ui.leftPanel.collapsed} style={{ padding: "5px 9px", borderRadius: 8, border: `1px solid ${!ui.leftPanel.collapsed ? "var(--border-accent)" : "var(--border)"}`, background: !ui.leftPanel.collapsed ? "var(--accent-glow)" : "transparent", color: "var(--text-secondary)", cursor: "pointer" }}>
             ◧
           </button>
-          <button type="button" onClick={() => setUiState({ rightPanel: { ...ui.rightPanel, collapsed: !ui.rightPanel.collapsed } })} title="Toggle inspector (Ctrl+])" aria-label="Toggle inspector" aria-expanded={!ui.rightPanel.collapsed} style={{ padding: "5px 9px", borderRadius: 8, border: `1px solid ${!ui.rightPanel.collapsed ? "var(--border-accent)" : "var(--border)"}`, background: !ui.rightPanel.collapsed ? "var(--accent-glow)" : "transparent", color: "var(--text-secondary)", cursor: "pointer" }}>
+          <button type="button" onClick={toggleRight} title="Toggle inspector (Ctrl+])" aria-label="Toggle inspector" aria-expanded={!rightCollapsed} style={{ padding: "5px 9px", borderRadius: 8, border: `1px solid ${!rightCollapsed ? "var(--border-accent)" : "var(--border)"}`, background: !rightCollapsed ? "var(--accent-glow)" : "transparent", color: "var(--text-secondary)", cursor: "pointer" }}>
             ◨
           </button>
 
@@ -1512,7 +1539,7 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
             ))}
           </select>
           <span style={{ fontSize: "0.66rem", color: "var(--text-muted)", whiteSpace: "nowrap" }}>
-            Editing {DEVICE_LABEL[device]} · {Math.round(scale * 100)}%
+            {`Editing ${DEVICE_LABEL[device]} · `}{Math.round(scale * 100)}%
           </span>
           <button type="button" onClick={undo} disabled={!past.length} title="Undo (Ctrl+Z)" style={{ padding: "5px 10px", borderRadius: 8, border: "1px solid var(--border)", background: "transparent", color: "var(--text-secondary)", cursor: past.length ? "pointer" : "not-allowed", opacity: past.length ? 1 : 0.5 }}>
             ↶
@@ -1523,18 +1550,31 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
           <Link href={previewUrl} target="_blank" style={{ padding: "5px 12px", borderRadius: 8, border: "1px solid var(--border)", color: "var(--text-secondary)", textDecoration: "none", fontSize: "0.75rem" }}>
             Open ↗
           </Link>
-          {site && liveUrl ? (
-            <a href={liveUrl} target="_blank" rel="noreferrer" style={{ padding: "5px 12px", borderRadius: 8, border: "1px solid var(--border-accent)", color: "var(--accent-light)", textDecoration: "none", fontSize: "0.75rem", fontWeight: 700 }}>
-              View live ↗
-            </a>
-          ) : null}
           <button type="button" onClick={publish} disabled={publishing} style={{ padding: "6px 16px", borderRadius: 8, border: "none", background: "var(--accent)", color: "var(--white)", fontWeight: 800, fontSize: "0.78rem", cursor: publishing ? "wait" : "pointer", opacity: publishing ? 0.7 : 1 }}>
-            {publishing ? "Publishing…" : site && liveUrl ? "Publish changes" : "Publish"}
+            {publishing ? "Publishing…" : "Publish"}
           </button>
         </div>
       </header>
+      )}
 
-      <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
+
+      <div style={{ display: "flex", flex: 1, minHeight: 0, position: "relative" }}>
+        {siteView === "page" && site && (
+          <div style={{ position: "absolute", inset: 0, zIndex: 70 }}>
+            <PageSettings key={page.id} siteId={magnetId} doc={doc} pageId={page.id} origin={typeof window !== "undefined" ? window.location.origin : ""} slug={site.pathBase.replace(/^\/site\//, "")}
+              onChange={applyDoc} onMakeHome={(id) => applyDoc({ ...doc, startPageId: id })} />
+          </div>
+        )}
+        {siteView === "files" && site && (
+          <div style={{ position: "absolute", inset: 0, zIndex: 70 }}>
+            <FilesView siteId={magnetId} doc={doc} siteName={doc.title} />
+          </div>
+        )}
+        {siteView === "domain" && site?.domainEndpoint && (
+          <div style={{ position: "absolute", inset: 0, zIndex: 70 }}>
+            <DomainSettings siteId={magnetId} endpoint={site.domainEndpoint} onPublish={publish} publishing={publishing} onRenamed={(name) => applyDoc({ ...doc, title: name })} />
+          </div>
+        )}
         {/* ── Left panel (§4.1) ── */}
         <div style={{ display: "flex", flexShrink: 0 }}>
           {ui.leftPanel.collapsed && (
@@ -1545,7 +1585,8 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
               ))}
             </div>
           )}
-          <div style={{ width: ui.leftPanel.collapsed ? 0 : leftWidth, overflow: "hidden", transition: "width 180ms ease-out", display: "flex", flexDirection: "column", background: "var(--bg-panel)", borderRight: "1px solid var(--border)" }}>
+          <div style={{ position: "relative", width: ui.leftPanel.collapsed ? 0 : site ? Math.max(320, leftWidth) : leftWidth, overflow: "hidden", transition: "width 180ms ease-out", display: "flex", flexDirection: "column", background: "var(--bg-panel)", borderRight: "1px solid var(--border)" }}>
+            {site ? SITE_PANELS.slice(0, openIndex < 0 ? SITE_PANELS.length : openIndex + 1).map(panelHeader) : (
             <div style={{ display: "flex", borderBottom: "1px solid var(--border)" }}>
               {leftTabs.map((t) => (
                 <button
@@ -1558,8 +1599,35 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
                 </button>
               ))}
             </div>
+            )}
 
-            {ui.leftPanel.tab === "add" && (
+            {site && sitePanel === "elements" && (
+              <ElementsPanel
+                global={doc.global}
+                tree={activeTree}
+                onInsert={insertDesign}
+                onLocate={locate}
+                onRemove={(id) => moveNodeAction("delete", id)}
+                extra={(category) =>
+                  category === "store" ? (
+                    <button type="button" onClick={storeInstalled ? removeStorePages : installStorePages} style={{ display: "block", width: "100%", padding: "9px 10px", border: "none", borderBottom: "1px solid var(--border)", background: "transparent", color: "var(--accent)", fontWeight: 700, fontSize: "0.78rem", textAlign: "left", cursor: "pointer" }}>
+                      {storeInstalled ? "− Remove store pages" : "+ Create store"}
+                    </button>
+                  ) : category === "forms" && existingForms.length ? (
+                    <div style={{ borderBottom: "1px solid var(--border)", paddingBottom: 4 }}>
+                      <div style={{ padding: "8px 10px 2px", fontSize: "0.68rem", color: "var(--text-muted)" }}>Already on this site</div>
+                      {existingForms.map(({ page: from, node }) => (
+                        <button key={node.id} type="button" onClick={() => insertExistingForm(node)} style={{ display: "block", width: "100%", padding: "6px 10px", border: "none", background: "transparent", color: "var(--text-primary)", fontSize: "0.76rem", textAlign: "left", cursor: "pointer" }}>
+                          {String(("props" in node && node.props.title) || node.type)} · {from.name}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null
+                }
+              />
+            )}
+
+            {!site && leftTab === "add" && (
               <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
                 {/* Category rail: Quick Add · Sections · Rows · Elements */}
                 <div
@@ -2294,66 +2362,35 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
                       </div>
                     </>
                   ) : addCategory === "prebuilt" ? (
-                    <>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
-                        {PREBUILT_SECTIONS.map((cat) => (
-                          <button
-                            key={cat.key}
-                            type="button"
-                            aria-pressed={prebuiltCategory === cat.key}
-                            onClick={() => setPrebuiltCategory(cat.key)}
-                            style={{
-                              padding: "6px 10px",
-                              borderRadius: 999,
-                              border: `1px solid ${prebuiltCategory === cat.key ? "var(--border-accent)" : "var(--border)"}`,
-                              background: prebuiltCategory === cat.key ? "var(--accent-glow)" : "var(--bg-elevated)",
-                              color: prebuiltCategory === cat.key ? "var(--accent-light)" : "var(--text-secondary)",
-                              fontSize: "0.68rem",
-                              fontWeight: 700,
-                              cursor: "pointer",
-                            }}
-                          >
-                            {cat.name}
-                          </button>
-                        ))}
-                      </div>
-                      <input
-                        value={prebuiltSearch}
-                        onChange={(e) => setPrebuiltSearch(e.target.value)}
-                        placeholder="🔍 Search Templates"
-                        aria-label="Search templates"
-                        style={{ width: "100%", padding: "7px 9px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg-elevated)", color: "var(--text-primary)", fontSize: "0.76rem", marginBottom: 10, boxSizing: "border-box" }}
+                    <SectionGallery
+                      global={doc.global}
+                      blank={SECTION_WIDTH_OPTIONS.map((option) => (
+                        <SectionTile
+                          key={option.key}
+                          option={option}
+                          onDragStart={(e) => startDrag({ kind: "new", type: `section-${option.key}` }, e, `${option.label} section`)}
+                          onPick={() => {
+                            addQuick(`section-${option.key}`, sectionPickerTarget);
+                            setSectionPickerTarget(null);
+                          }}
+                        />
+                      ))}
+                      added={activeTree.map((n) => ({ id: n.id, name: sectionTitle(n) }))}
+                      onPick={(key) => {
+                        addQuick(`prebuilt:${key}`, sectionPickerTarget);
+                            setSectionPickerTarget(null);
+                      }}
+                      onDragStart={(key, name, e) => startDrag({ kind: "new", type: `prebuilt:${key}` }, e, name)}
+                      onLocate={(id) => {
+                        setSelectedId(id);
+                        (document.querySelector(`[data-bid="${id}"]`) as HTMLElement | null)?.scrollIntoView({ block: "center", behavior: "smooth" });
+                      }}
+                      onRemove={(id) => {
+                        moveNodeAction("delete", id);
+                        setToast({ message: "Removed the section", undo });
+                      }}
+                      onExpand={() => { setSectionPickerTarget(null); setShowSectionPicker(true); }}
                       />
-                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        {(PREBUILT_SECTIONS.find((c) => c.key === prebuiltCategory)?.templates ?? [])
-                          .filter((template) => template.name.toLowerCase().includes(prebuiltSearch.trim().toLowerCase()))
-                          .map((template) => (
-                          <div
-                            key={template.key}
-                            role="button"
-                            tabIndex={0}
-                            title="Drag onto the canvas or click to insert"
-                            aria-label={`Add ${template.name}`}
-                            onPointerDown={(e) => {
-                              if (e.button === 0) startDrag({ kind: "new", type: `prebuilt:${template.key}` }, e, template.name);
-                            }}
-                            onClick={() => addQuick(`prebuilt:${template.key}`)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                addQuick(`prebuilt:${template.key}`);
-                              }
-                            }}
-                            style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg-elevated)", cursor: "grab", textAlign: "left", touchAction: "none", userSelect: "none" }}
-                          >
-                            <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "var(--text-primary)" }}>{template.name}</div>
-                            <div style={{ fontSize: "0.62rem", color: "var(--text-muted)", marginTop: 2 }}>
-                              Inserts a full designed section — edit any part afterwards
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </>
                   ) : addCategory === "sections" ? (
                     <>
                       <div style={{ fontSize: "0.85rem", fontWeight: 800, color: "var(--text-primary)", marginBottom: 8 }}>Add A Section</div>
@@ -2438,13 +2475,13 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
               </div>
             )}
 
-            {ui.leftPanel.tab === "layers" && (
+            {leftTab === "layers" && (
               <div style={{ flex: 1, overflowY: "auto" }}>
-                <LayersPanel tree={activeTree} device={device} selectedId={selectedId} onSelect={setSelectedId} onToggleHidden={toggleHidden} />
+                <LayersPanel tree={activeTree} device={device} selectedId={selectedId} onSelect={site ? locate : setSelectedId} onToggleHidden={toggleHidden} />
               </div>
             )}
 
-            {ui.leftPanel.tab === "pages" && (
+            {leftTab === "pages" && (
               <div style={{ flex: 1, overflowY: "auto", padding: 10 }}>
                 {doc.pages.map((p, index) => (
                   <Fragment key={p.id}>
@@ -2522,6 +2559,31 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
                 </button>
               </div>
             )}
+
+            {site && sitePanel === "styles" && (
+              <div style={{ flex: 1, overflowY: "auto" }}>
+                <SiteStylesPanel global={doc.global} onChange={(patch) => applyDoc({ ...doc, global: { ...doc.global, ...patch } })} />
+              </div>
+            )}
+            {/* Stays mounted while another panel is open, so a reply in progress still lands. */}
+            {site && (
+              <div style={{ flex: 1, minHeight: 0, display: sitePanel === "agent" ? "flex" : "none", flexDirection: "column" }}>
+                <DesignAgentPanel
+                  siteId={magnetId}
+                  doc={doc}
+                  pageId={page.id}
+                  selected={selectedNode && !editingPopup ? { id: selectedNode.id, name: isContainer(selectedNode) ? sectionTitle(selectedNode) : selectedNode.name || selectedNode.type } : null}
+                  onClearSelection={() => setSelectedId(null)}
+                  onApply={applyAgentOps}
+                  onUndo={undo}
+                  onTheme={(patch) => applyDoc({ ...doc, global: { ...doc.global, ...patch } })}
+                />
+              </div>
+            )}
+            {site && openIndex >= 0 && SITE_PANELS.slice(openIndex + 1).map(panelHeader)}
+            {site && sitePanel !== "agent" && (
+              <button type="button" aria-label="Open the AI Design Agent" title="AI Design Agent" onClick={() => setSitePanel("agent")} style={{ position: "absolute", right: 10, bottom: 4, width: 30, height: 30, borderRadius: "50%", border: "2px solid var(--bg-panel)", cursor: "pointer", zIndex: 5, boxShadow: "0 8px 22px rgba(0,0,0,0.4)", background: "radial-gradient(circle at 35% 30%, #fff, #4f8dfd 45%, #0b1020)" }} />
+            )}
           </div>
           <Divider
             side="left"
@@ -2533,7 +2595,7 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
 
         {/* ── Canvas (§4.4 true-width + zoom-to-fit) ── */}
         <main style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", background: "var(--bg-base)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 12px", fontSize: "0.7rem", color: "var(--text-muted)", borderBottom: "1px solid var(--border)" }}>
+          <div style={{ display: site && !breadcrumb.length ? "none" : "flex", order: site ? 2 : 0, alignItems: "center", gap: 8, padding: "6px 12px", fontSize: "0.7rem", color: "var(--text-muted)", borderBottom: "1px solid var(--border)", background: site ? "var(--bg-panel)" : undefined }}>
             <span style={{ fontFamily: "monospace" }}>
               {site ? site.pathBase : `/lead-magnets/${magnetId}`}/{page.slug}
             </span>
@@ -2575,6 +2637,11 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
                       <DocRenderer {...editorDocProps} tree={editingPopup.tree} canvasBackground={editingPopup.background} />
                     </PopupFrame>
                   </>
+                ) : site && (activeTree.length === 0 || (sitePanel === "agent" && isBlankPage(activeTree))) ? (
+                  <div data-canvas-root style={{ minHeight: 560, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", padding: 32, background: doc.global.pageBg, color: doc.global.text, fontFamily: doc.global.font }}>
+                    <div style={{ fontSize: "2.6rem", fontWeight: 800, lineHeight: 1.15, maxWidth: 620 }}>Your website is ready to come to life.</div>
+                    <p style={{ color: doc.global.muted, maxWidth: 520 }}>Use AI to design, build and publish your site. Type to the assistant to get started.</p>
+                  </div>
                 ) : (
                   <DocRenderer {...editorDocProps} tree={activeTree} />
                 )}
@@ -2587,11 +2654,11 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
         <div style={{ display: "flex", flexShrink: 0 }}>
           <Divider
             side="right"
-            collapsed={ui.rightPanel.collapsed}
-            onToggle={() => setUiState({ rightPanel: { ...ui.rightPanel, collapsed: !ui.rightPanel.collapsed } })}
+            collapsed={rightCollapsed}
+            onToggle={toggleRight}
             onResize={(delta) => setRightWidth((w) => Math.min(480, Math.max(280, w + delta)))}
           />
-          <div style={{ width: ui.rightPanel.collapsed ? 0 : rightWidth, overflow: "hidden", transition: "width 180ms ease-out", display: "flex", flexDirection: "column", background: "var(--bg-panel)", borderLeft: "1px solid var(--border)" }}>
+          <div style={{ width: rightCollapsed ? 0 : rightWidth, overflow: "hidden", transition: "width 180ms ease-out", display: "flex", flexDirection: "column", background: "var(--bg-panel)", borderLeft: "1px solid var(--border)" }}>
             <div style={{ display: "flex", borderBottom: "1px solid var(--border)" }}>
               {rightTabs.map((t) => (
                 <button
@@ -2622,7 +2689,7 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
               )}
             </div>
           </div>
-          {ui.rightPanel.collapsed && (
+          {rightCollapsed && !site && (
             <div style={{ width: 48, background: "var(--bg-panel)", borderLeft: "1px solid var(--border)" }}>
               <RailButton icon="◀" label="Expand inspector" onClick={() => setUiState({ rightPanel: { ...ui.rightPanel, collapsed: false } })} />
               {rightTabs.map((t) => (
@@ -2716,17 +2783,6 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
         </div>
       )}
 
-      {showSeo && site && (
-        <SeoPanel
-          doc={doc}
-          pageId={page.id}
-          origin={typeof window !== "undefined" ? window.location.origin : ""}
-          slug={site.pathBase.replace(/^\/site\//, "")}
-          onSave={(next) => { applyDoc(next); setToast({ message: "Search & AI settings saved. Publish to make them live.", undo }); }}
-          onClose={() => setShowSeo(false)}
-        />
-      )}
-
       {/* ── Tracking Code panel: Header / Footer snippets (plan §5.11) ── */}
       {showTracking && (
         <div
@@ -2767,6 +2823,8 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
                 ✕
               </button>
             </div>
+
+            {site && <p role="note" style={{ margin: "0 0 10px", fontSize: "0.72rem", color: "var(--text-muted)" }}>{CUSTOM_CODE_NOTICE}</p>}
 
             <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
               {(["header", "footer"] as const).map((tab) => (
@@ -2837,59 +2895,55 @@ export function BuilderContent({ magnetId, site }: { magnetId: string; site?: Ed
         </div>
       )}
 
-      {/* ── Add A Section dialog: width presets (Full/Wide/Medium/Small) ── */}
+      {/* ── Add A Section dialog: the section library, with the blank width presets as its first entry ── */}
       {showSectionPicker && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Add A Section"
           onClick={() => setShowSectionPicker(false)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 95,
-            background: "color-mix(in srgb, var(--black) 55%, transparent)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 20,
-          }}
+          style={{ position: "fixed", inset: 0, zIndex: 95, background: "color-mix(in srgb, var(--black) 55%, transparent)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "min(560px, 100%)",
-              background: "var(--bg-panel)",
-              border: "1px solid var(--border)",
-              borderRadius: 14,
-              padding: 18,
-              boxShadow: "0 30px 80px color-mix(in srgb, var(--black) 50%, transparent)",
-            }}
+            style={{ width: "min(980px, 100%)", maxHeight: "88vh", display: "flex", flexDirection: "column", background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: 14, padding: 18, boxShadow: "0 30px 80px color-mix(in srgb, var(--black) 50%, transparent)" }}
           >
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
               <strong style={{ fontSize: "0.95rem", color: "var(--text-primary)" }}>Add A Section</strong>
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={() => setShowSectionPicker(false)}
-                style={{ border: "none", background: "none", color: "var(--text-muted)", fontSize: "1rem", cursor: "pointer" }}
-              >
-                ✕
-              </button>
+              <button type="button" aria-label="Close" onClick={() => setShowSectionPicker(false)} style={{ border: "none", background: "none", color: "var(--text-muted)", fontSize: "1rem", cursor: "pointer" }}>✕</button>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              {SECTION_WIDTH_OPTIONS.map((option) => (
-                <SectionTile
-                  key={option.key}
-                  option={option}
-                  onDragStart={(e) => startDrag({ kind: "new", type: `section-${option.key}` }, e, `${option.label} section`)}
-                  onPick={() => {
-                    addQuick(`section-${option.key}`, sectionPickerTarget);
+            <div style={{ overflowY: "auto", minHeight: 0 }}>
+              <SectionGallery
+                  global={doc.global}
+                  wide
+                  blank={SECTION_WIDTH_OPTIONS.map((option) => (
+                    <SectionTile
+                      key={option.key}
+                      option={option}
+                      onDragStart={(e) => startDrag({ kind: "new", type: `section-${option.key}` }, e, `${option.label} section`)}
+                      onPick={() => {
+                        addQuick(`section-${option.key}`, sectionPickerTarget);
+                    setShowSectionPicker(false);
+                    setSectionPickerTarget(null);
+                      }}
+                    />
+                  ))}
+                  added={activeTree.map((n) => ({ id: n.id, name: sectionTitle(n) }))}
+                  onPick={(key) => {
+                    addQuick(`prebuilt:${key}`, sectionPickerTarget);
                     setShowSectionPicker(false);
                     setSectionPickerTarget(null);
                   }}
-                />
-              ))}
+                  onDragStart={(key, name, e) => startDrag({ kind: "new", type: `prebuilt:${key}` }, e, name)}
+                  onLocate={(id) => {
+                    setSelectedId(id);
+                    (document.querySelector(`[data-bid="${id}"]`) as HTMLElement | null)?.scrollIntoView({ block: "center", behavior: "smooth" });
+                  }}
+                  onRemove={(id) => {
+                    moveNodeAction("delete", id);
+                    setToast({ message: "Removed the section", undo });
+                  }}
+                  />
             </div>
           </div>
         </div>

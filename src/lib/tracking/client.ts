@@ -73,9 +73,12 @@ async function postLead(item: Queued, timeoutMs: number): Promise<boolean> {
 /** Send a lead. It is written to the outbox first; it leaves the outbox only once the server confirmed it. */
 export async function sendLead(payload: Record<string, unknown>, eventId: string = newEventId()): Promise<{ eventId: string; confirmed: boolean }> {
   const meta = (payload.sourceMeta ?? {}) as Record<string, unknown>;
-  const item: Queued = { eventId, at: Date.now(), payload: { ...payload, sourceMeta: { ...meta, attribution: captureTouch(), eventId } } };
+  const adsAllowed = typeof window !== "undefined" && (window as unknown as { cxAdsAllowed?: boolean }).cxAdsAllowed === true;
+  const item: Queued = { eventId, at: Date.now(), payload: { ...payload, sourceMeta: { ...meta, attribution: captureTouch(), eventId, adsAllowed } } };
   setOutbox([...readOutbox().filter((q) => q.eventId !== eventId), item]);
   try { sessionStorage.setItem(LAST_EVENT, eventId); } catch { /* private mode */ }
+  // Before waiting: the form may move to the next page while this is still sending.
+  try { window.dispatchEvent(new CustomEvent("cx:lead-sent", { detail: eventId })); } catch { /* not in a browser */ }
   let ok = await postLead(item, 8000);
   if (!ok) { await new Promise((r) => setTimeout(r, 800)); ok = await postLead(item, 8000); }
   if (ok) setOutbox(readOutbox().filter((q) => q.eventId !== eventId));
@@ -108,7 +111,7 @@ export async function installMetaPixels(): Promise<void> {
   const has = () => typeof (window as unknown as { fbq?: unknown }).fbq === "function";
   if (typeof window === "undefined" || has()) return;
   try {
-    const r = await fetch("/api/t/pixels", { cache: "no-store" });
+    const r = await fetch(`/api/t/pixels?page=${encodeURIComponent(window.location.pathname)}`, { cache: "no-store" });
     const ids: string[] = r.ok ? ((await r.json()) as { meta?: string[] }).meta ?? [] : [];
     if (has()) return; // the page installed its own while we asked
     const code = metaPixelSnippet(ids);

@@ -41,6 +41,10 @@ export const WIRING: Record<string, WiringSpec> = {
   "ai-video-director": { files: ["lib/ai-video/quick/director.ts", "app/api/ai-video/quick/director/route.ts"], reads: OVERLAY_READS },
   "ai-employee-roas": { files: ["components/ai-ads/employee.ts", "components/ai-ads/employee-view.tsx", "components/ai-ads/agent-rules.ts", "app/api/ai-ads/agent-rules/route.ts"], reads: ["Minimum spend and clicks before judging", "The scale and pause lines", "The largest budget step", "Pause switch (back to the defaults)"] },
   "ai-sales-agent": { files: ["components/pipeline/agent.ts", "components/pipeline/center-rules.ts", "app/api/crm/agent-rules/route.ts"], reads: ["Pause switch: stops every send", "Guardrails > banned terms: added to every message check", "Approval tiers > send a message: needs approval, or never autonomous", "Platform send window for every pipeline", "Defaults a new pipeline's agent starts with"] },
+  "icp-persona-writer": { files: ["lib/ideal-persona/generate.ts", "lib/ideal-persona/openai.ts", "lib/ideal-persona/agent-config.ts", "app/api/ideal-persona/route.ts"], reads: OVERLAY_READS },
+  "icp-analysis-writer": { files: ["lib/ideal-persona/analysis.ts", "lib/ideal-persona/openai.ts", "lib/ideal-persona/agent-config.ts", "app/api/ideal-persona/[id]/analysis/route.ts"], reads: OVERLAY_READS },
+  "icp-report-writer": { files: ["lib/ideal-persona/report.ts", "lib/ideal-persona/agent-config.ts", "app/api/ideal-persona/[id]/analysis/route.ts", "app/api/ideal-persona/[id]/feedback/route.ts", "app/api/ideal-persona/[id]/calendar/route.ts"], reads: OVERLAY_READS },
+  "icp-customer-analyst": { files: ["lib/ideal-persona/agent.ts", "lib/ideal-persona/agent-config.ts", "app/api/ideal-persona/agent/route.ts"], reads: OVERLAY_READS },
   "ads-niche-agent": { files: ["components/ai-ads/niches.ts", "components/ai-ads/agent-rules.ts", "app/api/ai-ads/agent-rules/route.ts"], reads: ["Default offer: discount, what is included, button, urgency line", "Default daily budget", "Pause switch (back to the defaults)"] },
 };
 

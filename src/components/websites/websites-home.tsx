@@ -5,14 +5,14 @@ import { useCallback, useEffect, useState } from "react";
 import { DomainModal } from "@/components/link-in-bio/domain-modal";
 import type { BioDomain } from "@/lib/link-in-bio/shared";
 import { CreateWebsiteDialog } from "./create-website-dialog";
+import { FunnelsList } from "./funnels/funnels-list";
 import { Modal } from "./modal";
+import { SiteCard } from "./site-card";
 import { promptDialog } from "@/components/ui/dialogs";
 
 interface Site { id: string; name: string; slug: string; source: "blank" | "ai" | "template"; status: "draft" | "published"; pages: number; updatedAt: number; publishedAt: number | null; domain: BioDomain | null; domainLive: boolean }
 interface List { sites: Site[]; limit: number | null; canCreate: boolean; blockedReason: string; templates: number }
 
-const SOURCE: Record<Site["source"], string> = { blank: "Blank", ai: "AI", template: "Template" };
-const when = (t: number) => new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
 async function call(url: string, method: string, body?: unknown): Promise<{ ok: boolean; error?: string }> {
   try {
@@ -32,6 +32,10 @@ export function WebsitesHome() {
   const [q, setQ] = useState("");
   const [msg, setMsg] = useState("");
   const [origin, setOrigin] = useState("");
+  const [tab, setTab] = useState<"websites" | "funnels">("websites");
+  const [newFunnel, setNewFunnel] = useState(false);
+  // Read after mount, so the server and the first browser render match.
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("tab") === "funnels") setTab("funnels"); }, []);
 
   const load = useCallback(async () => {
     try {
@@ -54,16 +58,27 @@ export function WebsitesHome() {
           <Link href="/tool-library" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.82rem", color: "var(--text-secondary)", textDecoration: "none", marginBottom: 8 }}>
             ← Back to Tool Library
           </Link>
-          <h1 className="page-title">Website Builder</h1>
+          <h1 className="page-title">Website &amp; Funnel Builder</h1>
           <p className="page-subtitle">Build and publish websites for your brand and your business.</p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>+ Create new website</button>
+        {tab === "websites"
+          ? <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>+ Create new website</button>
+          : <button type="button" className="btn btn-primary" onClick={() => setNewFunnel(true)}>+ New funnel</button>}
       </div>
+
+      <div role="tablist" aria-label="Website & Funnel Builder" style={{ display: "flex", gap: 6, marginBottom: "1rem" }}>
+        {([["websites", "My Websites"], ["funnels", "Funnels"]] as const).map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "btn btn-primary" : "btn btn-secondary"}
+            onClick={() => { setTab(k); window.history.replaceState(null, "", k === "funnels" ? "?tab=funnels" : window.location.pathname); if (k === "websites") void load(); }}>{label}</button>
+        ))}
+      </div>
+
+      {tab === "funnels" ? <FunnelsList creating={newFunnel} onCreating={setNewFunnel} /> : <>
 
       {msg ? <p role="status" style={{ background: "var(--bg-elevated)", border: "1px solid var(--border)", borderRadius: 8, padding: "0.5rem 0.8rem", fontSize: "0.82rem" }}>{msg}</p> : null}
 
       {data === undefined ? <p style={{ color: "var(--text-muted)" }}>Loading…</p> : null}
-      {data === null ? <div className="card"><p style={{ margin: 0 }}>Website Builder isn&apos;t available for this account. Ask support to switch it on.</p></div> : null}
+      {data === null ? <div className="card"><p style={{ margin: 0 }}>Website &amp; Funnel Builder isn&apos;t available for this account. Ask support to switch it on.</p></div> : null}
 
       {data && data.sites.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: "2.5rem 1rem" }}>
@@ -78,37 +93,30 @@ export function WebsitesHome() {
         <>
           <input className="input" aria-label="Search websites" placeholder="Search websites" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 320, marginBottom: "1rem" }} />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(300px, 100%), 1fr))", gap: "1rem" }}>
-            {shown.map((s) => (
-              <div key={s.id} className="card" style={{ display: "grid", gap: "0.5rem", alignContent: "start" }}>
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <strong style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.name}</strong>
-                  <span className="badge badge-neutral" style={{ fontSize: "0.62rem", color: s.status === "published" ? "var(--emerald-400, #34D399)" : undefined }}>{s.status === "published" ? "Published" : "Draft"}</span>
-                </div>
-                <div style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>{SOURCE[s.source]} · {s.pages} {s.pages === 1 ? "page" : "pages"} · edited {when(s.updatedAt)}</div>
-                {s.status === "published" ? <code style={{ fontSize: "0.72rem", wordBreak: "break-all" }}>{s.domainLive && s.domain ? `https://${s.domain.hostname}` : `${origin}/site/${s.slug}`}</code> : null}
-                {s.domain ? <div style={{ fontSize: "0.72rem", color: s.domainLive ? "var(--emerald-400, #34D399)" : "var(--text-muted)" }}>Domain {s.domain.hostname}: {s.domainLive ? "live" : s.domain.status === "pending" ? "waiting for DNS" : s.status !== "published" ? "ready, publish the site to put it live" : "securing"}</div> : null}
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <Link className="btn btn-primary" href={`/website-builder/${s.id}/editor`}>Edit</Link>
-                  <Link className="btn btn-secondary" href={`/website-builder/${s.id}/preview`}>Preview</Link>
-                  {s.status === "published" ? <a className="btn btn-secondary" href={s.domainLive && s.domain ? `https://${s.domain.hostname}` : `/site/${s.slug}`} target="_blank" rel="noreferrer">Open live</a> : null}
-                  <button type="button" className="btn btn-secondary" onClick={() => setDomainFor(s)}>{s.domain ? "Domain" : "Add domain"}</button>
-                  <button type="button" className="btn btn-secondary" aria-label={`${s.status === "published" ? "Delete" : "Discard"} ${s.name}`} title={s.status === "published" ? "Delete this website" : "Discard this draft"} onClick={() => setDeleting(s)} style={{ color: "var(--danger, #EF4444)" }}>{s.status === "published" ? "Delete" : "Discard"}</button>
-                  <details style={{ position: "relative" }}>
-                    <summary className="btn btn-ghost" style={{ listStyle: "none", cursor: "pointer" }} aria-label="More actions">⋯</summary>
-                    <div style={{ position: "absolute", right: 0, zIndex: 5, background: "var(--bg-elevated)", border: "1px solid var(--border)", borderRadius: 8, padding: 4, display: "grid", minWidth: 160 }}>
-                      {s.status === "published"
-                        ? <button type="button" className="btn btn-ghost" onClick={() => act(`/api/websites/${s.id}/publish`, "DELETE", "Website unpublished.")}>Unpublish</button>
-                        : <button type="button" className="btn btn-ghost" onClick={() => act(`/api/websites/${s.id}/publish`, "POST", `Published at /site/${s.slug}`)}>Publish</button>}
-                      <button type="button" className="btn btn-ghost" onClick={async () => { const n = (await promptDialog("Rename website", s.name)); if (n && n.trim()) void act(`/api/websites/${s.id}`, "PATCH", "Renamed.", { name: n.trim() }); }}>Rename</button>
-                      <button type="button" className="btn btn-ghost" onClick={() => act(`/api/websites/${s.id}/duplicate`, "POST", "Website duplicated.")}>Duplicate</button>
-                    </div>
-                  </details>
-                </div>
-              </div>
-            ))}
+            {shown.map((s) => {
+              const live = s.status === "published";
+              const url = live ? (s.domainLive && s.domain ? `https://${s.domain.hostname}` : `${origin}/site/${s.slug}`) : "";
+              return (
+                <SiteCard key={s.id} kind="website" name={s.name} href={`/website-builder/${s.id}/editor`} url={url} active={live} statusLabel={live ? "Active" : "Draft"} updatedAt={s.updatedAt}
+                  note={s.domain ? `Domain ${s.domain.hostname}: ${s.domainLive ? "live" : s.domain.status === "pending" ? "waiting for DNS" : !live ? "ready, publish the site to put it live" : "securing"}` : undefined}
+                  actions={[
+                    { label: "Edit", href: `/website-builder/${s.id}/editor` },
+                    { label: "Preview", href: `/website-builder/${s.id}/preview` },
+                    live
+                      ? { label: "Unpublish", onClick: () => void act(`/api/websites/${s.id}/publish`, "DELETE", "Website unpublished.") }
+                      : { label: "Publish", onClick: () => void act(`/api/websites/${s.id}/publish`, "POST", `Published at /site/${s.slug}`) },
+                    { label: "Rename", onClick: async () => { const n = await promptDialog("Rename website", s.name); if (n && n.trim()) void act(`/api/websites/${s.id}`, "PATCH", "Renamed.", { name: n.trim() }); } },
+                    { label: "Duplicate", onClick: () => void act(`/api/websites/${s.id}/duplicate`, "POST", "Website duplicated.") },
+                    { label: s.domain ? "Domain" : "Add domain", onClick: () => setDomainFor(s) },
+                    { label: live ? "Delete" : "Discard", danger: true, onClick: () => setDeleting(s) },
+                  ]} />
+              );
+            })}
           </div>
         </>
       ) : null}
+
+      </>}
 
       {deleting ? (
         <Modal title={deleting.status === "published" ? "Delete website?" : "Discard this draft?"} onClose={() => { if (!deleteBusy) setDeleting(null); }} footer={<>
@@ -138,7 +146,7 @@ export function WebsitesHome() {
       ) : null}
 
       {creating && data ? <CreateWebsiteDialog onClose={() => { setCreating(false); void load(); }} canCreate={data.canCreate} blockedReason={data.blockedReason} businessName="" /> : null}
-      {creating && !data ? <CreateWebsiteDialog onClose={() => setCreating(false)} canCreate={false} blockedReason="Website Builder isn't available for this account." businessName="" /> : null}
+      {creating && !data ? <CreateWebsiteDialog onClose={() => setCreating(false)} canCreate={false} blockedReason="Website & Funnel Builder isn't available for this account." businessName="" /> : null}
     </>
   );
 }

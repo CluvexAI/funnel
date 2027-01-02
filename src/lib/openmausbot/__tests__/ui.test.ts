@@ -4,14 +4,16 @@ import { describe, expect, it } from "vitest";
 import { ensureOmbUi, uiUrl, type UiDeps } from "../supervisor";
 import type { Lock } from "../supervisor";
 
-function rig(o: { up?: boolean; installed?: boolean; lock?: Lock | null; launchFails?: boolean } = {}) {
+function rig(o: { up?: boolean; installed?: boolean; lock?: Lock | null; launchFails?: boolean; running?: boolean } = {}) {
   const t = 9_000_000;
-  const log = { launches: [] as { dir: string; port: number }[] };
+  const log = { launches: [] as { dir: string; port: number }[], stops: [] as number[] };
   const deps: UiDeps = {
     check: async () => !!o.up,
     exists: () => o.installed !== false,
     readLock: () => (log.launches.length ? { pid: 7, at: t } : o.lock ?? null),
     launch: (_e, dir, port) => { if (o.launchFails) return { ok: false, reason: "Could not start OpenMausBot's chat screen: boom" }; log.launches.push({ dir, port }); return { ok: true, pid: 7 }; },
+    running: () => !!o.running,
+    stop: (pid) => { log.stops.push(pid); },
     now: () => t,
   };
   return { deps, log };
@@ -39,6 +41,15 @@ describe("OpenMausBot's chat screen", () => {
     const recent = rig({ lock: { pid: 1, at: 9_000_000 - 60_000 } });
     expect((await ensureOmbUi(env, recent.deps)).state).toBe("starting");
     expect(recent.log.launches).toHaveLength(0);
+  });
+  it("stops the copy that no longer answers before starting another, so they do not pile up", async () => {
+    const hung = rig({ running: true, lock: { pid: 41, at: 9_000_000 - 60 * 60_000 } });
+    await ensureOmbUi(env, hung.deps);
+    expect(hung.log.stops).toEqual([41]);
+    expect(hung.log.launches).toHaveLength(1);
+    const gone = rig({ lock: { pid: 41, at: 9_000_000 - 60 * 60_000 } });
+    await ensureOmbUi(env, gone.deps);
+    expect(gone.log.stops).toEqual([]);
   });
   it("does not start one that belongs elsewhere, one that is switched off, or one that is not installed", async () => {
     const r = rig();

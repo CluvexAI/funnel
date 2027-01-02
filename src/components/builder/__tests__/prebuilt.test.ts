@@ -10,7 +10,7 @@ function flatten(nodes: AnyNode[]): AnyNode[] {
 }
 
 describe("prebuilt sections (plan §5.3)", () => {
-  it("ships the sixteen categories with templates", () => {
+  it("ships the twenty-three categories with templates", () => {
     expect(PREBUILT_SECTIONS.map((c) => c.name)).toEqual([
       "About",
       "Call To Action",
@@ -21,13 +21,20 @@ describe("prebuilt sections (plan §5.3)", () => {
       "Image Slider",
       "List",
       "Mega Menu Headers",
-      "Partners",
-      "Plan Selection",
+      "Logos",
+      "Pricing",
       "Product",
       "Store Sections",
       "Team",
       "Testimonials",
-      "Welcome",
+      "Hero",
+      "Features",
+      "Services",
+      "Stats",
+      "Steps",
+      "Gallery",
+      "Contact",
+      "Newsletter",
     ]);
     for (const category of PREBUILT_SECTIONS) {
       expect(category.templates.length, category.name).toBeGreaterThan(0);

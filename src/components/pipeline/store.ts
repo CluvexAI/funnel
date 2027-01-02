@@ -3,7 +3,7 @@
 // Collections mirror the plan's schema (§7 / §19.9); legacy `cluvex:pipelines`
 // and `cluvex:pipeline-leads` keys are merged in for backwards compatibility.
 
-import { NEW_LEADS, REPORT_SENT, WON, hostOf, phoneKey, type AuditLeadEvent, type InternalEvent, type LeadStageEvent, type LeadWonEvent } from "@/lib/crm/events";
+import { NEW_LEADS, REPORT_SENT, WON, hostOf, phoneKey, type AuditLeadEvent, type InternalEvent, type LeadStageEvent, type LeadUpdateEvent, type LeadWonEvent } from "@/lib/crm/events";
 import { useSyncExternalStore } from "react";
 import { getFunnelsRaw } from "@/components/funnel/storage";
 import { templateSteps } from "./playbooks";
@@ -53,6 +53,7 @@ import {
   type VoiceProviderConnection,
   type VoiceProviderId,
 } from "./types";
+import { FUNNEL_PIPELINE_ID, FUNNEL_PIPELINE_NAME } from "./types";
 import { DEFAULT_VOICE_PROMPT, PROVIDER_CAPABILITIES, isWalletLow, payloadHash, toProviderPayload } from "./voice-adapters";
 import { AB_DEFAULTS, AB_VARIABLES, judgeExperiment, singleVariableGuard, winnerPatch } from "./ab-testing";
 import { newEventId, sendLead } from "@/lib/tracking/client";
@@ -84,6 +85,7 @@ function emptyDb(): CrmDb {
     pipelines: [],
     lanes: [],
     leads: [],
+    trash: [],
     stageHistory: [],
     notes: [],
     tasks: [],
@@ -548,7 +550,7 @@ export function drainInbox(items: InboxItem[] | undefined): void {
     if (item.event) {
       try {
         if (item.event.kind === "audit_lead") fileAuditLead(item.event);
-        else if ((item.event.kind === "lead_won" ? fileLeadWon(item.event) : fileLeadStage(item.event)) === "missing") {
+        else if ((item.event.kind === "lead_update" ? fileLeadUpdate(item.event) : item.event.kind === "lead_won" ? fileLeadWon(item.event) : fileLeadStage(item.event)) === "missing") {
           // The lead is not here (yet): try once more on the next pull, then drop the event without an error.
           const n = (stageAttempts.get(item.id) ?? 0) + 1;
           stageAttempts.set(item.id, n);
@@ -787,7 +789,68 @@ function buildLanes(pipelineId: string, preset: PresetKey): Lane[] {
   }));
 }
 
+const FUNNEL_STAGES: { name: string; color: string; stageKind: Lane["stageKind"] }[] = [
+  { name: "Joined demo", color: "#0EA5E9", stageKind: "open" },
+  { name: "Recording sent", color: "#8B5CF6", stageKind: "open" },
+  { name: "Watched 50%", color: "#A855F7", stageKind: "open" },
+  { name: "Watched full demo", color: "#EC4899", stageKind: "open" },
+  { name: "Trial requested", color: "#F59E0B", stageKind: "open" },
+  { name: "Approved account", color: "#22C55E", stageKind: "won" },
+];
+/** Highest first: the first one a lead reaches wins. */
+const WATCH_MARKS = [{ percent: 90, stage: "Watched full demo" }, { percent: 50, stage: "Watched 50%" }];
+/** The stages that sign-ups and watching move cards into. */
+const FUNNEL_AUTO_STAGES = new Set(["joined demo", "watched 50%", "watched full demo"]);
+
+/** Adds the Funnel & Website CRM and its stages when missing. Returns true when it changed something. */
+function ensureFunnelIn(db: CrmDb): boolean {
+  let changed = false;
+  if (!db.pipelines.some((p) => p.id === FUNNEL_PIPELINE_ID)) {
+    db.pipelines = [...db.pipelines, { id: FUNNEL_PIPELINE_ID, name: FUNNEL_PIPELINE_NAME, color: PIPELINE_COLORS[0], createdAt: Date.now(), preset: "standard", type: "opportunity", system: "funnel" }];
+    changed = true;
+  }
+  if (!db.lanes.some((l) => l.pipelineId === FUNNEL_PIPELINE_ID)) {
+    db.lanes = [...db.lanes, ...FUNNEL_STAGES.map((stage, index): Lane => ({
+      id: `${FUNNEL_PIPELINE_ID}-${index}`, pipelineId: FUNNEL_PIPELINE_ID, name: stage.name, color: stage.color, sortOrder: index, stageKind: stage.stageKind,
+      requireReason: false, requireDatetime: false, requireAmount: false, wipLimit: null, onEnter: [],
+    }))];
+    changed = true;
+  }
+  return changed;
+}
+
+/**
+ * Moves funnel cards forward for what their leads have watched (event id -> percent). Forward only, and once per mark: a card you moved
+ * further, or moved back by hand, is left alone.
+ */
+export function applyFunnelWatching(percentByEvent: Record<string, number>): number {
+  let moved = 0;
+  for (const lead of getDb().leads.filter((l) => l.pipelineId === FUNNEL_PIPELINE_ID)) {
+    const percent = percentByEvent[lead.sourceMeta?.eventId ?? ""] ?? 0;
+    const mark = WATCH_MARKS.find((m) => percent >= m.percent);
+    if (!mark || (lead.watchStage ?? 0) >= mark.percent) continue;
+    const db = getDb();
+    const to = laneNamed(db, FUNNEL_PIPELINE_ID, mark.stage);
+    const from = db.lanes.find((l) => l.id === lead.laneId);
+    if (to && from && from.sortOrder < to.sortOrder) {
+      if (!moveLead({ leadId: lead.id, toLaneId: to.id, movedByType: "automation", movedByName: "Video tracking", note: `Watched ${percent}% of the video` }).ok) continue;
+      moved++;
+    }
+    commit((d) => {
+      d.leads = d.leads.map((l) => (l.id === lead.id ? { ...l, watchStage: mark.percent } : l));
+    });
+  }
+  return moved;
+}
+
+export function ensureFunnelPipeline(): void {
+  const db = getDb();
+  const draft: CrmDb = { ...db };
+  if (ensureFunnelIn(draft)) persist(draft);
+}
+
 function ensureLanesIn(db: CrmDb, pipelineId: string): Lane[] {
+  if (pipelineId === FUNNEL_PIPELINE_ID) ensureFunnelIn(db);
   let lanes = db.lanes.filter((l) => l.pipelineId === pipelineId).sort((a, b) => a.sortOrder - b.sortOrder);
   if (lanes.length === 0) {
     const pipeline = db.pipelines.find((p) => p.id === pipelineId);
@@ -866,6 +929,7 @@ export function isPipelineReferencedByPage(pipelineId: string): boolean {
 
 export function deletePipeline(id: string): { ok: boolean; error?: string } {
   const db = getDb();
+  if (db.pipelines.find((p) => p.id === id)?.system === "funnel") return { ok: false, error: "The Funnel & Website CRM can't be deleted." };
   const config = db.agentConfigs.find((c) => c.pipelineId === id);
   if (config?.enabled && !config.paused) {
     return { ok: false, error: "Disable the AI agent before deleting this pipeline." };
@@ -928,11 +992,12 @@ export function addLane(pipelineId: string, name: string, stageKind: StageKind =
   return lane;
 }
 
-/** The Sales Pipeline's first two stages carry the automation: they cannot be renamed or deleted. */
+/** The automatic stages of the Sales Pipeline and the Funnel & Website CRM carry the automation: they cannot be renamed or deleted. */
 export function isLockedSalesLane(lane: Lane | undefined, db: CrmDb = getDb()): boolean {
   if (!lane) return false;
   const p = db.pipelines.find((x) => x.id === lane.pipelineId);
   const n = lane.name.trim().toLowerCase();
+  if (p?.system === "funnel") return FUNNEL_AUTO_STAGES.has(n);
   return p?.system === "sales" && (n === NEW_LEADS.toLowerCase() || n === REPORT_SENT.toLowerCase());
 }
 
@@ -976,7 +1041,7 @@ export function deleteLane(laneId: string, moveToLaneId?: string): { ok: boolean
   const db = getDb();
   const lane = db.lanes.find((l) => l.id === laneId);
   if (!lane) return { ok: false, error: "Stage not found." };
-  if (isLockedSalesLane(lane, db)) return { ok: false, error: "This stage fills the Sales Pipeline automatically, so it can't be deleted. You can add your own stages." };
+  if (isLockedSalesLane(lane, db)) return { ok: false, error: "Cards move into this stage automatically, so it can't be deleted. You can add your own stages." };
   const siblings = db.lanes
     .filter((l) => l.pipelineId === lane.pipelineId)
     .sort((a, b) => a.sortOrder - b.sortOrder);
@@ -1204,6 +1269,8 @@ export function createManualLead(input: {
     email: input.email,
     phone: input.phone,
     formSnapshot: buildSnapshot(input.name, input.email, input.phone),
+    // A funnel lead added by hand needs an id of its own too, for its personal recording link.
+    ...(input.pipelineId === FUNNEL_PIPELINE_ID ? { sourceMeta: { eventId: crypto.randomUUID().replace(/-/g, "") } } : {}),
     consent: {
       channels: input.consentGranted ? (["sms", "call", "email"] as Channel[]) : [],
       text: input.consentGranted ? "Consent recorded at manual lead entry" : undefined,
@@ -1577,6 +1644,50 @@ export function deleteLead(leadId: string, opts?: { anonymize?: boolean }): void
     // Voice plan §12.3 — deleting a lead deletes its call recordings and transcripts.
     d.voiceCalls = d.voiceCalls.filter((c) => c.leadId !== leadId);
   });
+}
+
+/** Takes a lead off every board. Its notes and history stay for when it is restored. */
+export function trashLead(leadId: string): void {
+  if (!getDb().leads.some((l) => l.id === leadId)) return;
+  commit((d) => {
+    const lead = d.leads.find((l) => l.id === leadId)!;
+    d.leads = d.leads.filter((l) => l.id !== leadId);
+    d.trash = [{ ...lead, trashedAt: Date.now() }, ...d.trash];
+    // A message waiting for approval must not be sent to someone you have binned.
+    d.approvals = d.approvals.filter((a) => a.leadId !== leadId);
+  });
+}
+
+export function restoreLead(leadId: string): void {
+  if (!getDb().trash.some((l) => l.id === leadId)) return;
+  commit((d) => {
+    const { trashedAt: _at, ...lead } = d.trash.find((l) => l.id === leadId)!; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const lanes = ensureLanesIn(d, lead.pipelineId);
+    // Its stage may have been deleted meanwhile.
+    const laneId = lanes.some((l) => l.id === lead.laneId) ? lead.laneId : lanes[0].id;
+    d.trash = d.trash.filter((l) => l.id !== leadId);
+    d.leads = [{ ...lead, laneId, position: nextPositionIn(d.leads, laneId), version: lead.version + 1 }, ...d.leads];
+  });
+}
+
+/** Deletes a binned lead for good. Returns its form event id, so its link to watch data can be removed too. */
+export function purgeLead(leadId: string): string {
+  const lead = getDb().trash.find((l) => l.id === leadId);
+  if (!lead) return "";
+  restoreLead(leadId);
+  deleteLead(leadId);
+  return lead.sourceMeta?.eventId ?? "";
+}
+
+/** You sent the recording: the card moves to "Recording sent", unless it is already further along. */
+export function markRecordingSent(leadId: string): boolean {
+  const db = getDb();
+  const lead = db.leads.find((l) => l.id === leadId);
+  if (!lead || lead.pipelineId !== FUNNEL_PIPELINE_ID) return false;
+  const to = laneNamed(db, FUNNEL_PIPELINE_ID, "Recording sent");
+  const from = db.lanes.find((l) => l.id === lead.laneId);
+  if (!to || !from || from.sortOrder >= to.sortOrder) return false;
+  return moveLead({ leadId, toLaneId: to.id, note: "Recording sent on WhatsApp" }).ok;
 }
 
 export function duplicatesOf(lead: CrmLead): CrmLead[] {
@@ -3709,6 +3820,21 @@ export function fileAuditLead(ev: AuditLeadEvent): { lead: CrmLead; created: boo
   const target = ev.sentAt ? laneNamed(getDb(), sales.id, REPORT_SENT) : undefined;
   if (target && target.id !== lead.laneId) moveLead({ leadId: lead.id, toLaneId: target.id, movedByType: "automation", note: "Report already sent" });
   return { lead: leadById(lead.id)!, created: true };
+}
+
+/** Files a "lead_update" event: tags, still-empty details and a note on a lead a reactivation spoke with. */
+export function fileLeadUpdate(ev: LeadUpdateEvent): "moved" | "skipped" | "missing" {
+  if (!getDb().leads.some((l) => l.id === ev.leadId)) return "missing";
+  const tagIds = ev.tags.map((name) => ensureTag(name, "#8b5cf6"));
+  commit((d) => {
+    d.leads = d.leads.map((l) => {
+      if (l.id !== ev.leadId) return l;
+      const fill = Object.fromEntries(Object.entries(ev.fields).filter(([k]) => !l[k as keyof typeof ev.fields]));
+      return { ...l, ...fill, tagIds: [...new Set([...l.tagIds, ...tagIds])], lastContactedAt: Date.now(), updatedAt: Date.now() };
+    });
+  });
+  if (ev.note) addNote(ev.leadId, ev.note);
+  return "moved";
 }
 
 /** Files a "lead_stage" event: moves the audit's lead only while it sits in one of the allowed stages of the Sales Pipeline. */

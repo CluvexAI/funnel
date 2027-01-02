@@ -255,11 +255,11 @@ export function PipelineBoard({
       <div style={{ padding: "0.9rem 1.1rem 0.5rem", borderBottom: "1px solid var(--border)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.7rem", flexWrap: "wrap" }}>
           <Link
-            href="/pipeline"
+            href={pipeline.system === "funnel" ? "/apps" : "/pipeline"}
             className="btn-ghost"
             style={{ fontSize: "0.78rem", padding: "0.35rem 0.6rem", textDecoration: "none" }}
           >
-            ← Pipelines
+            {pipeline.system === "funnel" ? "← Apps" : "← Pipelines"}
           </Link>
           <StageDot color={pipeline.color} size={10} />
           <h1 style={{ fontSize: "1.05rem", fontWeight: 800, color: "var(--text-primary)" }}>{pipeline.name}</h1>

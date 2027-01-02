@@ -1,6 +1,7 @@
 // One connector per ad platform. Each builds its request in a pure `build*` function (unit-tested against the vendor's
 // documented shape) and `send` posts it. Every platform call gets the SAME event_id the browser pixel used, so it dedupes.
 import { secret2Of, secretOf } from "../store";
+import { sendDataManager } from "./google-dm";
 import type { Destination, Platform, SendResult, TrackedEvent } from "../types";
 
 export interface Built { url: string; headers: Record<string, string>; body: unknown }
@@ -10,7 +11,9 @@ export interface SendOpts { test?: boolean; won?: boolean }
 export const GOOGLE_ADS_API_VERSION = "v26";
 const sec = (ms: number) => Math.floor(ms / 1000);
 const compact = <T extends Record<string, unknown>>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0))) as T;
-const eventNameOf = (d: Destination, e: TrackedEvent) => (e.name === "won" ? d.wonEventName : d.eventName);
+// The same names the browser's pixel uses, so Meta counts each once.
+const ACTIVITY = { demo50: "DemoWatched50", demo90: "DemoWatched90", offer: "OfferClick" } as const;
+const eventNameOf = (d: Destination, e: TrackedEvent) => (e.name === "won" ? d.wonEventName : e.name === "lead" ? d.eventName : ACTIVITY[e.name]);
 
 /** `fb.1.<creation ms>.<fbclid>` when the cookie is missing but the ad click id is in the URL. */
 export const fbcOf = (e: TrackedEvent): string | undefined => e.touch.fbc || (e.touch.fbclid ? `fb.1.${e.touch.at ?? e.at}.${e.touch.fbclid}` : undefined);
@@ -91,6 +94,8 @@ async function post(b: Built): Promise<SendResult> {
 export async function sendTo(d: Destination, e: TrackedEvent, o: SendOpts = {}): Promise<SendResult> {
   const token = secretOf(d);
   if (!token) return { ok: false, error: "No access token saved." };
+  // A funnel's Google destination holds a service account key and goes through the Data Manager API.
+  if (d.platform === "google" && d.funnelId) return sendDataManager(d, e, token, o);
   let built: Built | null;
   switch (d.platform as Platform) {
     case "meta": built = buildMeta(e, d, token, o); break;

@@ -6,6 +6,7 @@
 
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { uptime } from "node:os";
 import path from "node:path";
 import { ombStatus } from "@/lib/ai-meeting/demo-runner-omb";
 import { ensureKey, MIN_KEY, stateDir } from "./key";
@@ -158,6 +159,9 @@ export interface UiDeps {
   exists: (p: string) => boolean;
   readLock: (env: Env) => Lock | null;
   launch: (env: Env, dir: string, port: number) => { ok: true; pid: number } | { ok: false; reason: string };
+  /** Is the program this lock was written for still running? */
+  running: (lock: Lock) => boolean;
+  stop: (pid: number) => void;
   now: () => number;
 }
 export const uiUrl = (env: Env = process.env): string => env.NEXT_PUBLIC_OPENMAUSBOT_URL?.trim() || "http://127.0.0.1:5199";
@@ -182,7 +186,7 @@ const realUi: UiDeps = {
       const fd = openSync(/*turbopackIgnore: true*/ uiLogFile(env), "a");
       const e = childEnv(env, "", port);
       delete (e as Record<string, unknown>).OMB_DEMO_BROWSER_KEY; delete (e as Record<string, unknown>).OMB_DEMO_BROWSER_PORT; delete (e as Record<string, unknown>).OMB_DEMO_BROWSER_HOST;
-      const child = spawn(process.execPath, [viteBin(dir)], { cwd: /*turbopackIgnore: true*/ dir, detached: true, windowsHide: true, stdio: ["ignore", fd, fd], env: { ...e, OMB_UI_PORT: String(port) } as NodeJS.ProcessEnv });
+      const child = spawn(process.execPath, [viteBin(dir), "--strictPort"], { cwd: /*turbopackIgnore: true*/ dir, detached: true, windowsHide: true, stdio: ["ignore", fd, fd], env: { ...e, OMB_UI_PORT: String(port) } as NodeJS.ProcessEnv });
       closeSync(fd);
       child.on("error", () => undefined);
       child.unref();
@@ -191,6 +195,9 @@ const realUi: UiDeps = {
       return { ok: true, pid: child.pid };
     } catch (e) { return { ok: false, reason: `Could not start OpenMausBot's chat screen: ${e instanceof Error ? e.message : "unknown error"}` }; }
   },
+  // A lock from before the computer restarted may name a process number that now belongs to something else: never stop that.
+  running: (lock) => lock.at > Date.now() - uptime() * 1000 && alive(lock.pid),
+  stop: real.stop,
   now: Date.now,
 };
 
@@ -205,6 +212,8 @@ export async function ensureOmbUi(env: Env = process.env, d: UiDeps = realUi): P
     if (!d.exists(viteBin(dir))) return { state: "failed", message: `OpenMausBot's chat screen is not installed where Cluvex looks for it (${dir}). Put the OpenMausBot folder next to this project, or set OPENMAUSBOT_DIR, and install its packages there.` };
     const lock = d.readLock(env); // a start in the last few minutes is still coming up; an older one that is no longer answering is started again
     if (lock && d.now() - lock.at < STARTING_WINDOW_MS) return { state: "starting", message: "OpenMausBot's chat screen is starting. This can take a minute." };
+    // One copy at a time: a busy computer can leave a running one unanswered for a while, and starting more beside it only makes it busier.
+    if (lock && d.running(lock)) d.stop(lock.pid);
     const port = Number(new URL(url).port) || 5199;
     const r = d.launch(env, dir, port);
     return r.ok ? { state: "starting", message: "Starting OpenMausBot's chat screen. This can take a minute." } : { state: "failed", message: r.reason };

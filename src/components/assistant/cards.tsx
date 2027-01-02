@@ -26,7 +26,7 @@ export function CardView({ card, act }: { card: Card; act: CardActions }) {
     return (
       <div style={{ ...box, borderColor: "color-mix(in srgb, var(--accent) 50%, var(--border))" }} role="group" aria-label="Confirm this action">
         <div style={{ fontWeight: 700 }}>{s(card.summary)}</div>
-        <div style={muted}>{credits} credit{credits === 1 ? "" : "s"}. Nothing happens until you confirm.</div>
+        <div style={muted}>{credits === 0 ? "Free" : `${credits} credit${credits === 1 ? "" : "s"}`}. Nothing happens until you confirm.</div>
         {status === "pending" && !expired ? (
           <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
             <button style={btn(true)} disabled={act.busyAction === id} onClick={() => act.decide(id, "confirm")}>{act.busyAction === id ? "Working…" : "Confirm"}</button>
@@ -63,6 +63,20 @@ export function CardView({ card, act }: { card: Card; act: CardActions }) {
         <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
           {href && <a style={btn(true)} href={href}>Open</a>}
           {share && <a style={btn()} href={share} target="_blank" rel="noopener noreferrer">Share link</a>}
+        </div>
+      </div>
+    );
+  }
+  if (card.type === "funnel") {
+    const href = inside(card.href), edit = inside(card.editHref);
+    const steps = Array.isArray(card.steps) ? card.steps.filter((x): x is string => typeof x === "string") : [];
+    return (
+      <div style={box} aria-label="Funnel">
+        <div style={{ fontWeight: 600 }}>{s(card.name)}</div>
+        <div style={muted}>{steps.join(" → ")}</div>
+        <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+          {href && <a style={btn(true)} href={href}>Open funnel</a>}
+          {edit && <a style={btn()} href={edit}>Edit pages</a>}
         </div>
       </div>
     );

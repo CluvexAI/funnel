@@ -41,7 +41,37 @@ export const toPublic = (d: Destination): PublicDestination => {
   return { ...rest, hasToken: !!tokenEnc, hasToken2: !!tokenEnc2 };
 };
 
-export const listDestinations = (): Destination[] => loadDest();
+/** The admin's destinations. A funnel's own are kept apart: they belong to its owner. */
+export const listDestinations = (): Destination[] => loadDest().filter((d) => !d.funnelId);
+export const funnelDestinations = (funnelId: string): Destination[] => loadDest().filter((d) => d.funnelId === funnelId);
+export const decryptedSecret = (d: Destination): string => (d.tokenEnc ? safeDecrypt(d.tokenEnc) : "");
+
+/** Adds or replaces a funnel's destination for one platform. A blank secret keeps the saved one. */
+export function saveFunnelDestination(d: { funnelId: string; workspaceId: string | null; platform: "meta" | "google"; pixelId: string; secret: string; extra: Record<string, string>; testCode: string }): Destination {
+  const all = loadDest();
+  const cur = all.find((x) => x.funnelId === d.funnelId && x.platform === d.platform);
+  const saved: Destination = {
+    id: cur?.id ?? newId("dst"), platform: d.platform, name: `Funnel ${d.platform}`, enabled: true, pixelId: d.pixelId,
+    tokenEnc: d.secret ? cipher.encrypt(d.secret) : cur?.tokenEnc ?? "", extra: d.extra, testCode: d.testCode,
+    eventName: DEFAULT_EVENT[d.platform].lead, wonEventName: DEFAULT_EVENT[d.platform].won, consentRule: "always", createdAt: cur?.createdAt ?? Date.now(),
+    funnelId: d.funnelId, workspaceId: d.workspaceId,
+  };
+  saveDest(cur ? all.map((x) => (x.id === saved.id ? saved : x)) : [...all, saved]);
+  return saved;
+}
+
+/** A funnel's Pixel ID changed: its server events follow, and stop while it has none. */
+export function setFunnelPixel(funnelId: string, pixelId: string): void {
+  const all = loadDest();
+  if (!all.some((d) => d.funnelId === funnelId && d.platform === "meta")) return;
+  saveDest(all.map((d) => (d.funnelId === funnelId && d.platform === "meta" ? { ...d, pixelId: pixelId || d.pixelId, enabled: !!pixelId } : d)));
+}
+
+export function removeFunnelDestinations(funnelId: string, platform?: Platform): void {
+  const all = loadDest();
+  const left = all.filter((d) => d.funnelId !== funnelId || (platform && d.platform !== platform));
+  if (left.length !== all.length) saveDest(left);
+}
 export const getDestination = (id: string): Destination | undefined => loadDest().find((d) => d.id === id);
 export const secretOf = (d: Destination): string => (d.tokenEnc ? safeDecrypt(d.tokenEnc) : "");
 export const secret2Of = (d: Destination): string => (d.tokenEnc2 ? safeDecrypt(d.tokenEnc2) : "");
@@ -90,7 +120,11 @@ export function addEvent(e: TrackedEvent): { created: boolean; event: TrackedEve
   const dup = db.events.find((x) => x.id === e.id);
   if (dup) return { created: false, event: dup };
   db.events.push(e);
-  if (db.events.length > MAX_EVENTS) db.events = db.events.slice(-MAX_EVENTS);
+  // Over the limit, page activity goes first: a lead's record is needed later, when it is won.
+  while (db.events.length > MAX_EVENTS) {
+    const i = db.events.findIndex((x) => x.name !== "lead" && x.name !== "won");
+    db.events.splice(i < 0 ? 0 : i, 1);
+  }
   saveEv(db);
   return { created: true, event: e };
 }

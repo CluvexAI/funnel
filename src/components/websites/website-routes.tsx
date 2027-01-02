@@ -11,7 +11,8 @@ import { WebsiteEditor } from "./website-editor";
 /** Reads the website id in the browser, so the page itself needs no request data while it is prerendered. */
 export function WebsiteEditorRoute() {
   const { id } = useParams<{ id: string }>();
-  return <WebsiteEditor id={String(id ?? "")} />;
+  const query = useSearchParams();
+  return <WebsiteEditor id={String(id ?? "")} pageId={query.get("page") ?? undefined} funnelId={query.get("funnel") ?? undefined} />;
 }
 
 /** Draft preview for the owner: renders the working copy (the public page only ever shows the published copy). */

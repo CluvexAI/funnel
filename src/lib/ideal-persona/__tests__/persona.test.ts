@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { checkAnswer, checkInput, checkPersona, clean, LIMITS, MAX_PERSONAS, personaBrief, type PersonaSet } from "../persona";
 
-const good = { businessName: "Bright Dental", offer: "Teeth whitening and braces for adults who want a straighter smile.", market: "Pune, India" };
+const good = { businessName: "Bright Dental", offer: "Teeth whitening and braces for adults who want a straighter smile.", market: "Pune, India", problem: "They are embarrassed to smile in photos." };
 const persona = (over: Record<string, unknown> = {}) => ({
   name: "Priya, the busy professional", tagline: "I have no time to waste", whoTheyAre: "A 34 year old marketing manager who wants straighter teeth before her wedding.",
   demographics: { age: "30-40", role: "Marketing manager", income: "Mid", location: "Pune", household: "Couple" },
@@ -18,9 +18,9 @@ describe("checkInput", () => {
     expect(r.ok && r.input.businessName).toBe("Bright b Dental /b");
   });
 
-  it("defaults to two personas and keeps line breaks in the long boxes only", () => {
+  it("makes one persona per form by default and keeps line breaks in the long boxes only", () => {
     const r = checkInput({ ...good, bestCustomers: "Busy parents\n\n\n\nReferrals" });
-    expect(r.ok && r.count).toBe(2);
+    expect(r.ok && r.count).toBe(1);
     expect(r.ok && r.input.bestCustomers).toBe("Busy parents\n\nReferrals");
   });
 
@@ -28,6 +28,8 @@ describe("checkInput", () => {
     expect(checkInput({ ...good, businessName: "" })).toEqual({ ok: false, error: "Enter the business name." });
     expect(checkInput({ ...good, offer: "dentist" })).toMatchObject({ ok: false, error: expect.stringContaining("what the business sells") });
     expect(checkInput({ ...good, market: " " })).toMatchObject({ ok: false, error: expect.stringContaining("where the customers are") });
+    expect(checkInput({ ...good, problem: "" })).toMatchObject({ ok: false, error: expect.stringContaining("what problem your customer has") });
+    expect(checkInput({ ...good, problem: "too short" })).toMatchObject({ ok: false });
     for (const count of [0, 4, 1.5, "x", -1]) expect(checkInput({ ...good, count }), String(count)).toMatchObject({ ok: false, error: `Ask for 1 to ${MAX_PERSONAS} personas.` });
   });
 

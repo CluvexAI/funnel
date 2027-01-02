@@ -5,7 +5,7 @@ import type { AuditView, ToolDeps } from "../tools";
 export const T0 = Date.UTC(2026, 11, 28, 6, 0, 0); // 28 Dec 2026, 11:30 India time
 
 export function fakeDeps(over: { audits?: AuditView[]; crm?: unknown; credits?: boolean; search?: ToolDeps["search"] } = {}) {
-  const counts = { search: 0, audit: 0, charged: [] as string[] };
+  const counts = { search: 0, audit: 0, charged: [] as string[], funnels: [] as string[] };
   const deps: ToolDeps = {
     now: T0,
     prices: () => ({ find: 1, quick: 5, deep: 15 }),
@@ -15,6 +15,7 @@ export function fakeDeps(over: { audits?: AuditView[]; crm?: unknown; credits?: 
     audits: () => over.audits ?? [],
     crm: () => over.crm ?? null,
     actionsRanToday: () => 0,
+    buildFunnel: (spec) => { counts.funnels.push(spec.name); return { ok: true, id: "fnl_1", name: spec.name, siteId: "site_1", steps: spec.steps.map((s) => s.type) }; },
     charge: async (tool, _units, run) => {
       if (over.credits === false) return { ok: false, error: "You do not have enough credits." };
       counts.charged.push(tool);

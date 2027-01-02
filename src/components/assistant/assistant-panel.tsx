@@ -23,15 +23,15 @@ const GREET: Record<Language, [string, string, string, string]> = {
   hinglish: ["Good morning.", "Good afternoon.", "Good evening.", "Namaste."],
 };
 const INTRO: Record<Language, string> = {
-  en: "I can find local leads, run AI audits, draft WhatsApp messages and keep an eye on your pipeline. Anything that costs credits waits for your tap.",
+  en: "I can build funnels, find local leads, run AI audits, draft WhatsApp messages and keep an eye on your pipeline. Anything that costs credits waits for your tap.",
   hi: "मैं लोकल लीड ढूंढ सकता हूँ, AI ऑडिट चला सकता हूँ, WhatsApp मैसेज ड्राफ्ट कर सकता हूँ और आपकी पाइपलाइन देख सकता हूँ। जिसमें क्रेडिट लगते हैं, उसके लिए आपकी मंज़ूरी चाहिए।",
   hinglish: "Main local leads dhoondh sakta hoon, AI audit chala sakta hoon, WhatsApp message draft kar sakta hoon aur aapki pipeline dekh sakta hoon. Jisme credits lagte hain, uske liye aapka tap chahiye.",
 };
 const HINT: Record<Language, string> = { en: "Type, or tap the mic and speak…", hi: "बोलिए या लिखिए…", hinglish: "Bolo ya likho kya karna hai" };
 const EXAMPLES: Record<Language, string[]> = {
-  en: ["Find dentists in Pune", "Run a quick audit for Smile Dental", "Show my pipeline", "What happened today?"],
-  hi: ["पुणे में डेंटिस्ट ढूंढो", "Smile Dental का क्विक ऑडिट चलाओ", "मेरी पाइपलाइन दिखाओ", "आज क्या हुआ?"],
-  hinglish: ["Pune me dentists dhundo", "Smile Dental ka quick audit chalao", "Mera pipeline dikhao", "Aaj kya hua?"],
+  en: ["Build a lead magnet funnel for a dentist", "Find dentists in Pune", "Run a quick audit for Smile Dental", "Show my pipeline", "What happened today?"],
+  hi: ["डेंटिस्ट के लिए लीड मैग्नेट फ़नल बनाओ", "पुणे में डेंटिस्ट ढूंढो", "Smile Dental का क्विक ऑडिट चलाओ", "मेरी पाइपलाइन दिखाओ", "आज क्या हुआ?"],
+  hinglish: ["Dentist ke liye lead magnet funnel banao", "Pune me dentists dhundo", "Smile Dental ka quick audit chalao", "Mera pipeline dikhao", "Aaj kya hua?"],
 };
 const PREFS = "cluvex-assistant-prefs";
 const MAX_SILENT_TURNS = 3;
@@ -86,6 +86,9 @@ export function AssistantPanel({ compact = false }: { compact?: boolean }) {
   useEffect(() => {
     try { const p = JSON.parse(localStorage.getItem(PREFS) ?? "{}") as { language?: Language; muted?: boolean }; if (p.language && LANGUAGES.includes(p.language)) setLanguage(p.language); if (typeof p.muted === "boolean") setMuted(p.muted); } catch { /* no saved choice */ }
     setNow(Date.now());
+    // A link such as /assistant?ask=… fills the box; the reseller still presses send.
+    const ask = new URLSearchParams(window.location.search).get("ask");
+    if (ask) setText(ask.slice(0, 4000));
     void refresh();
   }, [refresh]);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);

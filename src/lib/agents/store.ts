@@ -22,8 +22,8 @@ import { MAX_SKILLS, MEMORY_PARTS, RETIRED_MEMORY_PATHS, dailyPath, isDailyPath,
 import { MAX_FILES_PER_AGENT, contentHash, validateAgentFile, validateSkill } from "./files";
 import { STARTER_SKILLS } from "./skill-seeds";
 import {
-  CONNECTOR_TYPES, TOOL_TYPES, DEFAULT_BACKUP, DEFAULT_MEMORY, DEFAULT_OMNIROUTE, DEFAULT_SETTINGS, EMPTY_GUARDRAILS, EMPTY_ROLE, OMNI_TIERS, SCHEDULE_TASKS, TEST_TYPES, TIERS,
-  type ActionDef, type Agent, type AgentBackup, type AgentClass, type AgentConnector, type AgentFile, type AgentRun, type AgentSchedule, type AgentVersion,
+  CONNECTOR_TYPES, TOOL_TYPES, DEFAULT_BACKUP, DEFAULT_DECISION, MAX_DECISION_STEPS, DEFAULT_MEMORY, DEFAULT_OMNIROUTE, DEFAULT_SETTINGS, EMPTY_GUARDRAILS, EMPTY_ROLE, OMNI_TIERS, SCHEDULE_TASKS, TEST_TYPES, TIERS,
+  type ActionDef, type Agent, type AgentBackup, type AgentDecision, type DecisionStep, type AgentClass, type AgentConnector, type AgentFile, type AgentRun, type AgentSchedule, type AgentVersion,
   type ApprovalItem, type CenterSettings, type Connector, type ConnectorType, type FileKind, type Guardrails, type MemoryReviewState, type MemorySettings, type OmniRouteModel, type OmniRouteSettings, type OmniTier, type ToolSpec, type ReviewEntry, type RoleSpec,
   type ScheduleTask, type Skill, type Suggestion, type TestCase, type TestRun, type TestType, type Tier, type TierMap,
 } from "./types";
@@ -58,6 +58,8 @@ interface ConfigDb {
   omniroute?: OmniRouteSettings;
   /** Each agent's backup settings. An agent with no entry has the defaults (backup on, default model, works alone when it has no key). */
   backups?: Record<string, AgentBackup>;
+  /** Each agent's Decision model (the chain it moves along when its main model cannot answer). Missing = automatic. */
+  decisions?: Record<string, AgentDecision>;
   memory: Record<string, MemorySettings>;
   schedules: AgentSchedule[];
   tests: TestCase[];
@@ -127,6 +129,7 @@ export function defaultConnectorTypes(slug: string, cls: AgentClass): ConnectorT
     "social-viral-strategist": ["anthropic", "search"], "website-builder-agent": ["anthropic"], "viral-reel-agent": ["anthropic"], "ai-video-director": ["kie"], "ai-audit-agent": ["llm", "maps", "seo"], "business-profile-inference": ["maps", "search"],
   };
   if (slug === "outreach-search-lmstudio") return ["lmstudio"]; // a local model: it does not call Claude
+  if (slug.startsWith("icp-")) return ["openai"]; // the Ideal Customer Persona agents call OpenAI, not Claude
   return ["anthropic", ...(extra[slug] ?? [])];
 }
 
@@ -164,6 +167,25 @@ function load(): ConfigDb {
       seedAgent(db, seed, now);
       changed = true;
     }
+  }
+  // The Ideal Customer Persona agents were first seeded with no model ("—"), which made the long-task runner treat them as rules agents.
+  // Give an untouched seed a real OpenAI model name, once. A version an admin edited or published keeps what they set.
+  if (!db.flags?.icpModel) {
+    for (const v of db.versions) {
+      if (v.author === "seed" && v.model === "—" && v.agent.startsWith("icp-")) { v.model = "gpt-4o"; changed = true; }
+    }
+    db.flags = db.flags ?? {};
+    db.flags.icpModel = true;
+    changed = true;
+  }
+  // The analysis writer now writes two long reports, which need far more room than the first limit of 6,000 tokens. An untouched seed gets the new limit, once.
+  if (!db.flags?.icpTokens) {
+    for (const v of db.versions) {
+      if (v.author === "seed" && v.agent === "icp-analysis-writer" && v.maxTokens === 6000) { v.maxTokens = 16000; changed = true; }
+    }
+    db.flags = db.flags ?? {};
+    db.flags.icpTokens = true;
+    changed = true;
   }
   // The Sales Agent's "send a message" tier is now ENFORCED by the Policy Gate. Older seeds started it at Human approval (which did
   // nothing), so move it to Automate once, or every send would suddenly need approval. The pipeline's own autonomy level still applies.
@@ -1090,6 +1112,55 @@ export function setOmniEnabledModels(ids: unknown, actor: Actor): Result<{ omnir
   save(db);
   audit(actor, "omniroute-set", "*", `${want.size} models available to agents${dropped.length ? `; cleared ${dropped.join(", ")}` : ""}`);
   return { ok: true, omniroute: getOmniRoute(), dropped };
+}
+
+// ─── The Decision model ─────────────────────────────────────────────────────────────────────────────
+
+export const getDecision = (slug: string): AgentDecision => ({ ...DEFAULT_DECISION, ...(load().decisions?.[slug] ?? {}) });
+export const listDecisions = (): Record<string, AgentDecision> => {
+  const db = load();
+  return Object.fromEntries(db.agents.map((a) => [a.slug, { ...DEFAULT_DECISION, ...(db.decisions?.[a.slug] ?? {}) }]));
+};
+
+type DecisionPatch = { enabled?: unknown; mode?: unknown; steps?: unknown; cooldownMin?: unknown };
+const DECISION_PROVIDERS = ["claude", "openai", "lmstudio"] as const;
+
+/** Validates what an admin sent; returns the new setting or the reason it was refused. A model name is a short id, never a URL or free text. */
+function applyDecisionPatch(cur: AgentDecision, patch: DecisionPatch, actor: Actor): AgentDecision | string {
+  const next: AgentDecision = { ...cur, by: actor.email, at: Date.now() };
+  if (patch.enabled !== undefined) { if (typeof patch.enabled !== "boolean") return "The Decision model is on or off."; next.enabled = patch.enabled; }
+  if (patch.mode !== undefined) { if (patch.mode !== "auto" && patch.mode !== "custom") return "Choose automatic or custom."; next.mode = patch.mode; }
+  if (patch.cooldownMin !== undefined) {
+    const n = Number(patch.cooldownMin);
+    if (!Number.isFinite(n) || n < 1 || n > 240) return "Rest time must be between 1 and 240 minutes.";
+    next.cooldownMin = Math.round(n);
+  }
+  if (patch.steps !== undefined) {
+    if (!Array.isArray(patch.steps)) return "Steps must be a list.";
+    if (patch.steps.length > MAX_DECISION_STEPS) return `Use at most ${MAX_DECISION_STEPS} steps.`;
+    const steps: DecisionStep[] = [];
+    for (const raw of patch.steps as { provider?: unknown; model?: unknown }[]) {
+      const provider = String(raw?.provider ?? "");
+      if (!(DECISION_PROVIDERS as readonly string[]).includes(provider)) return "Each step needs a provider: Claude, OpenAI or LM Studio.";
+      const model = String(raw?.model ?? "").trim().slice(0, 80);
+      if (model && !/^[\w.:\-/]+$/.test(model)) return "That model name isn't valid.";
+      steps.push({ provider: provider as DecisionStep["provider"], model });
+    }
+    next.steps = steps;
+  }
+  if (next.mode === "custom" && next.steps.length === 0) return "Add at least one step, or choose automatic.";
+  return next;
+}
+
+export function setDecision(slug: string, patch: DecisionPatch, actor: Actor): Result<{ decision: AgentDecision }> {
+  const db = load();
+  if (!db.agents.some((a) => a.slug === slug)) return fail("That agent doesn't exist.", 404);
+  const next = applyDecisionPatch({ ...DEFAULT_DECISION, ...(db.decisions?.[slug] ?? {}) }, patch, actor);
+  if (typeof next === "string") return fail(next);
+  db.decisions = { ...(db.decisions ?? {}), [slug]: next };
+  save(db);
+  audit(actor, "decision-set", slug, `Decision model ${next.enabled ? "on" : "off"}, ${next.mode}${next.mode === "custom" ? `: ${next.steps.map((s) => `${s.provider}${s.model ? ` ${s.model}` : ""}`).join(" > ")}` : ""}, rests ${next.cooldownMin} min`);
+  return { ok: true, decision: next };
 }
 
 export const getBackup = (slug: string): AgentBackup => ({ ...DEFAULT_BACKUP, ...(load().backups?.[slug] ?? {}) });

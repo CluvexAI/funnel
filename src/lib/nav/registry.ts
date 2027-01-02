@@ -28,7 +28,8 @@ export interface AppEntry {
 export const APPS: AppEntry[] = [
   // — Growth track —
   { id: "t1", key: "lead-magnets", name: "Lead Magnets", category: "growth", emoji: "🧲", unlock: "always", href: "/lead-magnets", description: "Build high-converting opt-in pages, quizzes, and lead capture forms." },
-  { id: "t2", key: "pipeline-crm", name: "Pipeline CRM", category: "growth", emoji: "📊", unlock: "always", href: "/pipeline", description: "Visual drag-and-drop boards for deals, tasks, and client tracking." },
+  { id: "t2", key: "pipeline-crm", name: "Lead Magnet CRM", category: "growth", emoji: "📊", unlock: "always", href: "/pipeline", description: "Visual drag-and-drop boards for deals, tasks, and client tracking." },
+  { id: "t17", key: "funnel-crm", name: "Funnel & Website CRM", category: "growth", emoji: "🎬", unlock: "always", href: "/funnel-crm", description: "Leads from your funnels and websites: who signed up, their details and where they stand." },
   { id: "t3", key: "analytics", name: "Analytics", category: "growth", emoji: "📈", unlock: "always", href: "/analytics", description: "Real-time metrics — views, leads, conversion rates per tool." },
   { id: "t4", key: "inbox", name: "Inbox", category: "growth", emoji: "💬", unlock: "always", href: "/inbox", description: "Unified messaging hub — WhatsApp, email, SMS, webchat threads." },
   { id: "t5", key: "automation", name: "Automation", category: "growth", emoji: "⚡", unlock: "always", href: "/automation", description: "Drag-and-drop workflow builder with CRM, logic, and AI steps." },
@@ -48,6 +49,7 @@ export const APPS: AppEntry[] = [
   { id: "a1", key: "lead-finder", name: "Lead Finder", category: "agency", stepOrder: 1, emoji: "🔍", unlock: "always", href: "/lead-finder", description: "Discover and import high-quality local business leads from verified sources." },
   { id: "a2", key: "ai-audit", name: "AI Audit", category: "agency", stepOrder: 2, emoji: "🛡️", unlock: "always", href: "/ai-audit", description: "Generate a branded AI-powered audit report for any prospect's digital presence." },
   { id: "a3", key: "outreach", name: "Outreach", category: "agency", stepOrder: 3, emoji: "📣", unlock: "always", href: "/outreach", description: "Prospect lists, email finder and verifier, email and LinkedIn sequences, replies and do-not-contact, like Snov.io." },
+  { id: "a8", key: "reactivation", name: "Reactivation", category: "agency", stepOrder: 3, emoji: "🔁", unlock: "always", href: "/reactivation", description: "Win back leads who have gone quiet: choose who, write the messages and decide what happens when they reply." },
   { id: "a4", key: "record-sale", name: "Record Sale", category: "agency", stepOrder: 4, emoji: "🎯", unlock: "always", href: "/record-sale", description: "Log client conversions, generate commission ledger entries, and trigger onboarding." },
   { id: "a6", key: "sales-pipeline", name: "Sales Pipeline", category: "agency", stepOrder: 5, emoji: "💼", unlock: "always", href: "/sales-pipeline", description: "Where every lead stands: stage counts, win rate and one-click sale recording." },
   { id: "a7", key: "vsl", name: "Video Sales Letter", category: "agency", stepOrder: 7, emoji: "🎬", unlock: "audits", unlockReason: "Run an AI Audit first: the video is made from it.", href: "/vsl", description: "Turn an AI Audit into a long video that shows the real problems on screen, explains how your service fixes each one and what the owner gets." },
@@ -90,7 +92,8 @@ export const NAV: NavSpec[] = [
   { group: "Platform", label: "Social Media", icon: "share", appKey: "social-media" },
   { group: "Platform", label: "Ideal Customer Persona", icon: "users", appKey: "ideal-persona" },
   { group: "Platform", label: "AI Assistant", icon: "zap", appKey: "assistant" },
-  { group: "Platform", label: "Pipeline CRM", icon: "pipeline", appKey: "pipeline-crm" },
+  { group: "Platform", label: "Lead Magnet CRM", icon: "pipeline", appKey: "pipeline-crm" },
+  { group: "Platform", label: "Funnel & Website CRM", icon: "pipeline", appKey: "funnel-crm" },
   { group: "Platform", label: "Analytics", icon: "chart", appKey: "analytics" },
 
   { group: "Engagement", label: "Inbox", icon: "inbox", appKey: "inbox", badge: "3" },
@@ -101,6 +104,7 @@ export const NAV: NavSpec[] = [
   { group: "Agency", label: "Lead Finder", icon: "search", appKey: "lead-finder" },
   { group: "Agency", label: "AI Audit", icon: "shield", appKey: "ai-audit" },
   { group: "Agency", label: "Outreach", icon: "send", appKey: "outreach" },
+  { group: "Agency", label: "Reactivation", icon: "send", appKey: "reactivation" },
   { group: "Agency", label: "Video Sales Letter", icon: "ads", appKey: "vsl" },
   { group: "Agency", label: "Sales Pipeline", icon: "funnel", appKey: "sales-pipeline" },
   { group: "Agency", label: "Record Sale", icon: "money", appKey: "record-sale" },

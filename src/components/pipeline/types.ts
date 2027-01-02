@@ -191,9 +191,16 @@ export interface Pipeline {
   createdAt: number;
   preset: PresetKey;
   type: PipelineType;
-  /** "sales" marks the one automatic Sales Pipeline per workspace (filled by audit reports). Its first two stages cannot be deleted or renamed. */
-  system?: "sales";
+  /**
+   * "sales" marks the one automatic Sales Pipeline per workspace (filled by audit reports). "funnel" marks the Funnel & Website CRM
+   * (filled by funnel and website forms). Their automatic stages cannot be deleted or renamed.
+   */
+  system?: "sales" | "funnel";
 }
+
+/** One per workspace, so a website can point at it before the CRM has created it. */
+export const FUNNEL_PIPELINE_ID = "pipe-funnel";
+export const FUNNEL_PIPELINE_NAME = "Funnel & Website CRM";
 
 export interface OnEnterAction {
   action: "notify" | "create_task" | "pause_agent" | "stop_agent" | "resume_agent";
@@ -307,6 +314,8 @@ export interface SourceMeta {
   attribution?: import("@/lib/tracking/types").Attribution;
   /** Id of the server-side conversion event for this lead; used to send the Won stage back to the ad platforms. */
   eventId?: string;
+  /** The website funnel the form belonged to. */
+  funnelId?: string;
 }
 
 export type ConsentStatus = "granted" | "withdrawn";
@@ -391,6 +400,10 @@ export interface CrmLead {
   auditScore?: number;
   /** The client portal created for this lead (it converted). */
   portalId?: string;
+  /** Funnel & Website CRM: the furthest watch mark (50 or 90) that has already moved this card, so a card moved back by hand stays. */
+  watchStage?: number;
+  /** Set while the lead is in the trash bin (db.trash). */
+  trashedAt?: number;
 }
 
 // ─── CRM activity ────────────────────────────────────────────────────────────
@@ -1077,6 +1090,8 @@ export interface CrmDb {
   pipelines: Pipeline[];
   lanes: Lane[];
   leads: CrmLead[];
+  /** Binned leads. Kept out of `leads`, so no board, count or automation sees them until they are restored. */
+  trash: CrmLead[];
   stageHistory: StageHistoryEntry[];
   notes: LeadNote[];
   tasks: LeadTask[];

@@ -36,7 +36,7 @@ describe("registry", () => {
 describe("unlock chain and sidebar", () => {
   it("shows the core tools with no leads or audits", () => {
     const labels = flat(none);
-    expect(labels).toEqual(expect.arrayContaining(["Lead Finder", "Link in Bio", "Digital Products", "Pipeline CRM", "Client Portals"]));
+    expect(labels).toEqual(expect.arrayContaining(["Lead Finder", "Link in Bio", "Digital Products", "Lead Magnet CRM", "Funnel & Website CRM", "Client Portals"]));
   });
 
   it("Sales Pipeline and Record Sale are always unlocked, so they open with no leads or audits", () => {

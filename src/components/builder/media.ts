@@ -31,6 +31,23 @@ export function isImageFileUrl(url: string): boolean {
   return isSelfHostedUrl(url) || IMAGE_FILE_RE.test(url);
 }
 
+/** The iframe address for a video page address. Anything not recognised is used as given. */
+export function embedUrl(url: string): string {
+  const yt = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{6,})/);
+  if (yt) return `https://www.youtube.com/embed/${yt[1]}`;
+  const vimeo = url.match(/vimeo\.com\/(\d+)/);
+  if (vimeo) return `https://player.vimeo.com/video/${vimeo[1]}`;
+  return url;
+}
+
+export type EmbedProvider = "youtube" | "vimeo";
+
+/** Which player an iframe address belongs to, for the embeds whose playback can be followed. A playlist is not one video, so it is not. */
+export function embedProviderOf(src: string): EmbedProvider | null {
+  if (/^https:\/\/(www\.)?youtube(-nocookie)?\.com\/embed\/(?!videoseries)[\w-]{6,}/.test(src)) return "youtube";
+  return /^https:\/\/player\.vimeo\.com\/video\/\d+/.test(src) ? "vimeo" : null;
+}
+
 /** True for Instagram post/reel/TV URLs (rendered as official post embeds). */
 export function isInstagramPostUrl(url: string): boolean {
   return /^https?:\/\/(www\.)?instagram\.com\/(p|reel|tv)\/[\w-]+/i.test(url.trim());

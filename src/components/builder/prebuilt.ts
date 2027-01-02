@@ -15,6 +15,7 @@ import {
   type SectionWidth,
 } from "./model";
 import { placeholderImage } from "./media";
+import { MORE_SECTIONS } from "./prebuilt-more";
 
 export interface PrebuiltTemplate {
   key: string;
@@ -83,7 +84,7 @@ const GUARANTEE_BADGE = [
   "</svg>",
 ].join("");
 
-export const PREBUILT_SECTIONS: PrebuiltCategory[] = [
+const CORE_SECTIONS: PrebuiltCategory[] = [
   {
     key: "about",
     name: "About",
@@ -489,7 +490,7 @@ export const PREBUILT_SECTIONS: PrebuiltCategory[] = [
   },
   {
     key: "partners",
-    name: "Partners",
+    name: "Logos",
     templates: [
       {
         key: "partners-strip",
@@ -528,7 +529,7 @@ export const PREBUILT_SECTIONS: PrebuiltCategory[] = [
   },
   {
     key: "plan-selection",
-    name: "Plan Selection",
+    name: "Pricing",
     templates: [
       {
         key: "plans-dark",
@@ -811,7 +812,7 @@ export const PREBUILT_SECTIONS: PrebuiltCategory[] = [
   },
   {
     key: "welcome",
-    name: "Welcome",
+    name: "Hero",
     templates: [
       {
         key: "welcome-hero-dark",
@@ -859,6 +860,9 @@ export const PREBUILT_SECTIONS: PrebuiltCategory[] = [
   },
 ];
 
+/** Every category: the original sixteen, then the ones added for the section library. */
+export const PREBUILT_SECTIONS: PrebuiltCategory[] = [...CORE_SECTIONS, ...MORE_SECTIONS];
+
 export function prebuiltCategories(): PrebuiltCategory[] {
   return PREBUILT_SECTIONS;
 }
@@ -867,7 +871,8 @@ export function prebuiltCategories(): PrebuiltCategory[] {
 export function buildPrebuilt(templateKey: string): AnyNode | null {
   for (const category of PREBUILT_SECTIONS) {
     const template = category.templates.find((t) => t.key === templateKey);
-    if (template) return template.build();
+    // The section carries the design's name, so the "Added Sections" list reads clearly
+    if (template) return { ...template.build(), name: template.name };
   }
   return null;
 }

@@ -276,7 +276,7 @@ export interface AgentRun {
   input: string;
   output: string;
   ok: boolean;
-  engine: "claude" | "fallback" | "rules" | "local" | "omniroute-backup";
+  engine: "claude" | "openai" | "fallback" | "rules" | "local" | "omniroute-backup" | "provider-backup";
   model: string;
   tokensIn: number;
   tokensOut: number;
@@ -319,6 +319,13 @@ export const DEFAULT_OMNIROUTE: OmniRouteSettings = { enabled: true, models: [],
 /** One agent's backup settings. `model: ""` means "use the default". */
 export interface AgentBackup { enabled: boolean; model: string; onMissingKey: boolean; by: string; at: number }
 export const DEFAULT_BACKUP: AgentBackup = { enabled: true, model: "", onMissingKey: true, by: "", at: 0 };
+
+/** One model an agent moves to when its main model cannot answer. An empty model means the provider's default. */
+export interface DecisionStep { provider: "claude" | "openai" | "lmstudio"; model: string }
+/** The agent's Decision model: automatic (every other provider that has a key) or the admin's own ordered list, plus how long a failed model rests. */
+export interface AgentDecision { enabled: boolean; mode: "auto" | "custom"; steps: DecisionStep[]; cooldownMin: number; by: string; at: number }
+export const DEFAULT_DECISION: AgentDecision = { enabled: true, mode: "auto", steps: [], cooldownMin: 10, by: "", at: 0 };
+export const MAX_DECISION_STEPS = 4;
 
 export type SuggestionTarget = "role" | "instructions" | "file";
 export const SUGGESTION_TARGETS: SuggestionTarget[] = ["role", "instructions", "file"];

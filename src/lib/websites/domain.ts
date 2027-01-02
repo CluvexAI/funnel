@@ -10,7 +10,7 @@ import { allowDomainCall, checkDomain, domainView, httpsStatus, notifyOwner, pro
 import { domainCap } from "@/lib/link-in-bio/hosts";
 import { zoneProviderFromEnv, zoneTarget, type DnsZoneProvider } from "@/lib/link-in-bio/nameservers";
 import { provisionerFromEnv, type DomainProvisioner } from "@/lib/link-in-bio/provision";
-import { LAPSE_AFTER_MISSES, dnsHolds, domainServes, type BioDomain } from "@/lib/link-in-bio/shared";
+import { LAPSE_AFTER_MISSES, dnsHolds, domainServes, wwwPairOf, type BioDomain } from "@/lib/link-in-bio/shared";
 import { allWorkspaces, currentWorkspace, runInWorkspace } from "@/lib/workspace-context";
 import { countSiteDomains, getSite, listSiteRecords, saveSiteDomain, type WebsiteRecord } from "./store";
 
@@ -57,7 +57,7 @@ export function connectSiteDomain(id: string, raw: unknown, now = Date.now()): D
   const capped = overCap(site);
   if (capped) return capped;
   releaseZone(site.domain);
-  const domain: BioDomain = { hostname, token: `cluvex-verify=${randomBytes(12).toString("base64url")}`, status: "pending", verifiedAt: null, ssl: "none", method: "records" };
+  const domain: BioDomain = { hostname, token: `cluvex-verify=${randomBytes(12).toString("base64url")}`, status: "pending", verifiedAt: null, ssl: "none", method: "records", ...(wwwPairOf(hostname) ? { pairWww: true } : {}) };
   saveSiteDomain(id, domain);
   audit("connect", hostname);
   return { ok: true, domain: domainView(domain, !!site.published, now), message: "Domain saved. Add the DNS records below, then check them." };

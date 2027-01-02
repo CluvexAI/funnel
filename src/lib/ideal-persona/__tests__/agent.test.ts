@@ -40,16 +40,20 @@ describe("a key pasted into the model setting", () => {
     expect(modelProblem(env({ ICP_AGENT_OPENAI_MODEL: "two words" }))).not.toBeNull();
     expect(modelProblem(env({ ICP_AGENT_OPENAI_MODEL: "gpt-4o" }))).toBeNull();
     expect(modelProblem(env())).toBeNull();
-    expect(agentReady(leaked)).toBe(false);
+    expect(agentReady(leaked)).toBe(true); // a bad model setting is ignored, it does not switch the analyst off
   });
 
-  it("stops before calling OpenAI, and the message does not contain the value", async () => {
+  it("does not stop: it ignores the value, asks OpenAI with the fallback model, and never sends or logs the value", async () => {
     const fetcher = ok();
-    const err = await askAgent(ask, [set], { env: leaked, fetcher }).catch((e) => e);
-    expect(err).toBeInstanceOf(AgentError);
-    expect(err.code).toBe("model_missing");
-    expect(err.message).not.toMatch(/sk-proj|secretkey/);
-    expect(fetcher).not.toHaveBeenCalled();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const out = await askAgent(ask, [set], { env: leaked, fetcher });
+    expect(out.reply).toBe("Start with Priya.");
+    const calls = fetcher.mock.calls as unknown as [string, RequestInit][];
+    const sent = JSON.stringify(calls);
+    expect(JSON.parse(String(calls[0][1].body)).model).toBe("gpt-4o");
+    expect(sent).not.toMatch(/sk-proj-AAAA|secretkey/);
+    expect(warn.mock.calls.flat().join(" ")).not.toMatch(/sk-proj-AAAA|secretkey/);
+    warn.mockRestore();
   });
 });
 

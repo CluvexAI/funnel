@@ -8,7 +8,7 @@
 import { randomInt, timingSafeEqual } from "node:crypto";
 import { isLocked, recordFailure, recordSuccess } from "@/lib/client-portals/codes";
 import { emailConfigured, escapeHtml, sendAccountEmail } from "./mail";
-import { hashOtp, OTP_MAX_TRIES, OTP_MINUTES, OTP_PER_HOUR, OTP_RESEND_GAP_MS } from "./otp";
+import { hashOtp, OTP_MAX_TRIES, OTP_MINUTES, OTP_PER_HOUR, OTP_RESEND_GAP_MS } from "./otp-rules";
 import { adminEmailCodeOn } from "./policy";
 import { openSession, toPublic, type LoginCtx, type LoginOutcome } from "./service";
 import { parseToken, serializeToken } from "./session";

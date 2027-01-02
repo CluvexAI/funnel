@@ -158,7 +158,7 @@ describe("a chat turn and the admin's decisions", () => {
   });
 
   it("when every assistant tool is off, no tool list is sent at all", async () => {
-    const names = ["find_leads", "run_audit", "audit_status", "draft_whatsapp", "list_pipeline", "daily_summary", "open_tool"];
+    const names = ["find_leads", "run_audit", "build_funnel", "audit_status", "draft_whatsapp", "list_pipeline", "daily_summary", "open_tool"];
     for (const t of names) setAccess("tools", t, false);
     const claude = fakeClaude(textReply("Only talking now."));
     await run(who(), claude);

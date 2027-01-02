@@ -13,7 +13,7 @@ import { themeCss } from "@/lib/theme/engine";
 import { recordAudit } from "@/lib/admin/audit";
 import { balanceOf, charge } from "@/lib/credits/store";
 import { safeHex } from "@/lib/dashboard-colour";
-import { CATEGORIES, NOT_SELLABLE, accessFor, hrefsFor, isGrantable, toolByKey } from "./tools";
+import { CATEGORIES, NOT_SELLABLE, accessFor, appKeysFor, hrefsFor, isGrantable, toolByKey } from "./tools";
 import { WL, loadWl, mutateWl, newWlId, type WlBrand, type WlClient, type WlPayment } from "./store";
 
 type Fail = { ok: false; status: number; code: string; error: string };
@@ -429,7 +429,7 @@ export function clientBootstrap(userId: string, now = Date.now()) {
     clientId: c.id,
   };
 }
-const appKeysOf = (tools: string[]): string[] => tools.flatMap((k) => { const a = toolByKey(k)?.appKey; return a ? [a] : []; });
+const appKeysOf = (tools: string[]): string[] => appKeysFor(tools);
 
 export function markSignedIn(userId: string, now = Date.now()): void {
   const c = loadWl().clients.find((x) => x.userId === userId);

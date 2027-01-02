@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { failure } from "@/lib/auth/http";
 import { publicRoute } from "@/lib/workspace-guard";
 import { findPublished, whereFor } from "@/lib/websites/serve";
+import { settingsOf } from "@/lib/websites/store";
 import { llmsTxt, robotsTxt, siteNameOf, sitemapXml } from "@/lib/websites/seo";
 
 type Ctx = { params: Promise<{ slug: string; file: string }> };
@@ -19,10 +20,12 @@ export const GET = publicRoute(
     const hit = findPublished(slug);
     if (!hit) return failure({ error: "This website is not published.", code: "not_found", status: 404 });
     const { rec } = hit;
+    const { sitemap } = settingsOf(rec);
+    if (file === "sitemap.xml" && !sitemap) return failure({ error: "Not found.", code: "not_found", status: 404 });
     const doc = rec.published!.doc;
     const { where } = whereFor(rec, { host: request.headers.get("host") ?? "", proto: request.headers.get("x-forwarded-proto") ?? "https" });
     const name = siteNameOf(doc, rec.name);
-    const body = file === "robots.txt" ? robotsTxt(doc.site, where) : file === "sitemap.xml" ? sitemapXml(doc, where, rec.published!.at) : llmsTxt(doc, name, where, file === "llms-full.txt");
+    const body = file === "robots.txt" ? robotsTxt(doc.site, where, sitemap) : file === "sitemap.xml" ? sitemapXml(doc, where, rec.published!.at) : file === "llms.txt" && rec.llms ? rec.llms : llmsTxt(doc, name, where, file === "llms-full.txt");
     return new Response(body, { status: 200, headers: { "content-type": file === "sitemap.xml" ? "application/xml; charset=utf-8" : "text/plain; charset=utf-8", "cache-control": "public, max-age=300" } });
   },
 );

@@ -9,6 +9,7 @@ import { RulesTab } from "./policy-panel";
 import { DutiesTab } from "./duties-panel";
 import { OutputTab } from "./output-panel";
 import { ConnectorsTab, MemoryTab, PerformanceTab, SchedulingTab, TestingTab } from "./tabs-ops";
+import { DecisionTab } from "./decision-panel";
 import { LongTasksTab } from "./long-tasks-panel";
 import { ProactivityTab } from "./proactivity-panel";
 import { NotifyTab } from "./notify-panel";
@@ -113,6 +114,7 @@ export function AgentProfileScreen({ slug }: { slug: string }) {
         {tab === "output" ? <OutputTab {...props} /> : null}
         {tab === "tiers" ? <TiersTab {...props} /> : null}
         {tab === "connectors" ? <ConnectorsTab {...props} /> : null}
+        {tab === "decision" ? <DecisionTab {...props} /> : null}
         {tab === "proactivity" ? <ProactivityTab {...props} /> : null}
         {tab === "talk" ? <TalkTab {...props} /> : null}
         {tab === "notifications" ? <NotifyTab {...props} /> : null}

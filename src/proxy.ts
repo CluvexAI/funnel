@@ -24,7 +24,7 @@ import { PREVIEW_PREFIX, previewOrigin } from "@/lib/ai-coding/live-preview";
 const CONSOLE_PREFIXES = [
   "/ai-ads", "/analytics", "/automation", "/calendar", "/client-portals", "/contacts", "/courses",
   "/inbox", "/lead-magnets", "/pipeline", "/reselling", "/settings", "/tasks", "/webinars", "/account",
-  "/lead-finder", "/assistant", "/ai-audit", "/sales-pipeline", "/record-sale", "/digital-products", "/online-store", "/social-media", "/short-video-reels", "/link-in-bio", "/coming-soon", "/apps", "/control", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/ai-video", "/ai-voice-assistant", "/ai-meeting", "/whatsapp-automation", "/outreach", "/vsl", "/ai-coding-agent", "/ideal-persona",
+  "/lead-finder", "/assistant", "/ai-audit", "/sales-pipeline", "/record-sale", "/digital-products", "/online-store", "/social-media", "/short-video-reels", "/link-in-bio", "/coming-soon", "/apps", "/control", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/ai-video", "/ai-voice-assistant", "/ai-meeting", "/whatsapp-automation", "/outreach", "/reactivation", "/vsl", "/ai-coding-agent", "/ideal-persona",
 ];
 /** What non-admin accounts may open. Admins may open every console page. */
 export const KIND_HOME: Record<string, { home: string; allow: string[] }> = {
@@ -38,7 +38,7 @@ export const KIND_HOME: Record<string, { home: string; allow: string[] }> = {
     allow: [
       "/", "/apps", "/reselling", "/account", "/coming-soon", "/lead-magnets", "/pipeline", "/inbox", "/contacts", "/client-portals",
       "/courses", "/webinars", "/link-in-bio", "/calendar", "/digital-products", "/online-store", "/social-media", "/ai-audit", "/lead-finder", "/ai-ads", "/analytics",
-      "/tasks", "/automation", "/record-sale", "/sales-pipeline", "/assistant", "/settings", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/ai-video", "/ai-voice-assistant", "/ai-meeting", "/whatsapp-automation", "/short-video-reels", "/outreach", "/vsl", "/ai-coding-agent", "/ideal-persona",
+      "/tasks", "/automation", "/record-sale", "/sales-pipeline", "/assistant", "/settings", "/support", "/notifications", "/tool-library", "/website-builder", "/logo-maker", "/thumbnail-generator", "/seo-geo", "/ai-video", "/ai-voice-assistant", "/ai-meeting", "/whatsapp-automation", "/short-video-reels", "/outreach", "/reactivation", "/vsl", "/ai-coding-agent", "/ideal-persona",
     ],
   },
   client: { home: "/account", allow: ["/account"] },
@@ -117,7 +117,7 @@ function gateConsole(request: NextRequest): NextResponse | undefined {
 // They had no sign-in check of their own; the public student, webinar and booking pages use /api/c, /api/w, /api/book.
 export const AGENCY_API_PREFIXES = [
   "/api/client-portals", "/api/facebook", "/api/google", "/api/snapshots",
-  "/api/courses", "/api/webinars", "/api/booking", "/api/voice-keys", "/api/twilio", "/api/settings/payments",
+  "/api/courses", "/api/webinars", "/api/booking", "/api/voice-keys", "/api/twilio", "/api/settings/payments", "/api/reactivation",
   "/api/control", // the admin control center: admin accounts only (resellerMayCall refuses everything else)
 ];
 /** Idempotent, time-driven job that outside schedulers may call; the calendar feed is protected by its own token. */
@@ -134,7 +134,7 @@ export function resellerMayCall(method: string, pathname: string, resellerId: st
   const seg = pathname.split("/").filter(Boolean); // ["api","client-portals",...]
   // Tools with their own workspace store: each route signs the account in and runs inside its workspace (ownerRoute), so a
   // reseller reaches only their own records. Ad accounts and payment/phone keys are per account too, with no fallback.
-  if (["courses", "webinars", "booking", "voice-keys", "twilio", "settings", "facebook", "google"].includes(seg[1])) return true;
+  if (["courses", "webinars", "booking", "voice-keys", "twilio", "settings", "facebook", "google", "reactivation"].includes(seg[1])) return true;
   if (seg[1] === "snapshots") {
     if (method !== "GET") return false;
     return seg.length === 2 || (seg.length === 3 && !["import", "from-portal"].includes(seg[2]));
@@ -190,6 +190,7 @@ const GLOBAL_PREFIXES = [
   "/bio/",
   "/s/",
   "/site/",
+  "/go/",
   "/audit/",
   "/seo-report/",
   "/signup",

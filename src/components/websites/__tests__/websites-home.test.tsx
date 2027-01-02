@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Website Builder > My Websites: every website card has a visible Discard (draft) or Delete (published) button, with a question first. fetch is a stand-in.
+// Website Builder > My Websites: every website card shows its status and last change, and its ⋮ menu has Discard (draft) or Delete (published), with a question first. fetch is a stand-in.
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -29,24 +29,40 @@ let host: HTMLDivElement | null = null;
 let root: Root | null = null;
 const settle = async (ms = 60) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const button = (name: string | RegExp) => [...document.body.querySelectorAll("button")].find((b) => (typeof name === "string" ? b.textContent === name : name.test(b.getAttribute("aria-label") ?? b.textContent ?? ""))) as HTMLButtonElement;
+const menuItem = (name: string) => [...document.body.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === name) as HTMLElement;
+const openMenu = async (site: string) => { await click(button(new RegExp(`^More actions for ${site}$`))); };
 const click = async (el: Element | undefined | null) => { if (!el) throw new Error("not found"); await act(async () => { (el as HTMLElement).click(); }); await settle(); };
 
 afterEach(async () => { await act(async () => root?.unmount()); host?.remove(); root = null; host = null; calls.length = 0; });
 
 describe("My Websites", () => {
-  it("shows Discard on a draft and Delete on a published site, and removes the one that was confirmed", async () => {
+  it("shows each site as a card with its status and last modified date", async () => {
     host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
     await act(async () => { root!.render(<WebsitesHome />); });
     await settle(100);
-    expect(button(/^Discard Cluvex Digital Solutions$/)).toBeTruthy();
-    expect(button(/^Delete Live Cafe$/)).toBeTruthy();
+    expect(document.body.textContent).toContain("Website & Funnel Builder");
+    expect(document.body.textContent).toContain("Active"); // the published site
+    expect(document.body.textContent).toContain("Draft"); // the unpublished one
+    expect(document.body.textContent).toContain("Not published yet");
+    expect(document.body.textContent).toMatch(/Last modified on Nov 2[23], 2026/);
+    expect(document.body.textContent).toContain("/site/live-cafe");
+  });
 
-    await click(button(/^Discard Cluvex Digital Solutions$/));
+  it("offers Discard on a draft and Delete on a published site, and removes the one that was confirmed", async () => {
+    host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+    await act(async () => { root!.render(<WebsitesHome />); });
+    await settle(100);
+    await openMenu("Cluvex Digital Solutions");
+    expect(menuItem("Discard")).toBeTruthy();
+    expect(menuItem("Delete")).toBeFalsy();
+
+    await click(menuItem("Discard"));
     expect(document.body.textContent).toContain("Discard this draft?");
     await click(button("Cancel"));
     expect(calls.some((c) => c.method === "DELETE")).toBe(false); // cancelled: nothing deleted
 
-    await click(button(/^Discard Cluvex Digital Solutions$/));
+    await openMenu("Cluvex Digital Solutions");
+    await click(menuItem("Discard"));
     await click(button("Discard draft"));
     await settle(100);
     expect(calls.find((c) => c.method === "DELETE")!.url).toBe("/api/websites/site_a");
@@ -60,7 +76,8 @@ describe("My Websites", () => {
     host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
     await act(async () => { root!.render(<WebsitesHome />); });
     await settle(100);
-    await click(button(/^Delete Live Cafe$/));
+    await openMenu("Live Cafe");
+    await click(menuItem("Delete"));
     expect(document.body.textContent).toContain("Delete website?");
     expect(document.body.textContent).toContain("goes offline right away");
   });

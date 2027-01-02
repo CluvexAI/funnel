@@ -95,6 +95,11 @@ export async function placeCall(c: TwilioCreds, a: { to: string; from: string; t
   return { sid: String(j.sid), status: String(j.status ?? "queued") };
 }
 
+/** Points a number's incoming texts at `url`. Replaces whatever address the number had. */
+export async function setSmsWebhook(c: TwilioCreds, sid: string, url: string, f?: Fetch): Promise<void> {
+  await request(c, "POST", `${acct(c)}/IncomingPhoneNumbers/${sid}.json`, { SmsUrl: url, SmsMethod: "POST" }, f);
+}
+
 export async function sendMessage(c: TwilioCreds, a: { to: string; from?: string; messagingServiceSid?: string; body: string }, f?: Fetch): Promise<{ sid: string; status: string }> {
   const form: Record<string, string> = { To: a.to, Body: a.body };
   if (a.from) form.From = a.from; else if (a.messagingServiceSid) form.MessagingServiceSid = a.messagingServiceSid;

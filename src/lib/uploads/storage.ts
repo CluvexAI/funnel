@@ -8,7 +8,7 @@
 import { createAdminClient } from "@insforge/sdk";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { sessionSecret } from "@/lib/security/secrets";
 
@@ -154,6 +154,16 @@ export function saveUploadBytesSync(name: string, bytes: Uint8Array): void {
 export async function signedUploadUrl(name: string, expiresIn = 3600): Promise<string | null> {
   const { data, error } = await admin().storage.from(bucketName()).createSignedUrl(name, expiresIn);
   return error || !data?.signedUrl ? null : data.signedUrl;
+}
+
+/** The bytes of an uploaded file, from this server's disk or the bucket. Null when it is not there. */
+export async function readUpload(name: string): Promise<Buffer | null> {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || name.includes("..")) return null;
+  try { return await readFile(path.join(uploadDir(), name)); } catch { /* not on disk */ }
+  if (!storageEnabled()) return null;
+  const url = await signedUploadUrl(name, 600).catch(() => null);
+  const res = url ? await fetch(url, { signal: AbortSignal.timeout(30_000) }).catch(() => null) : null;
+  return res?.ok ? Buffer.from(await res.arrayBuffer()) : null;
 }
 
 export async function removeUpload(name: string): Promise<void> {

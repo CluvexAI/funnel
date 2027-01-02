@@ -22,7 +22,7 @@ describe("saved persona sets", () => {
     const b = addSet(input("Two"), answer("Bo", "Cy"), 2000);
     expect(a.id).toMatch(SET_ID);
     expect(listSets().slice(0, 2).map((s) => s.businessName)).toEqual(["Two", "One"]);
-    expect(listSets()[0]).toEqual({ id: b.id, businessName: "Two", market: "Pune", createdAt: 2000, personas: ["Bo", "Cy"] });
+    expect(listSets()[0]).toEqual({ id: b.id, businessName: "Two", market: "Pune", createdAt: 2000, personas: ["Bo", "Cy"], cards: [{ name: "Bo", tagline: "", role: "", age: "", summary: "A person.", channels: [] }, { name: "Cy", tagline: "", role: "", age: "", summary: "A person.", channels: [] }] });
     expect(getSet(a.id)).toMatchObject({ id: a.id, input: { businessName: "One" }, assumptions: ["a"] });
     expect(removeSet(a.id)).toBe(true);
     expect(removeSet(a.id)).toBe(false);
@@ -52,6 +52,30 @@ describe("saved persona sets", () => {
 
   it("skips damaged entries instead of failing", () => {
     writeFileSync(process.env.IDEAL_PERSONA_STORE_PATH!, JSON.stringify({ sets: [null, { id: "bad" }, { id: "ip_0123456789", personas: [{ name: "no goals" }] }, { id: "ip_aaaaaaaaaa", createdAt: 5, input: { businessName: 5 }, personas: [{ name: "Ok", whoTheyAre: "x", goals: ["g"], pains: ["p"] }] }] }));
-    expect(listSets()).toEqual([{ id: "ip_aaaaaaaaaa", businessName: "", market: "", createdAt: 5, personas: ["Ok"] }]);
+    expect(listSets()).toMatchObject([{ id: "ip_aaaaaaaaaa", businessName: "", market: "", createdAt: 5, personas: ["Ok"], cards: [{ name: "Ok", tagline: "", role: "", age: "" }] }]);
+  });
+});
+
+describe("keeping the deep analysis with a persona", () => {
+  const analysis = {
+    demographics: { ageRange: "30-40", gender: "", income: "", education: "", jobTitles: ["Manager"], maritalStatus: "", interests: [] },
+    psychographics: { goals: ["g"], motivations: [], aspirations: [], fears: [], frustrations: [], beliefs: [], values: [], attitudes: [], buyingTriggers: [], riskTolerance: "", trustFactors: [], purchaseObjections: [], decisionStyle: "" },
+    market: { basis: "", tam: { size: "", note: "", location: [], gender: [], age: [], profession: [] }, sam: { size: "", note: "", location: [], gender: [], age: [], profession: [] }, som: { size: "", note: "", location: [], gender: [], age: [], profession: [] }, cagr: { value: "", period: "", note: "" } },
+    competitors: [], createdAt: 7, provider: "claude",
+    gtm: { usps: ["Fast"], landingPage: { headline: "H", subheadline: "", bullets: [], proof: [], cta: "" }, vsl: { title: "", scenes: [] } },
+  };
+  it("saves it on the chosen persona only, and reads it back", async () => {
+    const { setAnalysis } = await import("../store");
+    const s = addSet(input("Keep"), answer("Ann", "Bo"), 3000);
+    expect(setAnalysis(s.id, 1, analysis)!.personas[1].analysis?.gtm.usps).toEqual(["Fast"]);
+    expect(getSet(s.id)!.personas[0].analysis).toBeUndefined();
+    expect(getSet(s.id)!.personas[1].analysis?.createdAt).toBe(7);
+  });
+  it("says no when the set or the persona is not there", async () => {
+    const { setAnalysis } = await import("../store");
+    const s = addSet(input("Keep2"), answer("Ann"), 3100);
+    expect(setAnalysis(s.id, 5, analysis)).toBeNull();
+    expect(setAnalysis(s.id, -1, analysis)).toBeNull();
+    expect(setAnalysis("ip_ffffffffff", 0, analysis)).toBeNull();
   });
 });

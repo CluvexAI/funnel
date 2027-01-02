@@ -2,9 +2,9 @@
 // blocks the others) and failed sends retry with backoff from the cron tick.
 import { sendTo } from "./connectors";
 import { hashEmail, hashName, hashPhone } from "./hash";
-import { addEvent, allEvents, deliveriesOf, dueDeliveries, getDestination, getEvent, listDestinations, newId, upsertDelivery } from "./store";
+import { addEvent, allEvents, deliveriesOf, dueDeliveries, funnelDestinations, getDestination, getEvent, listDestinations, newId, upsertDelivery } from "./store";
 import { sanitizeAttribution, sanitizeTouch } from "./touch";
-import type { Attribution, Delivery, Destination, Touch, TrackedEvent } from "./types";
+import type { Attribution, Delivery, Destination, EventName, Touch, TrackedEvent } from "./types";
 
 export const MAX_ATTEMPTS = 6;
 const BACKOFF_MIN = [1, 5, 15, 60, 240, 720];
@@ -18,20 +18,38 @@ export function sourceLabel(t: Touch): string {
   return [platform, t.utm_campaign || t.cx_cid, t.cx_ad || t.utm_content, t.cx_kw || t.utm_term].filter(Boolean).join(" · ");
 }
 
-export function buildEvent(i: { id: string; workspaceId: string | null; pipelineId: string; page: string; name?: "lead" | "won"; value?: number; currency?: string; consented: boolean; email?: string; phone?: string; fullName?: string; ip?: string; ua?: string; url?: string; attribution?: Attribution; touch?: Touch; at?: number }): TrackedEvent {
+export function buildEvent(i: { id: string; workspaceId: string | null; pipelineId: string; page: string; name?: EventName; funnelId?: string; withheld?: boolean; value?: number; currency?: string; consented: boolean; email?: string; phone?: string; fullName?: string; ip?: string; ua?: string; url?: string; attribution?: Attribution; touch?: Touch; at?: number }): TrackedEvent {
   const touch: Touch = { ...(i.attribution?.firstTouch ?? {}), ...(i.attribution?.lastTouch ?? {}), ...(i.touch ?? {}) };
   const parts = (i.fullName ?? "").trim().split(/\s+/).filter(Boolean);
   return {
     id: i.id, at: i.at ?? Date.now(), workspaceId: i.workspaceId, pipelineId: i.pipelineId, page: i.page, name: i.name ?? "lead", value: i.value, currency: i.currency,
-    consented: i.consented, url: i.url ?? "", touch,
+    consented: i.consented, url: i.url ?? "", touch, funnelId: i.funnelId, withheld: i.withheld || undefined,
     user: { emailH: i.email ? hashEmail(i.email) : undefined, phoneH: i.phone ? hashPhone(i.phone) : undefined, fnH: parts[0] ? hashName(parts[0]) : undefined, lnH: parts.length > 1 ? hashName(parts[parts.length - 1]) : undefined, ip: i.ip, ua: i.ua },
     click: sourceLabel(touch),
   };
 }
 
+/**
+ * The ad accounts a workspace's leads may go to. Every destination set up so far is the agency's, so a reseller's leads
+ * (their contacts, even hashed) go to none.
+ */
+export const destinationsFor = (workspaceId: string | null): Destination[] => (workspaceId ? [] : listDestinations());
+
+/** Everywhere one event may go: the funnel's own destinations, and for a lead or won deal the agency's (never twice to one pixel). */
+export function targetsOf(e: TrackedEvent): Destination[] {
+  if (e.withheld) return [];
+  const contact = e.name === "lead" || e.name === "won";
+  const own = e.funnelId ? funnelDestinations(e.funnelId).filter((d) => (d.workspaceId ?? null) === e.workspaceId && (contact || d.platform === "meta")) : [];
+  const agency = contact ? destinationsFor(e.workspaceId).filter((d) => !own.some((o) => o.enabled && o.platform === d.platform && o.pixelId === d.pixelId)) : [];
+  return [...own, ...agency];
+}
+const mayReceive = (d: Destination, e: TrackedEvent): boolean => (d.funnelId ? d.funnelId === e.funnelId && (d.workspaceId ?? null) === e.workspaceId : !e.workspaceId);
+
 async function deliver(e: TrackedEvent, d: Destination, prev?: Delivery, test = false): Promise<Delivery> {
   const now = Date.now();
   const base = { eventId: e.id, destinationId: d.id, platform: d.platform, at: now, test: test || undefined };
+  // Also covers a send queued, or asked for again by hand, before leads were kept to their own workspace.
+  if (!test && (e.withheld || !mayReceive(d, e))) return { ...base, status: "skipped", attempts: prev?.attempts ?? 0, nextAttemptAt: 0, error: "This event may not be sent to this account." };
   if (d.consentRule === "consent" && !e.consented) return { ...base, status: "skipped", attempts: prev?.attempts ?? 0, nextAttemptAt: 0, error: "Lead did not consent." };
   const attempts = (prev?.attempts ?? 0) + 1;
   const r = await sendTo(d, e, { test });
@@ -45,7 +63,7 @@ async function deliver(e: TrackedEvent, d: Destination, prev?: Delivery, test = 
 export async function dispatchEvent(e: TrackedEvent): Promise<void> {
   const { created, event } = addEvent(e);
   if (!created) return; // a retry of the same submit: platforms already have it (or the queue will retry)
-  const dests = listDestinations().filter((d) => d.enabled);
+  const dests = targetsOf(event).filter((d) => d.enabled);
   for (const d of dests) upsertDelivery({ eventId: event.id, destinationId: d.id, platform: d.platform, status: "pending", attempts: 0, nextAttemptAt: 0, at: Date.now() });
   await Promise.all(dests.map(async (d) => {
     try { upsertDelivery(await deliver(event, d)); } catch (err) { upsertDelivery({ eventId: event.id, destinationId: d.id, platform: d.platform, status: "pending", attempts: 1, nextAttemptAt: Date.now() + 60_000, error: err instanceof Error ? err.message : "failed", at: Date.now() }); }
@@ -70,7 +88,7 @@ export async function retryDue(now = Date.now()): Promise<{ tried: number; sent:
 export async function resend(eventId: string, destinationId?: string): Promise<{ ok: boolean; error?: string }> {
   const e = getEvent(eventId);
   if (!e) return { ok: false, error: "Event not found." };
-  const dests = listDestinations().filter((d) => (destinationId ? d.id === destinationId : d.enabled));
+  const dests = targetsOf(e).filter((d) => (destinationId ? d.id === destinationId : d.enabled));
   if (!dests.length) return { ok: false, error: "No destination to send to." };
   for (const d of dests) upsertDelivery(await deliver(e, d, { ...(deliveriesOf(eventId).find((x) => x.destinationId === d.id) as Delivery), attempts: 0 }));
   return { ok: true };
@@ -80,7 +98,7 @@ export async function resend(eventId: string, destinationId?: string): Promise<{
 export async function sendTest(destinationId: string): Promise<{ ok: boolean; error?: string; response?: string; skipped?: string }> {
   const d = getDestination(destinationId);
   if (!d) return { ok: false, error: "Destination not found." };
-  const e = buildEvent({ id: newId("test"), workspaceId: null, pipelineId: "test", page: "admin-test", consented: true, email: "test@example.com", phone: "9999999999", fullName: "Test Lead", url: "https://example.com/test", touch: { gclid: "TEST-GCLID", ttclid: "TEST", epik: "TEST", ScCid: "TEST", fbclid: "TEST" } });
+  const e = buildEvent({ id: newId("test"), workspaceId: d.workspaceId ?? null, funnelId: d.funnelId, pipelineId: "test", page: "admin-test", consented: true, email: "test@example.com", phone: "9999999999", fullName: "Test Lead", url: "https://example.com/test", touch: { gclid: "TEST-GCLID", ttclid: "TEST", epik: "TEST", ScCid: "TEST", fbclid: "TEST" } });
   const r = await sendTo(d, e, { test: true });
   return r.skipped ? { ok: true, skipped: r.skipped } : r;
 }

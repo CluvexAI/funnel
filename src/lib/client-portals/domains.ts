@@ -5,6 +5,7 @@
 // (sslStatus stays "issuing" until then).
 
 import { promises as dns } from "node:dns";
+import { isBareDomain } from "@/lib/link-in-bio/shared";
 import { shopsBaseDomain } from "./storefront";
 
 export const HOSTNAME_RE = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -24,6 +25,9 @@ export function cnameTarget(): string {
   return (process.env.SHOPS_CNAME_TARGET ?? "").trim().toLowerCase() || shopsBaseDomain() || "shops.cluvex.in";
 }
 
+/** The platform's own domains, refused even where APP_ORIGIN is a local address (local dev shares the production data). */
+const PLATFORM_DOMAINS = ["cluvex.in"];
+
 /** Hosts that can never be connected (the platform's own and obvious non-starters). */
 export function isReservedHostname(host: string): boolean {
   const base = shopsBaseDomain();
@@ -35,6 +39,7 @@ export function isReservedHostname(host: string): boolean {
       if (app && (host === app || host.endsWith(`.${app}`))) return true;
     } catch { /* an unparsable origin reserves nothing */ }
   }
+  if (PLATFORM_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`))) return true;
   return (
     host === "localhost" ||
     host.endsWith(".localhost") ||
@@ -46,7 +51,7 @@ export function isReservedHostname(host: string): boolean {
 
 /** Apex ("example.com") can't carry a CNAME at most DNS providers. */
 export function isApexHostname(host: string): boolean {
-  return host.split(".").length === 2;
+  return isBareDomain(host);
 }
 
 export interface DnsRecord {

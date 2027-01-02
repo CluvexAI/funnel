@@ -18,6 +18,7 @@ import { runMonthlyRescans } from "@/lib/seo-geo/store";
 import { runAutoChecks } from "@/lib/seo-geo/auto-checks";
 import { runCrawlTick } from "@/lib/seo-geo/crawl";
 import { runOutreachTick } from "@/lib/outreach/service";
+import { runReactivationTick } from "@/lib/reactivation/run";
 import { runSocialTick } from "@/lib/social/tick";
 import { tickMeetings } from "@/lib/ai-meeting/store";
 import { runVslTick } from "@/lib/vsl/deliver";
@@ -25,6 +26,7 @@ import { heldKind } from "@/lib/admin/access";
 import { purgeExpired } from "@/lib/files/private-store";
 import { eraseExpiredKyc } from "@/lib/kyc/store";
 import { cleanupVisitorState } from "@/lib/visitor/store";
+import { cleanupWatches } from "@/lib/websites/funnels/watch-store";
 import { runResellerTransfers } from "@/lib/reselling/transfer";
 import { retryDue } from "@/lib/tracking/dispatch";
 import { pruneTracking } from "@/lib/tracking/store";
@@ -47,6 +49,7 @@ export interface TickReport {
   bookingEmails: StepResult;
   portalMessages: StepResult;
   visitorCleanup: StepResult;
+  videoWatchCleanup: StepResult;
   retention: StepResult;
   agentSchedules: StepResult;
   agentMemory: StepResult;
@@ -58,6 +61,7 @@ export interface TickReport {
   seoRescans: StepResult;
   seoAutoChecks: StepResult;
   outreach: StepResult;
+  reactivation: StepResult;
   socialMedia: StepResult;
   tracking: StepResult;
   resellerTransfers: StepResult;
@@ -82,6 +86,7 @@ export async function runPlatformTick(now: number = Date.now()): Promise<TickRep
   }));
   // Anonymous per-browser state nobody has touched for a year is deleted.
   const visitorCleanup = await step(async () => ({ deleted: await cleanupVisitorState(now) }));
+  const videoWatchCleanup = await step(async () => ({ deleted: await cleanupWatches(now) }));
   // Sensitive documents and KYC details are deleted when their retention period ends (storage limitation).
   const retention = await step(async () => ({ files: await purgeExpired(now), kyc: await eraseExpiredKyc(now) }));
   // Admin → AI agents: scheduled agent tasks (test runs, learning from data) that are due this minute.
@@ -119,6 +124,8 @@ export async function runPlatformTick(now: number = Date.now()): Promise<TickRep
     for (const ws of allWorkspaces()) { if (heldKind(ws)) continue; const r = await runInWorkspace(ws, () => runOutreachTick(now)); sent += r.sent; tasks += r.tasks; failed += r.failed; }
     return { sent, tasks, failed };
   });
+  // Reactivation: due messages in every workspace (does nothing unless REACTIVATION_SENDING=1).
+  const reactivation = await step(() => runReactivationTick(now));
   // Social Media: scheduled posts that are due, in every workspace.
   const socialMedia = await step(() => runSocialTick(now));
   // Ad-platform conversions (Admin > Lead tracking): retry what failed, then drop events past the retention window.
@@ -137,5 +144,5 @@ export async function runPlatformTick(now: number = Date.now()): Promise<TickRep
     for (const ws of allWorkspaces()) { if (heldKind(ws)) continue; const r = await runVslTick(ws); t.sent += r.sent; t.skipped += r.skipped; }
     return t;
   });
-  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, retention, agentSchedules, agentMemory, agentProactivity, agentLongTasks, agentConversations, bioDomains, siteDomains, seoRescans, seoAutoChecks, outreach, socialMedia, tracking, resellerTransfers, aiMeetings, vslReminders };
+  return { at: now, contentStudio, billing, bookingReminders, bookingEmails, portalMessages, visitorCleanup, videoWatchCleanup, retention, agentSchedules, agentMemory, agentProactivity, agentLongTasks, agentConversations, bioDomains, siteDomains, seoRescans, seoAutoChecks, outreach, reactivation, socialMedia, tracking, resellerTransfers, aiMeetings, vslReminders };
 }

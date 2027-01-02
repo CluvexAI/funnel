@@ -5,7 +5,8 @@ import { PLATFORMS, type Delivery, type TrackedEvent } from "./types";
 const pct = (n: number, d: number) => (d ? Math.round((n / d) * 100) : 0);
 
 export function trackingOverview(now = Date.now()) {
-  const events = allEvents();
+  // Leads and won deals; funnel page activity has its own log on the funnel.
+  const events = allEvents().filter((e) => e.name === "lead" || e.name === "won");
   const deliveries = allDeliveries().filter((d) => !d.test);
   const byEvent = new Map<string, Delivery[]>();
   for (const d of deliveries) byEvent.set(d.eventId, [...(byEvent.get(d.eventId) ?? []), d]);

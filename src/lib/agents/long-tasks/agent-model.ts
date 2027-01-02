@@ -2,9 +2,10 @@
 // its tools (every tool call still goes through the same gate and approval queue as any other run), the OmniRoute backup, and its spend cap.
 // Server only.
 
+import { apiMessage, reasonFor } from "../ask";
 import { CLAUDE_API_URL, costUsd } from "../model";
 import { agentApiKey, agentCanCall, PROVIDERS, providerFor } from "../keys";
-import { ENGINE_HEADER, MODEL_HEADER, modelFetch } from "../provider";
+import { ENGINE_HEADER, MODEL_HEADER, modelFetch, PROVIDER_ENGINE } from "../provider";
 import { promptForVersion, recordAgentRun } from "../runtime";
 import { capStatus, getAgent, liveVersion } from "../store";
 import type { ModelFn } from "./graph";
@@ -34,15 +35,17 @@ export function agentModel(slug: string, taskTitle: string, now: () => number = 
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(58_000),
     });
-    if (!res.ok) throw new Error(`The model refused the request (${res.status}).`);
+    // Say what the provider said (out of quota, a rate limit, a key it refused), not only the number: the same wording as Ask.
+    if (!res.ok) throw new Error(reasonFor(res.status, PROVIDERS[providerFor(slug)].label, apiMessage(await res.text().catch(() => ""))));
     const j = (await res.json().catch(() => ({}))) as { content?: { type: string; text?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
     const text = (j.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("").trim();
     if (!text) throw new Error("The model answered with no text.");
-    const backupModel = res.headers.get(ENGINE_HEADER) === "omniroute-backup" ? res.headers.get(MODEL_HEADER) ?? "" : "";
+    const answeredBy = res.headers.get(ENGINE_HEADER);
+    const backupModel = answeredBy === "omniroute-backup" || answeredBy === PROVIDER_ENGINE ? res.headers.get(MODEL_HEADER) ?? "" : "";
     const tokensIn = Number(j.usage?.input_tokens) || 0, tokensOut = Number(j.usage?.output_tokens) || 0;
     const cost = costUsd(backupModel || version.model, tokensIn, tokensOut);
     try {
-      recordAgentRun(slug, { input: `Long task "${taskTitle.slice(0, 80)}": ${user.slice(0, 200)}`, output: text.slice(0, 400), ok: true, engine: backupModel ? "omniroute-backup" : "claude", model: version.model, ...(backupModel ? { backupModel } : {}), tokensIn, tokensOut, latencyMs: now() - started, costUsd: cost, outcome: opts.outcome ?? "long task" });
+      recordAgentRun(slug, { input: `Long task "${taskTitle.slice(0, 80)}": ${user.slice(0, 200)}`, output: text.slice(0, 400), ok: true, engine: backupModel ? (answeredBy === PROVIDER_ENGINE ? PROVIDER_ENGINE : "omniroute-backup") : "claude", model: version.model, ...(backupModel ? { backupModel } : {}), tokensIn, tokensOut, latencyMs: now() - started, costUsd: cost, outcome: opts.outcome ?? "long task" });
     } catch { /* logging never stops the task */ }
     return { text, tokensIn, tokensOut, costUsd: cost };
   };

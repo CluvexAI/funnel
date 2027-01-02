@@ -46,6 +46,9 @@ export const homeUrl = (w: Where): string => `${w.origin}${w.prefix || "/"}`;
 
 export interface ResolvedSeo { title: string; description: string; image: string; noindex: boolean; canonical: string; lang: string; /** hreflang map for the home page when the site has other-language versions (includes x-default). */ languages: Record<string, string> }
 
+/** "Add to every page title", unless the title already ends with it. */
+const withSuffix = (title: string, suffix = ""): string => (suffix && !title.endsWith(suffix) ? `${title} ${suffix}` : title);
+
 /** The title, description, image and canonical of a page: the owner's own values first, then what the page itself says. */
 export function resolveSeo(doc: FunnelDoc, page: PageDoc, siteName: string, w: Where): ResolvedSeo {
   const f = pageFacts(page);
@@ -56,15 +59,15 @@ export function resolveSeo(doc: FunnelDoc, page: PageDoc, siteName: string, w: W
   const useH1 = f.h1 && norm(f.h1).length > 3 && !norm(f.h1).includes(norm(siteName)) && !norm(siteName).includes(norm(f.h1));
   const derivedTitle = home ? (useH1 ? `${siteName} | ${f.h1}` : siteName) : `${page.name} | ${siteName}`;
   const pickDesc = f.paragraphs.find((t) => t.length >= 50) ?? f.paragraphs[0] ?? f.headings[0] ?? "";
-  const image = s?.image || doc.site?.logo || f.images[0]?.url || "";
+  const image = s?.image || doc.site?.image || doc.site?.logo || f.images[0]?.url || "";
   const abs = image ? (image.startsWith("/") ? `${w.origin}${image}` : image) : "";
   return {
-    title: cut(s?.title || derivedTitle, TITLE_MAX),
-    description: cut(s?.description || pickDesc, DESC_MAX - 15),
+    title: cut(withSuffix(s?.title || derivedTitle, doc.site?.titleSuffix), TITLE_MAX),
+    description: cut(s?.description || doc.site?.description || pickDesc, DESC_MAX - 15),
     image: abs,
-    noindex: s?.noindex === true,
+    noindex: s?.noindex === true || doc.site?.hidden === true,
     canonical: pageUrl(w, doc, page),
-    lang: doc.site?.language || "en",
+    lang: s?.lang || doc.site?.language || "en",
     // Only the home page is tied to the other-language versions (each is another site's home); inner pages have no known counterpart.
     languages: home && doc.site?.languages?.length ? { [doc.site.language || "en"]: pageUrl(w, doc, page), ...Object.fromEntries(doc.site.languages.map((l) => [l.code, l.url])), "x-default": pageUrl(w, doc, page) } : {},
   };
@@ -78,7 +81,7 @@ function address(a: SiteProfile["address"]): Json | undefined {
 }
 
 /** Structured data for a page: the business (LocalBusiness only when an address is given), the WebSite, a breadcrumb, and FAQPage when the page has a FAQ. */
-export function jsonLd(doc: FunnelDoc, page: PageDoc, siteName: string, w: Where): Json {
+export function jsonLd(doc: FunnelDoc, page: PageDoc, siteName: string, w: Where, updatedAt?: number): Json {
   const site = doc.site;
   const graph: Json[] = [];
   const home = homeUrl(w);
@@ -95,7 +98,22 @@ export function jsonLd(doc: FunnelDoc, page: PageDoc, siteName: string, w: Where
   if (!isHome(doc, page)) {
     graph.push({ "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Home", item: home }, { "@type": "ListItem", position: 2, name: page.name, item: pageUrl(w, doc, page) }] });
   }
-  const faqs = pageFacts(page).faqs;
+  const s = page.seo;
+  if (s?.schema || s?.showUpdated) {
+    const type = { about: "AboutPage", contact: "ContactPage", article: "Article", service: "Service", localbusiness: "LocalBusiness", organization: "Organization", product: "Product", event: "Event", "": "WebPage" }[s.schema ?? ""];
+    const url = pageUrl(w, doc, page);
+    const r = resolveSeo(doc, page, siteName, w);
+    graph.push({ "@type": type, "@id": `${url}#page`, url, name: r.title, ...(r.description ? { description: r.description } : {}), ...(s.showUpdated && updatedAt ? { dateModified: new Date(updatedAt).toISOString() } : {}), ...(s.schema === "article" ? { headline: r.title, publisher: { "@id": `${home}#business` } } : {}), ...(s.schema === "service" ? { provider: { "@id": `${home}#business` } } : {}) });
+  }
+  // Blocks the owner built by hand, written as they typed them. A plain address text becomes a PostalAddress, an upload path becomes a full link.
+  for (const b of s?.blocks ?? []) {
+    const node: Json = { "@type": b.type };
+    for (const p of b.props) node[p.name] = p.name === "address" ? { "@type": "PostalAddress", streetAddress: p.value } : p.value.startsWith("/") ? `${w.origin}${p.value}` : p.value;
+    graph.push(node);
+  }
+  // A question the page already shows is listed once.
+  const onPage = pageFacts(page).faqs;
+  const faqs = [...onPage, ...(s?.faqs ?? []).filter((x) => !onPage.some((y) => y.q.toLowerCase() === x.q.toLowerCase()))];
   if (faqs.length) graph.push({ "@type": "FAQPage", mainEntity: faqs.map((x) => ({ "@type": "Question", name: x.q, acceptedAnswer: { "@type": "Answer", text: x.a } })) });
   return { "@context": "https://schema.org", "@graph": graph };
 }
@@ -108,11 +126,11 @@ export const jsonLdText = (data: Json): string => JSON.stringify(data).replace(/
 /** Crawlers that only collect training data. The other AI bots (search and answer bots) are never blocked by a policy. */
 export const TRAINING_BOTS = ["GPTBot", "CCBot", "Bytespider", "Google-Extended", "anthropic-ai", "Applebot-Extended", "cohere-ai", "Meta-ExternalAgent"] as const;
 
-export function robotsTxt(site: SiteProfile | undefined, w: Where): string {
+export function robotsTxt(site: SiteProfile | undefined, w: Where, sitemap = true): string {
   const policy = site?.ai.policy ?? "allow-all";
   const lines = ["User-agent: *", "Allow: /", ""];
   if (policy !== "allow-all") for (const b of TRAINING_BOTS) lines.push(`User-agent: ${b}`, "Disallow: /", "");
-  lines.push(`Sitemap: ${w.origin}${w.prefix}/sitemap.xml`);
+  if (sitemap) lines.push(`Sitemap: ${w.origin}${w.prefix}/sitemap.xml`);
   return `${lines.join("\n")}\n`;
 }
 
@@ -120,7 +138,7 @@ const xml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;"
 
 export function sitemapXml(doc: FunnelDoc, w: Where, publishedAt: number): string {
   const last = new Date(publishedAt).toISOString().slice(0, 10);
-  const urls = doc.pages.filter((p) => !p.seo?.noindex && p.pageType !== "thankyou").map((p) => `  <url><loc>${xml(pageUrl(w, doc, p))}</loc><lastmod>${last}</lastmod></url>`);
+  const urls = doc.pages.filter((p) => !doc.site?.hidden && !p.seo?.noindex && !p.seo?.noSitemap && p.pageType !== "thankyou").map((p) => `  <url><loc>${xml(pageUrl(w, doc, p))}</loc><lastmod>${last}</lastmod></url>`);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
 }
 
@@ -128,7 +146,7 @@ export function llmsTxt(doc: FunnelDoc, siteName: string, w: Where, full = false
   const home = doc.pages.find((p) => p.id === doc.startPageId) ?? doc.pages[0];
   const summary = home ? resolveSeo(doc, home, siteName, w).description : "";
   const lines = [`# ${siteName}`, "", summary ? `> ${summary}` : "", ""];
-  const pages = doc.pages.filter((p) => !p.seo?.noindex && p.pageType !== "thankyou");
+  const pages = doc.pages.filter((p) => !doc.site?.hidden && !p.seo?.noindex && p.pageType !== "thankyou");
   if (!full) {
     lines.push("## Pages", "");
     for (const p of pages) { const r = resolveSeo(doc, p, siteName, w); lines.push(`- [${p.name.replace(/[\[\]]/g, "")}](${r.canonical})${r.description ? `: ${r.description}` : ""}`); }

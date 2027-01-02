@@ -3,16 +3,17 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { BuilderContent, type EditorSite } from "@/components/builder/editor-shell";
 import { migrateDoc, type FunnelDoc } from "@/components/builder/model";
+import type { BioDomain } from "@/lib/link-in-bio/shared";
 
-interface Loaded { id: string; name: string; slug: string; rev: number; doc: FunnelDoc; liveUrl: string | null }
-interface SiteReply { id: string; name: string; slug: string; rev: number; doc?: unknown; status: "draft" | "published"; domain?: { hostname: string } | null; domainLive?: boolean }
+interface Loaded { id: string; name: string; slug: string; rev: number; doc: FunnelDoc; liveUrl: string | null; domain: BioDomain | null }
+interface SiteReply { id: string; name: string; slug: string; rev: number; doc?: unknown; status: "draft" | "published"; domain?: BioDomain | null; domainLive?: boolean }
 
 /** Where the site is live: its own domain when that is serving, else the platform address, else nowhere yet. */
 export const liveUrlOf = (s: Pick<SiteReply, "slug" | "status" | "domain" | "domainLive">, origin: string): string | null =>
   s.domainLive && s.domain ? `https://${s.domain.hostname}` : s.status === "published" ? `${origin}/site/${s.slug}` : null;
 
-/** The drag-and-drop builder, opened on a website: it loads the site, autosaves to it (revision-checked) and publishes it. */
-export function WebsiteEditor({ id }: { id: string }) {
+/** The website editor (AI Design Agent and sections), opened on a website: it loads the site, autosaves to it (revision-checked) and publishes it. */
+export function WebsiteEditor({ id, pageId, funnelId }: { id: string; pageId?: string; funnelId?: string }) {
   const [site, setSite] = useState<Loaded | null | undefined>(undefined);
   const [error, setError] = useState("");
   const rev = useRef(0);
@@ -29,7 +30,7 @@ export function WebsiteEditor({ id }: { id: string }) {
         const doc = ok && j.site ? migrateDoc(j.site.doc) : null;
         if (!j.site || !doc) { setSite(null); setError(j.error ?? "Website not found."); return; }
         rev.current = j.site.rev;
-        setSite({ id: j.site.id, name: j.site.name, slug: j.site.slug, rev: j.site.rev, doc, liveUrl: liveUrlOf(j.site, window.location.origin) });
+        setSite({ id: j.site.id, name: j.site.name, slug: j.site.slug, rev: j.site.rev, doc, liveUrl: liveUrlOf(j.site, window.location.origin), domain: j.site.domain ?? null });
       })
       .catch(() => { if (!off) { setSite(null); setError("Could not load this website."); } });
     return () => { off = true; };
@@ -49,10 +50,16 @@ export function WebsiteEditor({ id }: { id: string }) {
       });
 
     return {
+      domain: site.domain,
+      domainEndpoint: `/api/websites/${site.id}/domain`,
       initialDoc: site.doc,
       liveUrl: site.liveUrl,
       previewUrl: `/website-builder/${site.id}/preview`,
-      backHref: "/website-builder",
+      // Opened from a funnel step: show that page, and go back to the funnel.
+      backHref: funnelId && /^fnl_[a-f0-9]+$/.test(funnelId) ? `/website-builder/funnels/${funnelId}` : "/website-builder",
+      initialPageId: pageId && site.doc.pages.some((p) => p.id === pageId) ? pageId : undefined,
+      // A funnel step's Edit lands on the section library, so the page is built from the designs that already exist
+      startInLibrary: Boolean(funnelId && /^fnl_[a-f0-9]+$/.test(funnelId)),
       pathBase: `/site/${site.slug}`,
       save: async (doc) => (await putDoc(doc)).ok,
       publish: async (doc) => {
@@ -72,7 +79,7 @@ export function WebsiteEditor({ id }: { id: string }) {
         } catch { return { ok: false, message: "Could not reach the server." }; }
       },
     };
-  }, [site]);
+  }, [site, pageId, funnelId]);
 
   if (site === undefined) return <div style={{ minHeight: "60vh", display: "grid", placeItems: "center", color: "var(--text-muted)" }}>Loading website…</div>;
   if (!site || !adapter) return <div style={{ minHeight: "60vh", display: "grid", placeItems: "center", color: "var(--text-muted)" }}>{error || "Website not found."} <a href="/website-builder" style={{ color: "var(--accent)", marginLeft: 8 }}>Back to My Websites</a></div>;

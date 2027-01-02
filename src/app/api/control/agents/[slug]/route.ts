@@ -12,6 +12,8 @@ import type { Actor } from "@/lib/admin/workspaces";
 import { profilePayload } from "@/lib/agents/admin";
 import { isValidCron } from "@/lib/agents/cron";
 import { hasParamSchema, validateParams } from "@/lib/agents/params";
+import { clearCooldowns } from "@/lib/agents/decision";
+import { setDecision } from "@/lib/agents/store";
 import { removeAgentKey, saveAgentKey, saveConnectorWithKey, setAgentProvider } from "@/lib/agents/keys";
 import { findPlugin } from "@/lib/agents/plugins";
 import { hostAllowed, sanitizeToolConfig } from "@/lib/agents/tool-config";
@@ -73,6 +75,8 @@ export const POST = adminRoute(async (request: NextRequest, actor: Actor, ctx: C
     case "save-key": return ok(saveAgentKey(slug, b.apiKey, actor));
     case "clear-key": return ok(removeAgentKey(slug, actor));
     case "set-provider": return ok(setAgentProvider(slug, b.provider, actor));
+    case "set-decision": return ok(setDecision(slug, { enabled: b.enabled, mode: b.mode, steps: b.steps, cooldownMin: b.cooldownMin }, actor));
+    case "clear-cooldowns": { const cleared = clearCooldowns(); recordAudit({ actorId: actor.id, actorEmail: actor.email, action: "agent.clear-resting-models", targetType: "agent", targetId: slug, reason: `Cleared ${cleared} resting model${cleared === 1 ? "" : "s"}`, details: { cleared } }); return done({ cleared }); }
     case "discard-draft": return ok(discardDraft(slug, actor));
     case "publish": {
       const out = publishDraft(slug, actor, str(b.note));

@@ -4,7 +4,7 @@
  * All operations are pure functions so undo/redo is trivial (plan §5.13).
  */
 
-import { normalizeSeo, normalizeSite, type PageSeo, type SiteProfile } from "./site-seo";
+import { normalizeMeta, normalizeSeo, normalizeSite, type PageSeo, type MetaTag, type SiteProfile } from "./site-seo";
 import { EMPTY_TRACKING, normalizeTracking, type TrackingCode } from "./tracking";
 
 export const SCHEMA_VERSION = 1;
@@ -227,6 +227,10 @@ export interface PageDoc {
   popups: PopupDoc[];
   /** Search and share details of this page (websites). Missing = derived from the page's own text. */
   seo?: PageSeo;
+  /** Code for this page only, on top of the site's (websites). */
+  code?: TrackingCode;
+  /** Extra <meta> tags of this page (websites), in the HTML as it is delivered. */
+  meta?: MetaTag[];
 }
 
 export interface GlobalStyles {
@@ -238,6 +242,16 @@ export interface GlobalStyles {
   radius: string;
   buttonBg: string;
   buttonText: string;
+  /** Set from Global Styles; a page without them looks as it did before. */
+  secondary?: string;
+  secondaryText?: string;
+  accentText?: string;
+  heading?: string;
+  headingFont?: string;
+  border?: string;
+  surface?: string;
+  destructive?: string;
+  scheme?: "auto" | "light" | "dark";
 }
 
 export interface FunnelDoc {
@@ -724,6 +738,8 @@ export function migrateDoc(raw: unknown): FunnelDoc | null {
       tree: p.tree,
       popups: normalizePopups(p.popups),
       ...(normalizeSeo(p.seo) ? { seo: normalizeSeo(p.seo) } : {}),
+      ...(p.code?.header || p.code?.footer ? { code: normalizeTracking(p.code) } : {}),
+      ...(normalizeMeta(p.meta).length ? { meta: normalizeMeta(p.meta) } : {}),
     }));
 
   const startPageId = pages.some((p) => p.id === input.startPageId) ? (input.startPageId as string) : pages[0].id;

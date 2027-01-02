@@ -5,6 +5,7 @@ import type { Audit } from "@/lib/ai-audit/store";
 import { creditsFor, metered } from "@/lib/credits/meter";
 import { appendInternal, readCrm } from "@/lib/crm/store";
 import { searchBusinesses } from "@/lib/lead-finder/search";
+import { buildFunnel } from "@/lib/websites/funnels/build";
 import { indiaDay } from "./limits";
 import { actionsRanOn } from "./store";
 import type { AuditView, ToolDeps } from "./tools";
@@ -29,6 +30,7 @@ export function realDeps(ws: string | null, userName: string, now = Date.now()):
     audits: () => listAudits().map(view),
     crm: () => readCrm(ws).doc,
     actionsRanToday: () => actionsRanOn(indiaDay(now)),
+    buildFunnel: (spec) => buildFunnel(spec, now),
     charge: async (tool, units, run) => {
       const out = await metered(ws, tool, run, { now, units });
       return out.ok ? { ok: true, value: out.value } : { ok: false, error: out.error };

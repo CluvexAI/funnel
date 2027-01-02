@@ -3,10 +3,11 @@
 
 import { randomBytes } from "node:crypto";
 import type { FunnelDoc } from "@/components/builder/model";
-import { allHosts, syncHostFor, wsKey, type HostEntry } from "@/lib/link-in-bio/hosts";
+import { allHosts, syncHostFor, wsKey, type HostEntry, withAliases } from "@/lib/link-in-bio/hosts";
 import { domainServes, type BioDomain } from "@/lib/link-in-bio/shared";
 import { claimSlug, releaseSlug } from "@/lib/slugs/registry";
 import { allWorkspaces, ambientDoc, collectElsewhere, currentWorkspace, runInWorkspace } from "@/lib/workspace-context";
+import type { SiteFile } from "./file-types";
 
 export interface WebsiteRecord {
   id: string;
@@ -20,14 +21,24 @@ export interface WebsiteRecord {
   published: { doc: FunnelDoc; at: number; version: number } | null;
   /** The site's own web address (DNS records or name servers). Same shape and rules as a Link in Bio domain. */
   domain?: BioDomain | null;
+  /** Site switches from the Domain tab. Absent = on. They act at once, without publishing. */
+  settings?: Partial<SiteSettings>;
+  /** The Files tab: uploads, folders and the owner's own llms.txt (missing = the automatic one is served). */
+  files?: SiteFile[];
+  folders?: string[];
+  llms?: string;
   createdAt: number;
   updatedAt: number;
 }
 
+export interface SiteSettings { sitemap: boolean; pageViews: boolean }
+export const settingsOf = (s: Pick<WebsiteRecord, "settings">): SiteSettings => ({ sitemap: s.settings?.sitemap !== false, pageViews: s.settings?.pageViews !== false });
+
 export interface WebsiteSummary {
-  id: string; name: string; slug: string; source: WebsiteRecord["source"]; status: "draft" | "published"; pages: number; updatedAt: number; publishedAt: number | null; rev: number;
+  id: string; name: string; slug: string; source: WebsiteRecord["source"]; status: "draft" | "published"; pages: number; createdAt: number; updatedAt: number; publishedAt: number | null; rev: number;
   /** The connected domain, and whether it is serving the site right now. */
   domain: BioDomain | null; domainLive: boolean;
+  settings: SiteSettings;
 }
 
 interface Db { version: 1; sites: WebsiteRecord[] }
@@ -43,8 +54,8 @@ export const slugify = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]
 const newId = () => `site_${randomBytes(6).toString("base64url").replace(/[^a-zA-Z0-9]/g, "x")}`;
 
 export const summaryOf = (s: WebsiteRecord, now = Date.now()): WebsiteSummary => ({
-  id: s.id, name: s.name, slug: s.slug, source: s.source, status: s.published ? "published" : "draft", pages: s.doc.pages.length, updatedAt: s.updatedAt, publishedAt: s.published?.at ?? null, rev: s.rev,
-  domain: s.domain ?? null, domainLive: !!s.domain && domainServes(s.domain, !!s.published, now),
+  id: s.id, name: s.name, slug: s.slug, source: s.source, status: s.published ? "published" : "draft", pages: s.doc.pages.length, createdAt: s.createdAt, updatedAt: s.updatedAt, publishedAt: s.published?.at ?? null, rev: s.rev,
+  settings: settingsOf(s), domain: s.domain ?? null, domainLive: !!s.domain && domainServes(s.domain, !!s.published, now),
 });
 
 // ─── Host index (custom domains) ────────────────────────────────────────────
@@ -66,17 +77,12 @@ export function siteHostEntries(): Record<string, HostEntry> {
     runInWorkspace(ws, () => {
       for (const s of load().sites) {
         const e = hostEntryOf(ws, s);
-        if (e && s.domain) for (const k of allHostKeys(s.domain)) out[k] = e;
+        if (e && s.domain) for (const [k, row] of Object.entries(withAliases(e, s.domain))) if (!row.alias || !out[k]) out[k] = row;
       }
     });
   }
   return out;
 }
-const allHostKeys = (d: { hostname: string; method?: string }): string[] => {
-  const h = d.hostname.trim().toLowerCase();
-  return d.method === "nameservers" && !h.startsWith("www.") ? [h, `www.${h}`] : [h];
-};
-
 export const countSiteDomains = (): number => load().sites.filter((s) => s.domain).length;
 export const hostIndexHas = (host: string): boolean => Object.prototype.hasOwnProperty.call(allHosts(), host);
 
@@ -136,6 +142,57 @@ export function saveDoc(id: string, doc: FunnelDoc, baseRev: number, now = Date.
   s.updatedAt = now;
   save(db);
   return { ok: true, rev: s.rev };
+}
+
+/**
+ * A small settings change made outside the editor: applied to the draft and, so it works without publishing other edits, to the live
+ * copy too. `change` gets each copy's document and returns the new one (or the same one to leave it).
+ */
+export function patchSiteDocs(id: string, change: (doc: FunnelDoc) => FunnelDoc, now = Date.now()): WebsiteRecord | null {
+  const db = load();
+  const s = db.sites.find((x) => x.id === id);
+  if (!s) return null;
+  const draft = change(s.doc);
+  const live = s.published ? change(s.published.doc) : null;
+  if (draft === s.doc && (!s.published || live === s.published.doc)) return s;
+  s.doc = draft;
+  if (s.published && live) s.published = { ...s.published, doc: live };
+  s.rev += 1;
+  s.updatedAt = now;
+  save(db);
+  return s;
+}
+
+/** The pipeline this website's forms file leads into. Set on the live copy too, so it works without publishing other edits. */
+export function setSitePipeline(id: string, pipelineId: string | null, now = Date.now()): WebsiteRecord | null {
+  const db = load();
+  const s = db.sites.find((x) => x.id === id);
+  if (!s) return null;
+  if (s.doc.pipelineId === pipelineId && (!s.published || s.published.doc.pipelineId === pipelineId)) return s;
+  s.doc = { ...s.doc, pipelineId };
+  if (s.published) s.published = { ...s.published, doc: { ...s.published.doc, pipelineId } };
+  s.rev += 1;
+  s.updatedAt = now;
+  save(db);
+  return s;
+}
+
+export function setSiteSettings(id: string, patch: Partial<SiteSettings>): WebsiteRecord | null {
+  const db = load();
+  const s = db.sites.find((x) => x.id === id);
+  if (!s) return null;
+  s.settings = { ...s.settings, ...patch };
+  save(db);
+  return s;
+}
+
+export function updateSite(id: string, patch: Partial<Pick<WebsiteRecord, "files" | "folders" | "llms">>): WebsiteRecord | null {
+  const db = load();
+  const s = db.sites.find((x) => x.id === id);
+  if (!s) return null;
+  Object.assign(s, patch);
+  save(db);
+  return s;
 }
 
 export function renameSite(id: string, name: string, now = Date.now()): WebsiteRecord | null {

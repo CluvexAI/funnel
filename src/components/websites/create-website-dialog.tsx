@@ -62,7 +62,7 @@ export function CreateWebsiteDialog({ onClose, canCreate, blockedReason, busines
   ) : null;
 
   if (step === "ai" || step === "generating" || step === "ready") return <AiBrief step={step} setStep={setStep} onClose={onClose} onDone={open} defaultName={businessName} />;
-  if (step === "templates") return <TemplateGallery onBack={() => setStep("choose")} onClose={onClose} onDone={open} />;
+  if (step === "templates") return <TemplateGallery onBack={() => setStep("choose")} onClose={onClose} onDone={open} onBlank={() => setStep("ai")} />;
 
   return (
     <Modal title="Create new website" onClose={onClose} footer={<>

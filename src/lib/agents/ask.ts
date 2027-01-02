@@ -6,7 +6,7 @@
 
 import { CLAUDE_API_URL, costUsd } from "./model";
 import { agentApiKey, agentCanCall, PROVIDERS, providerFor } from "./keys";
-import { ENGINE_HEADER, MODEL_HEADER, modelFetch } from "./provider";
+import { ENGINE_HEADER, MODEL_HEADER, modelFetch, PROVIDER_ENGINE } from "./provider";
 import { promptForVersion, recordAgentRun } from "./runtime";
 import { FALLBACK_RUNNERS } from "./testing";
 import { capStatus, draftVersion, getAgent, liveVersion } from "./store";
@@ -26,6 +26,8 @@ export interface AskResult {
   model: string;
   /** The model that actually answered, when the OmniRoute backup did. */
   backupModel: string;
+  /** Which backup answered: the agent's Decision chain ("provider") or OmniRoute. Empty when the main model answered. */
+  backupVia?: "" | "provider" | "omniroute";
   version: number | null;
   which: "draft" | "live";
   tokensIn: number;
@@ -43,7 +45,7 @@ export type AskEvent =
 export type AskOutcome = { ok: true; result: AskResult } | { ok: false; error: string; status: number };
 
 /** The message a provider's error body carries (Anthropic and OpenAI both use error.message). */
-function apiMessage(text: string): string {
+export function apiMessage(text: string): string {
   try {
     const j = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
     const m = typeof j.error === "string" ? j.error : j.error?.message ?? j.message;
@@ -52,7 +54,7 @@ function apiMessage(text: string): string {
   return text.replace(/\s+/g, " ").trim().slice(0, 200);
 }
 
-const reasonFor = (status: number, label: string, detail: string): string => {
+export const reasonFor = (status: number, label: string, detail: string): string => {
   const base = status === 401 || status === 403 ? `${label} refused the key (${status}). Check the agent's API key on its Connectors tab.`
     : status === 404 ? `${label} does not know that model (404). Check the model name on the Role tab.`
     : status === 429 ? `${label} says the rate or quota limit was reached (429). Try again later or check the account's billing.`
@@ -124,11 +126,13 @@ export async function askAgent(slug: string, input: { message: string; which?: "
     if (whole) { emit({ type: "status", step: "writing", text: "Reply received (this provider answers all at once).", at: now() - started }); emit({ type: "text", delta: whole }); }
   }
   const reply = (j.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("").trim();
-  const backup = res.headers.get(ENGINE_HEADER) === "omniroute-backup";
+  const answeredBy = res.headers.get(ENGINE_HEADER);
+  const backup = answeredBy === "omniroute-backup" || answeredBy === PROVIDER_ENGINE;
   const backupModel = backup ? res.headers.get(MODEL_HEADER) ?? "" : "";
+  const backupVia = backup ? (answeredBy === PROVIDER_ENGINE ? "provider" : "omniroute") : "";
   const tokensIn = Number(j.usage?.input_tokens) || 0, tokensOut = Number(j.usage?.output_tokens) || 0;
   const cost = costUsd(backupModel || version.model, tokensIn, tokensOut);
-  const result: AskResult = { ...base, reply, error: reply ? "" : "The model answered with no text.", mode: reply ? "model" : "none", backupModel, tokensIn, tokensOut, costUsd: cost, latencyMs };
+  const result: AskResult = { ...base, reply, error: reply ? "" : "The model answered with no text.", mode: reply ? "model" : "none", backupModel, backupVia, tokensIn, tokensOut, costUsd: cost, latencyMs };
   emit({ type: "usage", tokensIn, tokensOut });
   log(slug, message, reply, !!reply, result);
   return { ok: true, result };
@@ -138,7 +142,7 @@ export async function askAgent(slug: string, input: { message: string; which?: "
 function log(slug: string, input: string, output: string, ok: boolean, r: AskResult): void {
   try {
     recordAgentRun(slug, {
-      input: `Ask: ${input}`, output: output || r.error, ok, engine: r.backupModel ? "omniroute-backup" : r.provider === "lmstudio" ? "local" : "claude", model: r.model, ...(r.backupModel ? { backupModel: r.backupModel } : {}),
+      input: `Ask: ${input}`, output: output || r.error, ok, engine: r.backupModel ? (r.backupVia === "provider" ? PROVIDER_ENGINE : "omniroute-backup") : r.provider === "lmstudio" ? "local" : "claude", model: r.model, ...(r.backupModel ? { backupModel: r.backupModel } : {}),
       tokensIn: r.tokensIn, tokensOut: r.tokensOut, latencyMs: r.latencyMs, costUsd: r.costUsd, outcome: "ask", source: "test",
     });
   } catch { /* logging never blocks the answer */ }

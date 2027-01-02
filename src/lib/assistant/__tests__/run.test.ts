@@ -30,7 +30,7 @@ describe("a chat turn", () => {
     expect(String(claude.bodies[0].system)).toContain("SYSTEM RULES");
     expect(String(claude.bodies[0].system)).toContain("Hinglish");
     expect(claude.bodies[0].model).toBe("claude-test");
-    expect((claude.bodies[0].tools as unknown[]).length).toBe(7);
+    expect((claude.bodies[0].tools as unknown[]).length).toBe(8);
   });
 
   it("continues a chat with its recent history, and refuses someone else's chat or an unknown one", async () => {

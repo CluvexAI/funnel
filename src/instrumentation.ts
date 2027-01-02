@@ -16,6 +16,9 @@ export async function register() {
   // SEO, AEO & GEO: the automatic checks owners switched on (and any site crawl in progress) run from here, so they happen without anything calling /api/cron/tick.
   const { startSeoScheduler } = await import("./lib/seo-geo/scheduler");
   startSeoScheduler();
+  // Reactivation: due messages go out every minute, only on a server with REACTIVATION_SENDING=1.
+  const { startReactivationScheduler } = await import("./lib/reactivation/run");
+  startReactivationScheduler();
   // OpenMausBot browser (AI Meeting demos, the GMB Everywhere sign-in): start it with Cluvex and start it again if it ever stops.
   const { startOmbKeepAlive } = await import("./lib/openmausbot/supervisor");
   startOmbKeepAlive();

@@ -17,7 +17,7 @@ export const RETENTION_DAYS = 90;
 export const ACTION_TTL_MS = 10 * 60_000;
 const MAX_ACTIONS = 300;
 const MAX_CARD_BYTES = 20_000;
-const CARD_TYPES = ["confirm", "leads", "audit", "link", "whatsapp", "pipeline"] as const;
+const CARD_TYPES = ["confirm", "leads", "audit", "link", "whatsapp", "pipeline", "funnel"] as const;
 
 export type Card = { type: (typeof CARD_TYPES)[number]; [k: string]: unknown };
 export interface Thread { id: string; user: string; title: string; language: Language; createdAt: number; updatedAt: number }

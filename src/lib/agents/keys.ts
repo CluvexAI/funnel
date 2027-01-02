@@ -8,6 +8,7 @@
 // OmniRoute (the backup model route, Admin > OmniRoute) is resolved the same way: the connector wins over OMNIROUTE_BASE_URL / OMNIROUTE_API_KEY.
 // Server only. Browser code must not import this file.
 
+import { isIcpSlug } from "@/lib/ideal-persona/slugs";
 import { makeCipher } from "@/lib/security/secrets";
 import { runtimeEnabled } from "./runtime";
 import { backupTier } from "./defs";
@@ -27,12 +28,13 @@ export const LM_NO_KEY = "lm-studio";
 export const LM_DEFAULT_URL = "http://localhost:1234/v1";
 export const LM_DEFAULT_MODEL = "local-model";
 
-/** Which provider this agent calls. The LM Studio search agent starts on LM Studio, every other agent on Claude. */
+/** Which provider this agent calls. The LM Studio search agent starts on LM Studio, the Ideal Customer Persona agents on OpenAI, every other agent on Claude. */
 export function providerFor(slug: string): Provider {
   if (runtimeEnabled()) {
     try { const p = getProvider(slug); if (p) return p; } catch { /* use the default */ }
   }
-  return slug === "outreach-search-lmstudio" ? "lmstudio" : "claude";
+  if (slug === "outreach-search-lmstudio") return "lmstudio";
+  return isIcpSlug(slug) ? "openai" : "claude"; // the Ideal Customer Persona agents run on OpenAI
 }
 export const keyKindFor = (slug: string): { provider: string; env: string } => { const p = PROVIDERS[providerFor(slug)]; return { provider: p.label, env: p.env }; };
 
@@ -53,6 +55,15 @@ export function agentApiKey(slug: string): string {
       const shared = open(connectorOf(provider)?.enc);
       if (shared) return shared;
     } catch { /* fall back to the environment */ }
+  }
+  const env = (process.env[PROVIDERS[provider].env] ?? "").trim();
+  return env || (provider === "lmstudio" ? LM_NO_KEY : "");
+}
+
+/** The shared key of a provider (its connector in the library, else its environment variable), for a model an agent is moved to when its own model cannot answer. Never throws. */
+export function providerApiKey(provider: Provider): string {
+  if (runtimeEnabled()) {
+    try { const shared = open(connectorOf(provider)?.enc); if (shared) return shared; } catch { /* fall back to the environment */ }
   }
   const env = (process.env[PROVIDERS[provider].env] ?? "").trim();
   return env || (provider === "lmstudio" ? LM_NO_KEY : "");

@@ -80,7 +80,7 @@ export interface BackupStats {
 /** How often the OmniRoute backup answered instead of the main model, and why the last time (newest run first in `runs`). */
 export function backupStats(runs: AgentRun[]): BackupStats {
   const real = runs.filter((r) => r.source === "run");
-  const hit = real.filter((r) => r.engine === "omniroute-backup");
+  const hit = real.filter((r) => r.engine === "omniroute-backup" || r.engine === "provider-backup");
   const last = hit.reduce<AgentRun | null>((a, r) => (!a || r.at > a.at ? r : a), null);
   return {
     answered: hit.length,

@@ -57,7 +57,19 @@ export interface LeadWonEvent {
   business: { name: string; phone: string; email: string; website: string; city: string; placeId: string };
 }
 
-export type InternalEvent = AuditLeadEvent | LeadStageEvent | LeadWonEvent;
+/** What a reactivation learned about a lead: tags to add, details to fill in and a note. */
+export interface LeadUpdateEvent {
+  kind: "lead_update";
+  system: typeof SALES_SYSTEM;
+  id: string;
+  leadId: string;
+  tags: string[];
+  /** Only fills a detail that is still empty: nothing the owner typed is ever replaced. */
+  fields: { email?: string; city?: string; website?: string };
+  note: string;
+}
+
+export type InternalEvent = AuditLeadEvent | LeadStageEvent | LeadWonEvent | LeadUpdateEvent;
 
 const text = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max) : "");
 const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
@@ -67,6 +79,18 @@ const url = (v: unknown, max: number): string => { const t = text(v, max); retur
 export function sanitizeEvent(raw: unknown): InternalEvent | null {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
   if (!r || r.system !== SALES_SYSTEM) return null;
+  if (r.kind === "lead_update") {
+    const id = text(r.id, 80), leadId = text(r.leadId, 80);
+    if (!id || !leadId) return null;
+    const f = (r.fields && typeof r.fields === "object" ? r.fields : {}) as Record<string, unknown>;
+    const email = text(f.email, 200), city = text(f.city, 80), website = text(f.website, 300);
+    return {
+      kind: "lead_update", system: SALES_SYSTEM, id, leadId,
+      tags: (Array.isArray(r.tags) ? r.tags : []).map((t) => text(t, 40)).filter(Boolean).slice(0, 6),
+      fields: { ...(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? { email } : {}), ...(city ? { city } : {}), ...(website ? { website } : {}) },
+      note: typeof r.note === "string" ? r.note.trim().slice(0, 2000) : "",
+    };
+  }
   if (r.kind === "lead_won") {
     const portalId = text(r.portalId, 80);
     const b = (r.business && typeof r.business === "object" ? r.business : {}) as Record<string, unknown>;
@@ -118,6 +142,7 @@ export function phoneKey(phone: string): string {
 /** Two events for the same thing: the server drops the second one while the first is still waiting. */
 export function sameEvent(a: InternalEvent, b: InternalEvent): boolean {
   if (a.kind !== b.kind) return false;
+  if (a.kind === "lead_update" || b.kind === "lead_update") return a.kind === "lead_update" && b.kind === "lead_update" && a.id === b.id;
   if (a.kind === "lead_won" && b.kind === "lead_won") return a.portalId === b.portalId;
   if (a.kind === "lead_won" || b.kind === "lead_won" || a.auditId !== b.auditId) return false;
   if (a.kind === "lead_stage" && b.kind === "lead_stage") return a.toStage === b.toStage;

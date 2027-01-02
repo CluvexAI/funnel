@@ -20,8 +20,8 @@ describe("every agent is connected to its backend files", () => {
     for (const s of AGENT_SEEDS) expect(WIRING[s.slug].files.includes(s.codePath) || s.slug === "ai-ads-create-ad" || s.slug === "ai-ads-promote" || s.slug === "ai-product-agent").toBe(true);
   });
 
-  it("there are 25 agents and every one has wiring", () => {
-    expect(AGENT_SEEDS).toHaveLength(25);
+  it("there are 29 agents and every one has wiring", () => {
+    expect(AGENT_SEEDS).toHaveLength(29);
     expect(Object.keys(WIRING).sort()).toEqual(AGENT_SEEDS.map((s) => s.slug).sort());
   });
 });

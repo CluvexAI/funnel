@@ -90,6 +90,37 @@ describe("website custom domains", () => {
     expect(t.hosts.lookupHost("www.shoptwo.com")).not.toBeNull();
   });
 
+  it("refuses the platform's own domains", () => {
+    const s = t.mk(A, "Shop One");
+    for (const host of ["cluvex.in", "login.cluvex.in"]) expect(t.runIn(A, () => t.dm.connectSiteDomain(s.id, host)).ok, host).toBe(false);
+  });
+
+  it("pairs a bare domain with www, and a claim by name wins over the pair", async () => {
+    const s1 = t.mk(A, "Shop One"), s2 = t.mk(B, "Shop Two");
+    const prove = async (ws: string, id: string, host: string) => {
+      t.runIn(ws, () => t.dm.connectSiteDomain(id, host));
+      const token = t.runIn(ws, () => t.st.getSite(id))!.domain!.token;
+      return t.runIn(ws, () => t.dm.verifySiteDomain(id, { resolver: { resolveTxt: async () => [[token]], resolveCname: async () => [t.target], resolve4: async () => [] }, provisioner: prov }));
+    };
+    const c = t.runIn(A, () => t.dm.connectSiteDomain(s1.id, "brand.co.in"));
+    expect(c.ok && c.domain?.records.map((r) => r.name)).toEqual(["@ (or ALIAS / ANAME)", "_cluvex-verify", "www"]);
+    await prove(A, s1.id, "brand.co.in");
+    expect(t.hosts.lookupHost("www.brand.co.in")).toMatchObject({ pageId: s1.id, alias: true });
+    // The other name is claimed by name on another website: it moves there, and an index rebuild agrees.
+    await prove(B, s2.id, "www.brand.co.in");
+    expect(t.hosts.lookupHost("www.brand.co.in")!.pageId).toBe(s2.id);
+    const { rebuildHostIndex } = await import("@/lib/link-in-bio/domain");
+    rebuildHostIndex();
+    expect(t.hosts.lookupHost("www.brand.co.in")!.pageId).toBe(s2.id);
+    expect(t.hosts.lookupHost("brand.co.in")!.pageId).toBe(s1.id);
+  });
+
+  it("does not pair other subdomains", () => {
+    const s = t.mk(A, "Shop One");
+    const c = t.runIn(A, () => t.dm.connectSiteDomain(s.id, "shop.brand.com"));
+    expect(c.ok && c.domain?.records).toHaveLength(2);
+  });
+
   it("removing a domain frees the host, and an index rebuild keeps other website domains", async () => {
     const s1 = t.mk(A, "Shop One"), s2 = t.mk(B, "Shop Two");
     for (const [ws, s, host] of [[A, s1, "www.one.com"], [B, s2, "www.two.com"]] as const) {

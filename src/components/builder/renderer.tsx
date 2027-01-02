@@ -28,6 +28,8 @@ export interface DocRendererProps {
   device?: DeviceKey;
   /** Paint the theme variables on this renderer only (not the whole page), so several documents can show side by side. */
   scopeId?: string;
+  /** A small preview drawn beside the real canvas (the section library): it must not carry the canvas marker the drag code looks for. */
+  thumbnail?: boolean;
   /** Container currently highlighted as the drop target (§5.3). */
   dragOverParentId?: string | null;
   onSelect?(id: string | null): void;
@@ -356,6 +358,7 @@ function renderNode(node: AnyNode, scope: RenderScope): ReactNode {
   const ctx = {
     mode: scope.mode,
     selected: scope.selectedId === node.id,
+    nodeId: node.id,
     navigate: (pageId: string) => scope.onNavigate?.(pageId),
     onEditText: (propKey: string, value: string) => scope.onEditText?.(node.id, propKey, value),
     onPatchProps: (patch: Props) => scope.onPatchProps?.(node.id, patch),
@@ -403,7 +406,7 @@ export function DocRenderer(props: DocRendererProps) {
     <>
       <style>{`${globalCss(props.global, props.scopeId ? `[data-doc-scope="${props.scopeId}"]` : ":root")}\n${treeCss(props.tree, (n) => widgetOf(n.type)?.defaultStyles ?? {})}`}</style>
       <div
-        data-canvas-root
+        {...(props.thumbnail ? {} : { "data-canvas-root": true })}
         data-doc-scope={props.scopeId}
         style={{
           width: "100%",

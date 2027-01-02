@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { buildPrompt, GenerationError, generatePersonas, SCHEMA_HINT, SYSTEM } from "../generate";
-import type { PersonaInput } from "../persona";
+import { checkInput, type PersonaInput } from "../persona";
 
 const input: PersonaInput = { businessName: "Bright Dental", offer: "Whitening and braces for adults.", bestCustomers: "Busy parents", market: "Pune", priceBand: "", goal: "Fewer price shoppers", extra: "" };
 const answer = (n = 2) => ({ personas: Array.from({ length: n }, (_, i) => ({ name: `P${i}`, tagline: "t", whoTheyAre: "A person.", goals: ["g"], pains: ["p"] })), assumptions: ["a"] });
@@ -67,5 +67,18 @@ describe("the request to the writer", () => {
     expect(SYSTEM).toMatch(/Never invent statistics/);
     expect(SYSTEM).toMatch(/assumptions/);
     expect(SCHEMA_HINT).toContain("\"assumptions\"");
+  });
+});
+
+describe("the answers on the Q&A screen all reach the writer", () => {
+  it("takes the answers exactly as shown under Your answers so far, and puts every one of them in the prompt", () => {
+    const screen = { businessName: "Cluvex", offer: "Lead Generation", market: "All Over India", segment: "Small businesses", bestCustomers: "", problem: "No Leads, Word of Mouth, Low Sales, Low Sales Budget", hesitation: "Qualified Best Quality Ready to Buy Leads we deliver", priceBand: "INR 150 per lead", goal: "Higher-value clients", competitors: "Justdial, IndiaMART" };
+    const checked = checkInput(screen);
+    expect(checked.ok).toBe(true);
+    const prompt = buildPrompt(checked.ok ? checked.input : ({} as never), 1);
+    for (const v of Object.values(screen).filter(Boolean)) expect(prompt, v).toContain(v);
+    expect(prompt).toContain("Product or service");
+    expect(prompt).toContain("Problem statement");
+    expect(prompt).toContain("Competitors customers compare the business with");
   });
 });

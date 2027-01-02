@@ -5,14 +5,15 @@ import { ownerRoute } from "@/lib/workspace-guard";
 import { currentWorkspace } from "@/lib/workspace-context";
 import { checkTotalCount, quotaMessage, totalLimit } from "@/lib/workspace-quota";
 import { blankDoc } from "@/lib/websites/plan-to-doc";
-import { countSites, createSite, listSites } from "@/lib/websites/store";
+import { countSites, createSite, getSite, listSites } from "@/lib/websites/store";
+import { thumbOf } from "@/lib/websites/thumb";
 import { TEMPLATES, templateByKey, templateDoc } from "@/lib/websites/templates";
 
 export const GET = ownerRoute(async () => {
   await connection();
   const ws = currentWorkspace();
   const q = checkTotalCount(ws, "website-builder", countSites());
-  return done({ sites: listSites(), limit: totalLimit(ws, "website-builder"), canCreate: q.ok, blockedReason: q.ok ? "" : quotaMessage(q), templates: TEMPLATES.length });
+  return done({ sites: listSites().map((s) => ({ ...s, thumb: thumbOf(getSite(s.id)?.doc) })), limit: totalLimit(ws, "website-builder"), canCreate: q.ok, blockedReason: q.ok ? "" : quotaMessage(q), templates: TEMPLATES.length });
 }, ["admin", "reseller"]);
 
 // {mode: "blank" | "template", name, templateKey?}
